@@ -43,3 +43,40 @@ describe("parseSets", () => {
     );
   });
 });
+
+describe("parseSets with a single set to 21", () => {
+  const rule = { mejorDe: 1, tantos: [21] };
+
+  it.each([
+    ["21-15", [[21, 15]]],
+    ["0-21", [[0, 21]]],
+    ["21-20", [[21, 20]]],
+  ])("accepts %s", (value, expected) => {
+    expect(parseSets(value, rule)).toEqual(expected);
+  });
+
+  it.each(["22-20", "21-21", "20-18", "2115", "21-", "21-15 21-10"])(
+    "rejects %s",
+    value => {
+      expect(() => parseSets(value, rule)).toThrow();
+    }
+  );
+});
+
+describe("parseSets with best of 3 to 21, 21 and 15", () => {
+  const rule = { mejorDe: 3, tantos: [21, 21, 15] };
+
+  it("ends the match once a side wins two sets", () => {
+    expect(parseSets("21-10 21-12", rule)).toEqual([
+      [21, 10],
+      [21, 12],
+    ]);
+    expect(() => parseSets("21-10 21-12 15-3", rule)).toThrow();
+  });
+
+  it("requires a third set to a 15 target when sets are split", () => {
+    expect(parseSets("21-10 12-21 15-3", rule)).toHaveLength(3);
+    expect(() => parseSets("21-10 12-21", rule)).toThrow();
+    expect(() => parseSets("21-10 12-21 21-3", rule)).toThrow();
+  });
+});
