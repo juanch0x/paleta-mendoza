@@ -29,7 +29,7 @@ After the event, a later delivery archives it to static data. The same URL keeps
 2. As a player, I want to type my name in "¿Cuándo juego?" and see my upcoming matches, so that I know when and against whom I play.
 3. As a player, I want to see every match of my category grouped by zone, so that I understand my group's fixture.
 4. As a player, I want to see the standings of my zone, so that I know where my pair stands.
-5. As a player, I want standings ordered by matches won and then by points difference, so that the table reflects how this event is decided.
+5. As a player, I want standings ordered by matches won minus matches lost, then sets won minus sets lost, then points for minus points against, so that the table reflects how this event is decided.
 6. As a player, I want results shown as a single set (e.g. 21-15), so that they match how we actually play.
 7. As a player, I want to see categories in the event's own order (Núcleo A, Núcleo B, Goma), so that the page follows how the organizers present the tournament.
 8. As a player, I want to see the zone label as "Zona A" and "Zona B", consistent with the rest of the site, so that the interface stays familiar.
@@ -99,7 +99,7 @@ After the event, a later delivery archives it to static data. The same URL keeps
 - Both reuse the existing React islands: the active tournament view and the agenda.
 - The shared tournament header stops reading the federation config directly. It receives identity (name, logo) and navigation links (main view and agenda) as props, so events link to their own pages and not to `/torneo`.
 - Category display order comes from the event's `categorias` when present. Federation ordering is unchanged.
-- Standings ordering reuses the existing logic (matches won, then set difference, then points difference). With a single set, this gives the agreed order: wins, then points difference.
+- Standings ordering reuses the existing logic (matches won minus matches lost, then sets won minus sets lost, then points for minus points against). With a single set, the set difference equals the match difference.
 - The `estado` tab is reused through the existing optional status loading. A missing or broken `estado` simply shows no notice.
 - Client cache keys are derived from the source URLs, so event and federation data never collide.
 
@@ -123,7 +123,7 @@ After the event, a later delivery archives it to static data. The same URL keeps
   - A multi-set config (e.g. best of 3 to 21, 21, 15) ends the match once the majority is reached.
   - Prior art: the existing active tournament loader and CSV parsing tests.
 - **Seam 2, the event config schema**: a valid event parses, and duplicate slugs, unknown clubs, a `tantos` length that does not match `mejorDe`, and missing sheet URLs for `tipo: "sheet"` are rejected. Prior art: the club tests and other schema-backed data tests.
-- **Seam 3, standings**: invalid matches are excluded, and with single-set results the order is wins, then points difference. Prior art: the existing standings tests.
+- **Seam 3, standings**: invalid matches are excluded, and with single-set results the order is match difference, then points for minus points against. Prior art: the existing standings tests.
 - **Seam 4, one render test**: an invalid match renders the visible text "Error de carga". Prior art: the tournament status notice component test.
 - Not covered by automated tests: Astro routes, header link and the sheet wiring. They are checked by a production smoke test before the event:
   - enter a valid and an invalid result
