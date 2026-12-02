@@ -6,9 +6,9 @@
 
 **Status:** ready-for-human
 
-- [ ] `parejas`, `partidos` and `estado` published to the web as CSV
-- [ ] CSV URLs added to the event config
-- [ ] Set `enMenu: true` for the event
+- [ ] Sheet shared as "anyone with the link can view" (no "publish to web" needed with the gviz URL format)
+- [x] CSV URLs added to the event config (gviz format, derived from the sheet id)
+- [x] Set `enMenu: true` for the event
 - [ ] Fresh-context review of the full diff before the PR
 - [ ] Deployed to production
 - [ ] Smoke test: enter a valid result (`21-15`) and an invalid one (`2115`); check the event page, standings and agenda; clear both

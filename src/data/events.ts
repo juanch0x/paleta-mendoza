@@ -48,8 +48,14 @@ export const eventRegistrySchema = z
 
 export type EventConfig = z.infer<typeof eventSchema>;
 
-// Placeholder URLs: the real published CSV URLs are added in ticket 06.
-const PLACEHOLDER_BASE = "https://example.invalid/PLACEHOLDER-nucleo-gye-2026";
+/**
+ * CSV URL of one tab of a Google Sheet shared as "anyone with the link can
+ * view". Same format as the federation tournament sheets.
+ */
+const sheetCsvUrl = (spreadsheetId: string, tab: string) =>
+  `https://docs.google.com/spreadsheets/d/${spreadsheetId}/gviz/tq?tqx=out:csv&sheet=${tab}`;
+
+const NUCLEO_GYE_SHEET_ID = "1j63ZQq5ECdVP3TyLNAaDUl6tiKLXeGzmKciQkhiUGZ4";
 
 /** Versioned event registry. An invalid entry fails the build. */
 export const events: readonly EventConfig[] = eventRegistrySchema.parse([
@@ -59,14 +65,13 @@ export const events: readonly EventConfig[] = eventRegistrySchema.parse([
     nombreMenu: "Núcleo GYE",
     club: "gimnasia-y-esgrima",
     puntuacion: { mejorDe: 1, tantos: [21] },
-    // Hidden from the menu while the sheet URLs are placeholders (ticket 06).
-    enMenu: false,
+    enMenu: true,
     categorias: ["Núcleo A", "Núcleo B", "Goma"],
     fuente: {
       tipo: "sheet",
-      parejasUrl: `${PLACEHOLDER_BASE}/parejas.csv`,
-      partidosUrl: `${PLACEHOLDER_BASE}/partidos.csv`,
-      estadoUrl: `${PLACEHOLDER_BASE}/estado.csv`,
+      parejasUrl: sheetCsvUrl(NUCLEO_GYE_SHEET_ID, "parejas"),
+      partidosUrl: sheetCsvUrl(NUCLEO_GYE_SHEET_ID, "partidos"),
+      estadoUrl: sheetCsvUrl(NUCLEO_GYE_SHEET_ID, "estado"),
     },
   },
 ]);
