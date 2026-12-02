@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { buildStandings } from "../domain/standings.js";
+import { FEDERATION_SCORING_RULE } from "../domain/parse-sets.js";
 import { loadActiveTournament } from "./active-tournament.js";
 import { fetchCsv, type FetchLike } from "./fetch-csv.js";
 import { loadTournamentStatus } from "./tournament-status.js";
@@ -28,7 +29,11 @@ const successfulFetch: FetchLike = async url => ({
 
 describe("loadActiveTournament", () => {
   it("runs the published CSVs through parsing and recursive resolution", async () => {
-    const torneo = await loadActiveTournament(source, successfulFetch);
+    const torneo = await loadActiveTournament(
+      source,
+      FEDERATION_SCORING_RULE,
+      successfulFetch
+    );
     const final = torneo.partidos.find(partido => partido.id === "42")!;
     const zonaB = torneo.parejas.filter(pareja => pareja.zona === "B");
     const partidosGrupoB = torneo.partidos.filter(

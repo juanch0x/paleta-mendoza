@@ -12,6 +12,7 @@ import {
 import type { TournamentStatus } from "@/data/csv";
 import { loadTournamentStatus } from "@/data/tournament-status";
 import type { Participante, PartidoResuelto } from "@/domain/types";
+import { FEDERATION_SCORING_RULE } from "@/domain/parse-sets";
 import { estimateTournamentTime } from "@/utils/tournament-time";
 import TournamentStatusNotice from "./TournamentStatusNotice";
 import TournamentViewHeader from "./TournamentViewHeader";
@@ -184,7 +185,7 @@ export default function TournamentAgenda({
     if (cached?.isFresh && !wasPageReloaded()) return;
 
     let cancelled = false;
-    loadActiveTournament(source)
+    loadActiveTournament(source, FEDERATION_SCORING_RULE)
       .then(tournament => {
         if (cancelled) return;
 

@@ -2,6 +2,7 @@ import {
   diagnoseTournamentSheets,
   fetchTournamentSheetGrids,
 } from "../../src/data/tournament-diagnostics";
+import { FEDERATION_SCORING_RULE } from "../../src/domain/parse-sets";
 import type { Player } from "../../src/domain/player";
 
 type Env = {
@@ -57,9 +58,10 @@ export const onRequestGet = async ({ env, request }: Context): Promise<Response>
       fetchTournamentSheetGrids(spreadsheetId, apiKey),
       loadPlayerRegistry(env, request),
     ]);
-    return Response.json(diagnoseTournamentSheets(grids, undefined, { players }), {
-      headers: { "Cache-Control": "no-store" },
-    });
+    return Response.json(
+      diagnoseTournamentSheets(grids, FEDERATION_SCORING_RULE, undefined, { players }),
+      { headers: { "Cache-Control": "no-store" } }
+    );
   } catch {
     return Response.json(
       { error: "No se pudo ejecutar el diagnóstico del torneo." },

@@ -6,7 +6,7 @@ import {
   type TournamentSheetName,
 } from "./csv.js";
 import { matchResult } from "../domain/match-result.js";
-import { parseSets } from "../domain/parse-sets.js";
+import { parseSets, type ScoringRule } from "../domain/parse-sets.js";
 import { createPlayerMatcher } from "../domain/player-names.js";
 import {
   isoYear,
@@ -114,6 +114,7 @@ export async function fetchTournamentSheetGrids(
 
 export function diagnoseTournamentSheets(
   grids: readonly SheetGrid[],
+  scoringRule: ScoringRule,
   checkedAt = new Date().toISOString(),
   context: TournamentDiagnosticsContext = {}
 ): TournamentDiagnostics {
@@ -130,12 +131,14 @@ export function diagnoseTournamentSheets(
   validateDataSheet(
     gridByName.get("parejas"),
     headersBySheet.get("parejas")!,
-    issues
+    issues,
+    scoringRule
   );
   validateDataSheet(
     gridByName.get("partidos"),
     headersBySheet.get("partidos")!,
-    issues
+    issues,
+    scoringRule
   );
   validateStatus(
     gridByName.get("estado"),
@@ -222,7 +225,8 @@ function readHeaders(
 function validateDataSheet(
   grid: SheetGrid | undefined,
   headers: Headers,
-  issues: TournamentDiagnosticIssue[]
+  issues: TournamentDiagnosticIssue[],
+  scoringRule: ScoringRule
 ) {
   if (!grid) return;
   const idColumn = headers.get("id");
@@ -247,11 +251,9 @@ function validateDataSheet(
       );
     }
 
-    // Score semantics are already used by the runtime parser. Keep the error
-    // accumulated here so an operator sees every bad cell in one pass.
     if (sheet === "partidos" && record.sets) {
       try {
-        parseSets(record.sets);
+        parseSets(record.sets, scoringRule);
       } catch (error) {
         addIssue(
           issues,
@@ -354,6 +356,7 @@ function toContractRecord(
 }
 
 function diagnosticRule(sheet: "parejas" | "partidos", field: string): string {
+  if (field === "sets") return "invalid-sets";
   if (TOURNAMENT_REQUIRED_FIELDS[sheet].includes(field as never))
     return "required-value";
   if (field === "fecha") return "invalid-date";

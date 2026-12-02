@@ -10,6 +10,7 @@ import { tournamentDate } from "../domain/archived-tournament.js";
 import { isLowerCategory } from "../domain/categories.js";
 import type { Player } from "../domain/player.js";
 import { categoryOn } from "../domain/player-official.js";
+import { parseSets, type ScoringRule } from "../domain/parse-sets.js";
 
 export type ArchiveMatch = {
   id: string;
@@ -116,17 +117,41 @@ export class ArchiveValidationError extends Error {
 /** Returns every problem found by the archive rules; empty when the archive is valid. */
 export function findArchiveProblems(
   tournament: ArchiveToValidate,
-  context: ArchiveValidationContext
+  context: ArchiveValidationContext,
+  scoringRule: ScoringRule
 ): string[] {
-  return archiveRules.flatMap(rule => rule(tournament, context));
+  const invalidScores = tournament.partidos.flatMap(partido => {
+    try {
+      const rawScore = partido.sets
+        .map(set => {
+          if (
+            !Array.isArray(set) ||
+            set.length !== 2 ||
+            !set.every(score => typeof score === "number")
+          )
+            throw new Error("marcador inválido");
+          return `${set[0]}-${set[1]}`;
+        })
+        .join(" ");
+      parseSets(rawScore, scoringRule);
+      return [];
+    } catch {
+      return [`el partido ${partido.id} tiene un resultado inválido.`];
+    }
+  });
+  return [
+    ...archiveRules.flatMap(rule => rule(tournament, context)),
+    ...invalidScores,
+  ];
 }
 
 /** Throws an ArchiveValidationError naming the tournament and every offending match, category or pair. */
 export function validateArchive(
   tournament: ArchiveToValidate,
-  context: ArchiveValidationContext
+  context: ArchiveValidationContext,
+  scoringRule: ScoringRule
 ): void {
-  const problems = findArchiveProblems(tournament, context);
+  const problems = findArchiveProblems(tournament, context, scoringRule);
   if (problems.length > 0) {
     throw new ArchiveValidationError(
       `${tournament.slug} (${tournament.nombre})`,

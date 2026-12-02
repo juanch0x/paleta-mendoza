@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { FEDERATION_SCORING_RULE } from "../domain/parse-sets.js";
 
 import {
   diagnoseLikelyPromotions,
@@ -87,6 +88,7 @@ describe("diagnoseTournamentSheets", () => {
 
     const diagnostics = diagnoseTournamentSheets(
       grids,
+      FEDERATION_SCORING_RULE,
       "2026-09-17T20:00:00.000Z"
     );
 
@@ -132,9 +134,14 @@ describe("diagnoseTournamentSheets", () => {
       "Diana Ficticia",
     ];
 
-    const diagnostics = diagnoseTournamentSheets(grids, undefined, {
-      players,
-    });
+    const diagnostics = diagnoseTournamentSheets(
+      grids,
+      FEDERATION_SCORING_RULE,
+      undefined,
+      {
+        players,
+      }
+    );
 
     expect(diagnostics.valid).toBe(true);
     expect(diagnostics.issues).toEqual([]);
@@ -166,7 +173,10 @@ describe("diagnoseTournamentSheets", () => {
     ]);
     grids[2].values.push(["late", "", ""]);
 
-    const diagnostics = diagnoseTournamentSheets(grids);
+    const diagnostics = diagnoseTournamentSheets(
+      grids,
+      FEDERATION_SCORING_RULE
+    );
     const locations = diagnostics.issues.map(
       issue => `${issue.cell}:${issue.rule}`
     );
@@ -199,7 +209,10 @@ describe("diagnoseTournamentSheets", () => {
       "",
     ]);
 
-    const issues = diagnoseTournamentSheets(grids).issues;
+    const issues = diagnoseTournamentSheets(
+      grids,
+      FEDERATION_SCORING_RULE
+    ).issues;
 
     expect(issues).toEqual([]);
   });
@@ -220,9 +233,14 @@ describe("diagnoseTournamentSheets", () => {
     ]);
     grids[2].values[0] = ["demora_minutos", "mensaje_importante"];
 
-    const issues = diagnoseTournamentSheets(grids).issues;
+    const issues = diagnoseTournamentSheets(
+      grids,
+      FEDERATION_SCORING_RULE
+    ).issues;
 
-    expect(() => parsePartidosCsv(toCsv(grids[1]))).not.toThrow();
+    expect(() =>
+      parsePartidosCsv(toCsv(grids[1]), FEDERATION_SCORING_RULE)
+    ).not.toThrow();
     expect(issues).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ cell: "C2", rule: "orphan-data" }),
@@ -265,7 +283,9 @@ describe("diagnoseTournamentSheets", () => {
       "",
     ];
 
-    expect(diagnoseTournamentSheets(grids).valid).toBe(true);
+    expect(diagnoseTournamentSheets(grids, FEDERATION_SCORING_RULE).valid).toBe(
+      true
+    );
   });
 });
 
@@ -285,7 +305,8 @@ describe("CSV runtime contract alignment", () => {
       mutate: (grids: SheetGrid[]) => {
         grids[1].values[1][1] = "17-09-2026";
       },
-      parse: (grids: SheetGrid[]) => parsePartidosCsv(toCsv(grids[1])),
+      parse: (grids: SheetGrid[]) =>
+        parsePartidosCsv(toCsv(grids[1]), FEDERATION_SCORING_RULE),
       coordinate: "B2",
       rule: "invalid-date",
     },
@@ -294,7 +315,8 @@ describe("CSV runtime contract alignment", () => {
       mutate: (grids: SheetGrid[]) => {
         grids[1].values[1][2] = "7pm";
       },
-      parse: (grids: SheetGrid[]) => parsePartidosCsv(toCsv(grids[1])),
+      parse: (grids: SheetGrid[]) =>
+        parsePartidosCsv(toCsv(grids[1]), FEDERATION_SCORING_RULE),
       coordinate: "C2",
       rule: "invalid-time",
     },
@@ -303,7 +325,8 @@ describe("CSV runtime contract alignment", () => {
       mutate: (grids: SheetGrid[]) => {
         grids[1].values[1][8] = "12-9";
       },
-      parse: (grids: SheetGrid[]) => parsePartidosCsv(toCsv(grids[1])),
+      parse: (grids: SheetGrid[]) =>
+        parsePartidosCsv(toCsv(grids[1]), FEDERATION_SCORING_RULE),
       coordinate: "I2",
       rule: "invalid-sets",
     },
@@ -334,17 +357,21 @@ describe("CSV runtime contract alignment", () => {
       mutate(grids);
 
       expect(() => parse(grids)).toThrow();
-      expect(diagnoseTournamentSheets(grids).issues).toContainEqual(
-        expect.objectContaining({ cell: coordinate, rule })
-      );
+      expect(
+        diagnoseTournamentSheets(grids, FEDERATION_SCORING_RULE).issues
+      ).toContainEqual(expect.objectContaining({ cell: coordinate, rule }));
     }
   );
 
   it("accepts valid data in both the runtime CSV parser and Sheets diagnostics", () => {
     expect(() => parseParejasCsv(toCsv(validGrids[0]))).not.toThrow();
-    expect(() => parsePartidosCsv(toCsv(validGrids[1]))).not.toThrow();
+    expect(() =>
+      parsePartidosCsv(toCsv(validGrids[1]), FEDERATION_SCORING_RULE)
+    ).not.toThrow();
     expect(() => parseTournamentStatusCsv(toCsv(validGrids[2]))).not.toThrow();
-    expect(diagnoseTournamentSheets(validGrids).valid).toBe(true);
+    expect(
+      diagnoseTournamentSheets(validGrids, FEDERATION_SCORING_RULE).valid
+    ).toBe(true);
   });
 });
 

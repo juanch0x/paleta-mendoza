@@ -1,4 +1,4 @@
-import { parseSets } from "./parse-sets.js";
+import { parseSets, type ScoringRule } from "./parse-sets.js";
 import type {
   Pareja,
   Participante,
@@ -11,7 +11,8 @@ const REFERENCE = /^([GP]):(.+)$/;
 
 export function crearResolver(
   partidos: readonly PartidoRaw[],
-  parejas: ReadonlyMap<string, Pareja>
+  parejas: ReadonlyMap<string, Pareja>,
+  scoringRule: ScoringRule
 ) {
   const byId = new Map(partidos.map(partido => [partido.id, partido]));
   const cache = new Map<string, Participante>();
@@ -31,7 +32,7 @@ export function crearResolver(
     if (!partido) {
       resolved = { tipo: "label", label: `⚠ ${valor}` };
     } else {
-      const winner = ganadorDe(parseSets(partido.sets));
+      const winner = ganadorDe(parseSets(partido.sets, scoringRule));
       if (!winner) {
         const label = resultType === "G" ? "Ganador" : "Perdedor";
         resolved = {
@@ -56,9 +57,10 @@ export function crearResolver(
 
 export function construirPartidos(
   raws: readonly PartidoRaw[],
-  parejas: ReadonlyMap<string, Pareja>
+  parejas: ReadonlyMap<string, Pareja>,
+  scoringRule: ScoringRule
 ): PartidoResuelto[] {
-  const resolve = crearResolver(raws, parejas);
+  const resolve = crearResolver(raws, parejas, scoringRule);
 
   return raws.map(raw => ({
     id: raw.id,
@@ -70,7 +72,7 @@ export function construirPartidos(
     ...(raw.nota ? { nota: raw.nota } : {}),
     a: resolve(raw.pareja_a),
     b: resolve(raw.pareja_b),
-    sets: parseSets(raw.sets),
+    sets: parseSets(raw.sets, scoringRule),
   }));
 }
 

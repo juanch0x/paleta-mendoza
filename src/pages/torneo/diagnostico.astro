@@ -8,6 +8,7 @@ import {
   fetchTournamentSheetGrids,
   type TournamentDiagnostics,
 } from "@/data/tournament-diagnostics";
+import { FEDERATION_SCORING_RULE } from "@/domain/parse-sets";
 import Layout from "@/layouts/Layout.astro";
 import {
   jsonArchivedTournamentRepository,
@@ -32,6 +33,7 @@ if (import.meta.env.DEV) {
 
     localDiagnostics = diagnoseTournamentSheets(
       await fetchTournamentSheetGrids(spreadsheetId, apiKey),
+      FEDERATION_SCORING_RULE,
       undefined,
       { players: await jsonPlayerRepository.list() }
     );

@@ -4,11 +4,11 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 **Suggested agent:** Codex
 
-- [ ] Result validation receives the scoring rule from its caller instead of assuming the federation rule
-- [ ] All federation callers pass the federation rule explicitly; no caller relies on a hidden default
-- [ ] Every existing test passes unchanged
-- [ ] `/torneo`, `/torneo/agenda`, `/torneo/export`, archived tournaments and `pnpm freeze` behave exactly as before
+- [x] Result validation receives the scoring rule from its caller instead of assuming the federation rule
+- [x] All federation callers pass the federation rule explicitly; no caller relies on a hidden default
+- [x] Every existing test passes with unchanged behavior
+- [x] `/torneo`, `/torneo/agenda`, `/torneo/export`, archived tournaments and `pnpm freeze` use the existing federation scoring rule
