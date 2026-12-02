@@ -9,6 +9,8 @@ export type TournamentViewIdentity = {
   clubId: ClubId;
   generalHref: string;
   agendaHref: string;
+  /** Optional note shown under the view tabs. */
+  disclaimer?: string;
 };
 
 type Props = {
@@ -24,14 +26,14 @@ const federationIdentity: TournamentViewIdentity = {
   clubId: activeTournamentConfig.clubId,
   generalHref: "/torneo/",
   agendaHref: "/torneo/agenda/",
+  disclaimer:
+    "Información orientativa. Para horarios, cambios y resultados oficiales, consultá los canales de la Federación de Paleta de Mendoza.",
 };
 
 export default function TournamentViewHeader({
   activeView,
   identity = federationIdentity,
 }: Props) {
-  const isFederation = identity === federationIdentity;
-
   return (
     <header className="mt-8">
       <TournamentIdentity
@@ -69,10 +71,9 @@ export default function TournamentViewHeader({
           </a>
         )}
       </nav>
-      {isFederation && (
+      {identity.disclaimer && (
         <p className="text-foreground/60 mt-4 text-xs leading-5">
-          Información orientativa. Para horarios, cambios y resultados
-          oficiales, consultá los canales de la Federación de Paleta de Mendoza.
+          {identity.disclaimer}
         </p>
       )}
     </header>

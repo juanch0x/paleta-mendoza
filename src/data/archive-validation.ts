@@ -114,34 +114,52 @@ export class ArchiveValidationError extends Error {
   }
 }
 
+/** Converts raw `[a, b]` sets to the `"a-b"` text form, or null when any set is malformed. */
+function toScoreText(sets: readonly unknown[]): string | null {
+  const parts: string[] = [];
+  for (const set of sets) {
+    if (
+      !Array.isArray(set) ||
+      set.length !== 2 ||
+      !set.every(score => typeof score === "number")
+    )
+      return null;
+    parts.push(`${set[0]}-${set[1]}`);
+  }
+  return parts.join(" ");
+}
+
+/** One problem per match whose sets are malformed or break the scoring rule. */
+function invalidScoreProblems(
+  tournament: ArchiveToValidate,
+  scoringRule: ScoringRule
+): string[] {
+  return tournament.partidos.flatMap(partido => {
+    const text = toScoreText(partido.sets);
+    return text !== null && parsesUnderRule(text, scoringRule)
+      ? []
+      : [`el partido ${partido.id} tiene un resultado inválido.`];
+  });
+}
+
+function parsesUnderRule(text: string, scoringRule: ScoringRule): boolean {
+  try {
+    parseSets(text, scoringRule);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Returns every problem found by the archive rules; empty when the archive is valid. */
 export function findArchiveProblems(
   tournament: ArchiveToValidate,
   context: ArchiveValidationContext,
   scoringRule: ScoringRule
 ): string[] {
-  const invalidScores = tournament.partidos.flatMap(partido => {
-    try {
-      const rawScore = partido.sets
-        .map(set => {
-          if (
-            !Array.isArray(set) ||
-            set.length !== 2 ||
-            !set.every(score => typeof score === "number")
-          )
-            throw new Error("marcador inválido");
-          return `${set[0]}-${set[1]}`;
-        })
-        .join(" ");
-      parseSets(rawScore, scoringRule);
-      return [];
-    } catch {
-      return [`el partido ${partido.id} tiene un resultado inválido.`];
-    }
-  });
   return [
     ...archiveRules.flatMap(rule => rule(tournament, context)),
-    ...invalidScores,
+    ...invalidScoreProblems(tournament, scoringRule),
   ];
 }
 

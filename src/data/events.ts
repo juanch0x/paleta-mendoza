@@ -59,7 +59,8 @@ export const events: readonly EventConfig[] = eventRegistrySchema.parse([
     nombreMenu: "Núcleo GYE",
     club: "gimnasia-y-esgrima",
     puntuacion: { mejorDe: 1, tantos: [21] },
-    enMenu: true,
+    // Hidden from the menu while the sheet URLs are placeholders (ticket 06).
+    enMenu: false,
     categorias: ["Núcleo A", "Núcleo B", "Goma"],
     fuente: {
       tipo: "sheet",
