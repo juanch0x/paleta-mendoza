@@ -13,15 +13,21 @@ import {
 import type { TournamentStatus } from "@/data/csv";
 import { loadTournamentStatus } from "@/data/tournament-status";
 import type { Participante, PartidoResuelto } from "@/domain/types";
-import { FEDERATION_SCORING_RULE } from "@/domain/parse-sets";
+import { FEDERATION_SCORING_RULE, type ScoringRule } from "@/domain/parse-sets";
 import { estimateTournamentTime } from "@/utils/tournament-time";
 import TournamentStatusNotice from "./TournamentStatusNotice";
-import TournamentViewHeader from "./TournamentViewHeader";
+import TournamentViewHeader, {
+  type TournamentViewIdentity,
+} from "./TournamentViewHeader";
 
 type Props = {
   parejasUrl?: string;
   partidosUrl?: string;
   statusUrl?: string;
+  /** Defaults to the federation rule. */
+  scoringRule?: ScoringRule;
+  /** Header identity and links; defaults to the federation tournament. */
+  identity?: TournamentViewIdentity;
 };
 
 type TournamentState =
@@ -166,6 +172,8 @@ export default function TournamentAgenda({
   parejasUrl,
   partidosUrl,
   statusUrl,
+  scoringRule = FEDERATION_SCORING_RULE,
+  identity,
 }: Props) {
   const today = useMemo(() => localDate(new Date()), []);
   const [selectedDate, setSelectedDate] = useState(today);
@@ -191,7 +199,7 @@ export default function TournamentAgenda({
     if (cached?.isFresh && !wasPageReloaded()) return;
 
     let cancelled = false;
-    loadActiveTournament(source, FEDERATION_SCORING_RULE)
+    loadActiveTournament(source, scoringRule)
       .then(tournament => {
         if (cancelled) return;
 
@@ -205,7 +213,7 @@ export default function TournamentAgenda({
     return () => {
       cancelled = true;
     };
-  }, [parejasUrl, partidosUrl]);
+  }, [parejasUrl, partidosUrl, scoringRule]);
 
   useEffect(() => {
     if (!statusUrl) return;
@@ -257,7 +265,7 @@ export default function TournamentAgenda({
 
   return (
     <>
-      <TournamentViewHeader activeView="agenda" />
+      <TournamentViewHeader activeView="agenda" identity={identity} />
       <TournamentStatusNotice status={visibleTournamentStatus} />
       <section
         className="border-border bg-muted/25 mt-8 rounded-2xl border p-5 sm:p-6"
