@@ -238,9 +238,7 @@ describe("diagnoseTournamentSheets", () => {
       FEDERATION_SCORING_RULE
     ).issues;
 
-    expect(() =>
-      parsePartidosCsv(toCsv(grids[1]), FEDERATION_SCORING_RULE)
-    ).not.toThrow();
+    expect(() => parsePartidosCsv(toCsv(grids[1]))).not.toThrow();
     expect(issues).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ cell: "C2", rule: "orphan-data" }),
@@ -305,8 +303,7 @@ describe("CSV runtime contract alignment", () => {
       mutate: (grids: SheetGrid[]) => {
         grids[1].values[1][1] = "17-09-2026";
       },
-      parse: (grids: SheetGrid[]) =>
-        parsePartidosCsv(toCsv(grids[1]), FEDERATION_SCORING_RULE),
+      parse: (grids: SheetGrid[]) => parsePartidosCsv(toCsv(grids[1])),
       coordinate: "B2",
       rule: "invalid-date",
     },
@@ -315,20 +312,9 @@ describe("CSV runtime contract alignment", () => {
       mutate: (grids: SheetGrid[]) => {
         grids[1].values[1][2] = "7pm";
       },
-      parse: (grids: SheetGrid[]) =>
-        parsePartidosCsv(toCsv(grids[1]), FEDERATION_SCORING_RULE),
+      parse: (grids: SheetGrid[]) => parsePartidosCsv(toCsv(grids[1])),
       coordinate: "C2",
       rule: "invalid-time",
-    },
-    {
-      name: "an invalid score",
-      mutate: (grids: SheetGrid[]) => {
-        grids[1].values[1][8] = "12-9";
-      },
-      parse: (grids: SheetGrid[]) =>
-        parsePartidosCsv(toCsv(grids[1]), FEDERATION_SCORING_RULE),
-      coordinate: "I2",
-      rule: "invalid-sets",
     },
     {
       name: "an invalid status delay",
@@ -350,6 +336,18 @@ describe("CSV runtime contract alignment", () => {
     },
   ] as const;
 
+  it("still flags an invalid score, which the runtime shows as Error de carga", () => {
+    const grids = structuredClone(validGrids);
+    grids[1].values[1][8] = "12-9";
+
+    expect(() => parsePartidosCsv(toCsv(grids[1]))).not.toThrow();
+    expect(
+      diagnoseTournamentSheets(grids, FEDERATION_SCORING_RULE).issues
+    ).toContainEqual(
+      expect.objectContaining({ cell: "I2", rule: "invalid-sets" })
+    );
+  });
+
   it.each(cases)(
     "flags $name at its physical coordinate when runtime rejects it",
     ({ mutate, parse, coordinate, rule }) => {
@@ -365,9 +363,7 @@ describe("CSV runtime contract alignment", () => {
 
   it("accepts valid data in both the runtime CSV parser and Sheets diagnostics", () => {
     expect(() => parseParejasCsv(toCsv(validGrids[0]))).not.toThrow();
-    expect(() =>
-      parsePartidosCsv(toCsv(validGrids[1]), FEDERATION_SCORING_RULE)
-    ).not.toThrow();
+    expect(() => parsePartidosCsv(toCsv(validGrids[1]))).not.toThrow();
     expect(() => parseTournamentStatusCsv(toCsv(validGrids[2]))).not.toThrow();
     expect(
       diagnoseTournamentSheets(validGrids, FEDERATION_SCORING_RULE).valid

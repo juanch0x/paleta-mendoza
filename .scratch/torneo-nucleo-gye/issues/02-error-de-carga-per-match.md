@@ -4,15 +4,15 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 **Suggested agent:** Claude Sonnet
 
-- [ ] An invalid `sets` value is loaded as an invalid result instead of failing the load
-- [ ] Structural errors (missing headers or required fields, duplicate ids, unknown pair ids, bad date/time) still fail the load
-- [ ] Invalid matches show "Error de carga" as text (not only color) in the main view and the agenda
-- [ ] Standings exclude invalid matches
-- [ ] Loader tests: one invalid row among valid ones; federation results `12-7 12-8` and `12-10 8-12 7-5` stay valid; structural errors still throw
-- [ ] Standings test: invalid matches are excluded
-- [ ] Render test: an invalid match shows "Error de carga"
-- [ ] Verified manually on `/torneo` with a mistyped result
+- [x] An invalid `sets` value is loaded as an invalid result instead of failing the load
+- [x] Structural errors (missing headers or required fields, duplicate ids, unknown pair ids, bad date/time) still fail the load
+- [x] Invalid matches show "Error de carga" as text (not only color) in the main view and the agenda
+- [x] Standings exclude invalid matches
+- [x] Loader tests: one invalid row among valid ones; federation results `12-7 12-8` and `12-10 8-12 7-5` stay valid; structural errors still throw
+- [x] Standings test: invalid matches are excluded
+- [x] Render test: an invalid match shows "Error de carga"
+- [ ] Verified manually on `/torneo` with a mistyped result (pending, needs live sheet)

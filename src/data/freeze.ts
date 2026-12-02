@@ -104,10 +104,17 @@ export function freezeTournament(
     players
   );
   const partidos = construirPartidos(
-    parsePartidosCsv(partidosCsv, scoringRule),
+    parsePartidosCsv(partidosCsv),
     new Map(parejas.map(pareja => [pareja.id, pareja])),
     scoringRule
   );
+
+  const invalid = partidos.filter(partido => partido.resultadoInvalido);
+  if (invalid.length > 0) {
+    throw new Error(
+      `No se puede congelar: resultado inválido en ${invalid.map(partido => `${partido.id} (${partido.resultadoInvalido!.reason})`).join(", ")}.`
+    );
+  }
 
   validateArchive({ ...metadata, parejas, partidos }, { players }, scoringRule);
 

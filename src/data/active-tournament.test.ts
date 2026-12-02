@@ -51,6 +51,86 @@ describe("loadActiveTournament", () => {
   });
 });
 
+describe("loadActiveTournament with a mistyped result", () => {
+  const rows = (...lines: string[]) =>
+    `id,fecha,hora,categoria,fase,zona,pareja_a,pareja_b,sets,nota\n${lines.join("\n")}`;
+  const load = (partidos: string, rule = FEDERATION_SCORING_RULE) =>
+    loadActiveTournament(source, rule, async url => ({
+      ok: true,
+      status: 200,
+      text: async () => (url === source.parejasUrl ? parejasCsv : partidos),
+    }));
+
+  it("flags only the bad match and keeps the raw value", async () => {
+    const torneo = await load(
+      rows(
+        "30,2026-08-17,19:00,Tercera,grupo,B,3B-1,3B-2,12-8 12-9,",
+        "31,2026-08-18,19:00,Tercera,grupo,B,3B-1,3B-2,12-9,",
+        "32,2026-08-19,19:00,Tercera,grupo,B,3B-1,3B-2,12-10 8-12 7-5,"
+      )
+    );
+    const [ok, bad, tiebreak] = torneo.partidos;
+
+    expect(bad.resultadoInvalido).toMatchObject({ raw: "12-9" });
+    expect(bad.sets).toEqual([]);
+    expect(ok.resultadoInvalido).toBeUndefined();
+    expect(tiebreak.resultadoInvalido).toBeUndefined();
+    expect(tiebreak.sets).toHaveLength(3);
+  });
+
+  it("treats a reference to an invalid match as unresolved", async () => {
+    const torneo = await load(
+      rows(
+        "40,,,Tercera,semi,,3B-1,3B-2,12-9,",
+        "42,,,Tercera,final,,G:40,3B-2,,"
+      )
+    );
+    expect(torneo.partidos[1].a).toEqual({
+      tipo: "label",
+      label: "Ganador semi 40",
+    });
+  });
+
+  it("flags single-set results by the event rule", async () => {
+    const rule = { mejorDe: 1, tantos: [21] };
+    const torneo = await load(
+      rows(
+        "1,,,Tercera,grupo,B,3B-1,3B-2,21-15,",
+        "2,,,Tercera,grupo,B,3B-1,3B-2,0-21,",
+        "3,,,Tercera,grupo,B,3B-1,3B-2,21-20,",
+        "4,,,Tercera,grupo,B,3B-1,3B-2,22-20,",
+        "5,,,Tercera,grupo,B,3B-1,3B-2,21-21,",
+        "6,,,Tercera,grupo,B,3B-1,3B-2,2115,",
+        "7,,,Tercera,grupo,B,3B-1,3B-2,21-15 21-10,"
+      ),
+      rule
+    );
+    expect(torneo.partidos.map(p => Boolean(p.resultadoInvalido))).toEqual([
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+    ]);
+  });
+
+  it("still fails the load on structural errors", async () => {
+    await expect(
+      load(rows("1,27-08-2026,,Tercera,grupo,B,3B-1,3B-2,12-9 12-8,"))
+    ).rejects.toThrow("Fecha inválida");
+    await expect(
+      load(
+        rows(
+          "1,,,Tercera,grupo,B,3B-1,3B-2,,",
+          "1,,,Tercera,grupo,B,3B-1,3B-2,,"
+        )
+      )
+    ).rejects.toThrow("id duplicado 1");
+  });
+});
+
 describe("fetchCsv", () => {
   it("surfaces failed HTTP responses", async () => {
     const failedFetch: FetchLike = async () => ({

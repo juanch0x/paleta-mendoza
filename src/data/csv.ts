@@ -1,7 +1,6 @@
 import Papa from "papaparse";
 import { z } from "zod";
 
-import { parseSets, type ScoringRule } from "../domain/parse-sets.js";
 import type { Pareja, PartidoRaw } from "../domain/types.js";
 
 export type TournamentStatus = {
@@ -161,24 +160,15 @@ export function parseParejaMembersCsv(csv: string): ParejaMembers[] {
   });
 }
 
-export function parsePartidosCsv(
-  csv: string,
-  scoringRule: ScoringRule
-): PartidoRaw[] {
+/**
+ * Structural validation only. A mistyped `sets` cell is not an error here: the
+ * resolver flags that single match as an invalid result.
+ */
+export function parsePartidosCsv(csv: string): PartidoRaw[] {
   const rows = parseCsv(csv, "partidos");
   const partidos = rows.map((row, index) =>
     parseRow(partidoRow, row, "partidos", index + 2)
   );
-
-  for (const partido of partidos) {
-    try {
-      parseSets(partido.sets, scoringRule);
-    } catch (error) {
-      const reason =
-        error instanceof Error ? error.message : "marcador inválido";
-      throw new Error(`Partido ${partido.id}: ${reason}`);
-    }
-  }
 
   assertUniqueIds(partidos, "partidos");
   return partidos;

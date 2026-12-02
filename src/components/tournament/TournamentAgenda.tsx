@@ -1,3 +1,4 @@
+import InvalidResultNotice from "./InvalidResultNotice";
 import { useEffect, useMemo, useState } from "react";
 
 import {
@@ -49,7 +50,9 @@ const PHASE_LABELS: Record<string, string> = {
 };
 
 const visible = (partido: PartidoResuelto) =>
-  Boolean(partido.fecha) || partido.sets.length > 0;
+  Boolean(partido.fecha) ||
+  partido.sets.length > 0 ||
+  Boolean(partido.resultadoInvalido);
 const participantName = (participante: Participante) =>
   participante.tipo === "pareja"
     ? participante.pareja.nombre
@@ -147,6 +150,9 @@ function AgendaMatchCard({
           {scoreFor(partido, 1) || "—"}
         </span>
       </div>
+      {partido.resultadoInvalido && (
+        <InvalidResultNotice raw={partido.resultadoInvalido.raw} />
+      )}
       {partido.nota && (
         <p className="border-border text-foreground/70 mt-4 border-t pt-3 text-sm">
           {partido.nota}

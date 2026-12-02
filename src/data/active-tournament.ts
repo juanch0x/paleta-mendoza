@@ -26,7 +26,7 @@ export async function loadActiveTournament(
 
   const parejas = parseParejasCsv(parejasCsv);
   const partidos = construirPartidos(
-    parsePartidosCsv(partidosCsv, scoringRule),
+    parsePartidosCsv(partidosCsv),
     new Map(parejas.map(pareja => [pareja.id, pareja])),
     scoringRule
   );

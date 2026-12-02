@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { FEDERATION_SCORING_RULE } from "../domain/parse-sets.js";
 
 import {
   parseParejasCsv,
@@ -74,8 +73,7 @@ describe("parsePartidosCsv", () => {
   it("ignores editorial columns and preserves only the raw match contract", () => {
     const partidos = parsePartidosCsv(
       `${headers}
-40,Wed 27/8,2026-08-27,20:30,Tercera,semi,,3A-1,Fabián Tello / Diego Berna,3B-1,Bautista Latuf / Ignacio Corso,12-9 8-12 6-7,cruce declarado`,
-      FEDERATION_SCORING_RULE
+40,Wed 27/8,2026-08-27,20:30,Tercera,semi,,3A-1,Fabián Tello / Diego Berna,3B-1,Bautista Latuf / Ignacio Corso,12-9 8-12 6-7,cruce declarado`
     );
 
     expect(partidos).toEqual([
@@ -96,8 +94,7 @@ describe("parsePartidosCsv", () => {
   it("accepts a pending match with blank schedule and score", () => {
     const partidos = parsePartidosCsv(
       `${headers}
-42,,,,Tercera,final,,G:40,G:40,G:41,G:41,,`,
-      FEDERATION_SCORING_RULE
+42,,,,Tercera,final,,G:40,G:40,G:41,G:41,,`
     );
 
     expect(partidos[0]).toMatchObject({
@@ -109,39 +106,25 @@ describe("parsePartidosCsv", () => {
     expect(partidos[0].fecha).toBeUndefined();
   });
 
-  it("validates match scores against the caller's scoring rule", () => {
+  it("keeps a mistyped score as raw text instead of rejecting the sheet", () => {
     const csv = `${headers}
-42,,,,Núcleo A,grupo,A,N1-1,,N1-2,,21-15,`;
+42,,,,Núcleo A,grupo,A,N1-1,,N1-2,,2115,`;
 
-    expect(() =>
-      parsePartidosCsv(csv, { mejorDe: 1, tantos: [21] })
-    ).not.toThrow();
-    expect(() => parsePartidosCsv(csv, FEDERATION_SCORING_RULE)).toThrow(
-      "dos o tres sets"
-    );
+    expect(parsePartidosCsv(csv)).toMatchObject([{ id: "42", sets: "2115" }]);
   });
 
-  it("rejects malformed dates, scores and duplicate ids", () => {
+  it("rejects malformed dates and duplicate ids", () => {
     expect(() =>
       parsePartidosCsv(
         `${headers}
-40,,27-08-2026,20:30,Tercera,semi,,3A-1,,3B-1,,12-9 12-8,`,
-        FEDERATION_SCORING_RULE
+40,,27-08-2026,20:30,Tercera,semi,,3A-1,,3B-1,,12-9 12-8,`
       )
     ).toThrow("Fecha inválida");
     expect(() =>
       parsePartidosCsv(
         `${headers}
-40,,2026-08-27,20:30,Tercera,semi,,3A-1,,3B-1,,12-9,`,
-        FEDERATION_SCORING_RULE
-      )
-    ).toThrow("dos o tres sets");
-    expect(() =>
-      parsePartidosCsv(
-        `${headers}
 40,,2026-08-27,20:30,Tercera,semi,,3A-1,,3B-1,,12-9 12-8,
-40,,2026-08-28,20:30,Tercera,final,,G:40,G:40,G:41,G:41,12-7 12-4,`,
-        FEDERATION_SCORING_RULE
+40,,2026-08-28,20:30,Tercera,final,,G:40,G:40,G:41,G:41,12-7 12-4,`
       )
     ).toThrow("id duplicado 40");
   });
