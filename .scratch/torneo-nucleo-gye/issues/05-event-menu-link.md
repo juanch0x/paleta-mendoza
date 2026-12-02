@@ -4,10 +4,10 @@
 
 **Blocked by:** 03
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 **Suggested agent:** Codex (or Claude Haiku)
 
-- [ ] With `enMenu: true` a "Núcleo GYE" link appears on desktop and mobile and opens `/eventos/nucleo-gye-2026/`
-- [ ] With `enMenu: false` the link disappears
-- [ ] Existing conditional links behave as before
+- [x] With `enMenu: true` a "Núcleo GYE" link appears on desktop and mobile and opens `/eventos/nucleo-gye-2026/`
+- [x] With `enMenu: false` the link disappears
+- [x] Existing conditional links behave as before
