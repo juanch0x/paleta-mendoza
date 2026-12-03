@@ -1,0 +1,48 @@
+---
+import type { GetStaticPaths } from "astro";
+
+import Footer from "@/components/Footer.astro";
+import Header from "@/components/Header.astro";
+import TournamentAgenda from "@/components/tournament/TournamentAgenda";
+import { clubs } from "@/data/clubs";
+import { events, type EventConfig } from "@/data/events";
+import Layout from "@/layouts/Layout.astro";
+
+export const getStaticPaths = (() =>
+  events.map(event => ({
+    params: { slug: event.slug },
+    props: { event },
+  }))) satisfies GetStaticPaths;
+
+const { event } = Astro.props as { event: EventConfig };
+const sheet = event.fuente.tipo === "sheet" ? event.fuente : undefined;
+const identity = {
+  eyebrow: "Torneo",
+  name: event.nombre,
+  hostClubName: clubs[event.club].name,
+  clubId: event.club,
+  generalHref: `/eventos/${event.slug}/`,
+  agendaHref: `/eventos/${event.slug}/agenda/`,
+};
+---
+
+<Layout
+  title={`Agenda · ${event.nombre}`}
+  description={`Partidos de ${event.nombre} organizados por día.`}
+>
+  <Header />
+  <main id="main-content">
+    <section class="pt-8 pb-12 sm:pt-12 sm:pb-16">
+      <h1 class="sr-only">Agenda de {event.nombre}</h1>
+      <TournamentAgenda
+        client:only="react"
+        parejasUrl={sheet?.parejasUrl}
+        partidosUrl={sheet?.partidosUrl}
+        statusUrl={sheet?.estadoUrl}
+        scoringRule={event.puntuacion}
+        identity={identity}
+      />
+    </section>
+  </main>
+  <Footer />
+</Layout>

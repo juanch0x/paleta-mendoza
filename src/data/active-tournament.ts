@@ -1,4 +1,5 @@
 import { construirPartidos } from "../domain/resolver.js";
+import type { ScoringRule } from "../domain/parse-sets.js";
 import type { Pareja, PartidoResuelto } from "../domain/types.js";
 import { parseParejasCsv, parsePartidosCsv } from "./csv.js";
 import { fetchCsv, type FetchLike } from "./fetch-csv.js";
@@ -15,6 +16,7 @@ export type ActiveTournament = {
 
 export async function loadActiveTournament(
   source: ActiveTournamentSource,
+  scoringRule: ScoringRule,
   fetcher: FetchLike = fetch
 ): Promise<ActiveTournament> {
   const [parejasCsv, partidosCsv] = await Promise.all([
@@ -25,7 +27,8 @@ export async function loadActiveTournament(
   const parejas = parseParejasCsv(parejasCsv);
   const partidos = construirPartidos(
     parsePartidosCsv(partidosCsv),
-    new Map(parejas.map(pareja => [pareja.id, pareja]))
+    new Map(parejas.map(pareja => [pareja.id, pareja])),
+    scoringRule
   );
 
   return { parejas, partidos };

@@ -1,3 +1,4 @@
+import InvalidResultNotice from "./InvalidResultNotice";
 import { useEffect, useMemo, useState } from "react";
 
 import {
@@ -12,15 +13,24 @@ import {
 import type { TournamentStatus } from "@/data/csv";
 import { loadTournamentStatus } from "@/data/tournament-status";
 import { buildStandings, type StandingRow } from "@/domain/standings";
+import { FEDERATION_SCORING_RULE, type ScoringRule } from "@/domain/parse-sets";
 import type { Pareja, Participante, PartidoResuelto } from "@/domain/types";
 import { estimateTournamentTime } from "@/utils/tournament-time";
 import TournamentStatusNotice from "./TournamentStatusNotice";
-import TournamentViewHeader from "./TournamentViewHeader";
+import TournamentViewHeader, {
+  type TournamentViewIdentity,
+} from "./TournamentViewHeader";
 
 type Props = {
   parejasUrl?: string;
   partidosUrl?: string;
   statusUrl?: string;
+  /** Defaults to the federation rule. */
+  scoringRule?: ScoringRule;
+  /** Display order of categories; defaults to order of appearance. */
+  categoryOrder?: readonly string[];
+  /** Header identity and links; defaults to the federation tournament. */
+  identity?: TournamentViewIdentity;
   initialTournament?: ActiveTournament;
   showHeader?: boolean;
   showSearch?: boolean;
@@ -55,7 +65,9 @@ const PHASE_LABELS: Record<string, string> = {
 };
 
 const visible = (partido: PartidoResuelto) =>
-  Boolean(partido.fecha) || partido.sets.length > 0;
+  Boolean(partido.fecha) ||
+  partido.sets.length > 0 ||
+  Boolean(partido.resultadoInvalido);
 
 const participantName = (participante: Participante) =>
   participante.tipo === "pareja"
@@ -172,6 +184,9 @@ function MatchCard({
           {scoreFor(partido, 1) || "—"}
         </span>
       </div>
+      {partido.resultadoInvalido && (
+        <InvalidResultNotice raw={partido.resultadoInvalido.raw} />
+      )}
       {partido.nota && (
         <p className="border-border text-foreground/70 mt-4 border-t pt-3 text-sm">
           {partido.nota}
@@ -334,6 +349,19 @@ function Category({
   );
 }
 
+/** Listed categories first, in the given order; the rest keep their order. */
+function orderCategories(
+  categories: string[],
+  order: readonly string[] | undefined
+) {
+  if (!order) return categories;
+  const rank = (categoria: string) => {
+    const index = order.indexOf(categoria);
+    return index === -1 ? order.length : index;
+  };
+  return [...categories].sort((a, b) => rank(a) - rank(b));
+}
+
 function groupByPhase(partidos: PartidoResuelto[]) {
   const byPhase = new Map<string, PartidoResuelto[]>();
   for (const partido of partidos) {
@@ -351,6 +379,9 @@ export default function ActiveTournament({
   parejasUrl,
   partidosUrl,
   statusUrl,
+  scoringRule = FEDERATION_SCORING_RULE,
+  categoryOrder,
+  identity,
   initialTournament,
   showHeader = true,
   showSearch = true,
@@ -387,7 +418,7 @@ export default function ActiveTournament({
     if (cached?.isFresh && !wasPageReloaded()) return;
 
     let cancelled = false;
-    loadActiveTournament(source)
+    loadActiveTournament(source, scoringRule)
       .then(tournament => {
         if (cancelled) return;
 
@@ -402,7 +433,7 @@ export default function ActiveTournament({
     return () => {
       cancelled = true;
     };
-  }, [initialTournament, parejasUrl, partidosUrl]);
+  }, [initialTournament, parejasUrl, partidosUrl, scoringRule]);
 
   useEffect(() => {
     if (!statusUrl) return;
@@ -458,11 +489,14 @@ export default function ActiveTournament({
     );
   }
 
-  const categories = Array.from(
-    new Set([
-      ...state.tournament.parejas.map(pareja => pareja.categoria),
-      ...state.tournament.partidos.map(partido => partido.categoria),
-    ])
+  const categories = orderCategories(
+    Array.from(
+      new Set([
+        ...state.tournament.parejas.map(pareja => pareja.categoria),
+        ...state.tournament.partidos.map(partido => partido.categoria),
+      ])
+    ),
+    categoryOrder
   );
 
   if (categories.length === 0)
@@ -476,7 +510,7 @@ export default function ActiveTournament({
     <>
       {showHeader && (
         <>
-          <TournamentViewHeader activeView="general" />
+          <TournamentViewHeader activeView="general" identity={identity} />
         </>
       )}
 

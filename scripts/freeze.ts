@@ -2,6 +2,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 
 import { fetchCsv } from "../src/data/fetch-csv.js"
+import { FEDERATION_SCORING_RULE } from "../src/domain/parse-sets.js"
 import { formatJson } from "../src/data/format-json.js"
 import { freezeTournament, type TournamentMetadata } from "../src/data/freeze.js"
 import type { Player } from "../src/domain/player.js"
@@ -45,7 +46,7 @@ const players = await Promise.all(
 )
 
 const [parejasCsv, partidosCsv] = await Promise.all([fetchCsv(parejasUrl), fetchCsv(partidosUrl)])
-const tournament = freezeTournament(metadata, parejasCsv, partidosCsv, players)
+const tournament = freezeTournament(metadata, parejasCsv, partidosCsv, players, FEDERATION_SCORING_RULE)
 
 const dataDirectory = path.resolve("src/data/torneos")
 const archiveDirectory = path.join(dataDirectory, "archivos")

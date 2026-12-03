@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { FEDERATION_SCORING_RULE } from "../domain/parse-sets.js";
 
 import { validateArchive } from "./archive-validation.js";
 import { loadRegisteredArchives } from "./archives.js";
@@ -45,7 +46,8 @@ describe("freezeTournament", () => {
       },
       parejasCsv,
       completedPartidosCsv,
-      players
+      players,
+      FEDERATION_SCORING_RULE
     );
 
     expect(tournament.alcance).toBe("Fase de grupos y playoffs");
@@ -71,7 +73,8 @@ describe("freezeTournament", () => {
       },
       parejasCsv,
       completedPartidosCsv,
-      players
+      players,
+      FEDERATION_SCORING_RULE
     );
 
     expect(tournament).toMatchObject({
@@ -99,7 +102,8 @@ describe("freezeTournament", () => {
         },
         parejasCsv,
         partidosCsv,
-        players
+        players,
+        FEDERATION_SCORING_RULE
       )
     ).toThrow(/prueba-2026.*partido 2.*sin resultado/);
   });
@@ -109,7 +113,13 @@ describe("freezeTournament", () => {
 1,2026-09-01,20:00,Primera,grupo,A,1A-1,1A-2,12-8 12-9,`;
 
     expect(() =>
-      freezeTournament(metadata, parejasCsv, partidosCsv, players)
+      freezeTournament(
+        metadata,
+        parejasCsv,
+        partidosCsv,
+        players,
+        FEDERATION_SCORING_RULE
+      )
     ).toThrow(/prueba-2026.*categoría Primera.*final/);
   });
 
@@ -122,7 +132,8 @@ describe("freezeTournament", () => {
       metadata,
       csv,
       completedPartidosCsv,
-      players
+      players,
+      FEDERATION_SCORING_RULE
     );
 
     expect(tournament.parejas.map(pareja => pareja.jugadores)).toEqual([
@@ -137,7 +148,13 @@ describe("freezeTournament", () => {
 1A-2,Primera,A,Carla Prueba,Dos Ficticio`;
 
     expect(() =>
-      freezeTournament(metadata, csv, completedPartidosCsv, players)
+      freezeTournament(
+        metadata,
+        csv,
+        completedPartidosCsv,
+        players,
+        FEDERATION_SCORING_RULE
+      )
     ).toThrow(/"Carla Prueba" \(pareja 1A-2, parejas fila 3\)/);
   });
 
@@ -146,7 +163,8 @@ describe("freezeTournament", () => {
       metadata,
       parejasCsv,
       completedPartidosCsv,
-      players
+      players,
+      FEDERATION_SCORING_RULE
     );
     const [first, second] = tournament.parejas;
     const tampered = {
@@ -157,10 +175,14 @@ describe("freezeTournament", () => {
       ],
     };
 
-    expect(() => validateArchive(tampered, { players })).toThrow(
+    expect(() =>
+      validateArchive(tampered, { players }, FEDERATION_SCORING_RULE)
+    ).toThrow(
       /prueba-2026.*pareja 1A-1.*nadie-inventado.*pareja 1A-2.*sin jugadores/
     );
-    expect(() => validateArchive(tournament, { players })).not.toThrow();
+    expect(() =>
+      validateArchive(tournament, { players }, FEDERATION_SCORING_RULE)
+    ).not.toThrow();
   });
 
   it("refuses to freeze a player playing below their official category on the tournament date", () => {
@@ -189,7 +211,8 @@ describe("freezeTournament", () => {
         metadata,
         segundaParejas,
         segundaPartidos,
-        withCategories
+        withCategories,
+        FEDERATION_SCORING_RULE
       )
     ).toThrow(
       /prueba-2026.*pareja 1A-1.*uno-ficticio.*Segunda.*categoría oficial Primera/
@@ -199,7 +222,8 @@ describe("freezeTournament", () => {
         metadata,
         parejasCsv,
         completedPartidosCsv,
-        withCategories
+        withCategories,
+        FEDERATION_SCORING_RULE
       )
     ).not.toThrow();
   });
@@ -227,7 +251,8 @@ describe("freezeTournament", () => {
         metadata,
         segunda(parejasCsv),
         segunda(completedPartidosCsv),
-        promotedLater
+        promotedLater,
+        FEDERATION_SCORING_RULE
       )
     ).not.toThrow();
   });

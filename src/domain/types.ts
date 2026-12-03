@@ -16,7 +16,14 @@ export type Partido = {
   a: Participante;
   b: Participante;
   sets: readonly SetScore[];
+  /**
+   * Set when the typed result could not be parsed. `sets` is then empty so the
+   * match counts as unplayed, and `raw` keeps the original cell for display.
+   */
+  resultadoInvalido?: InvalidResult;
 };
+
+export type InvalidResult = { raw: string; reason: string };
 
 export type PartidoRaw = {
   id: string;

@@ -15,6 +15,7 @@ import {
   isExportRangeValid,
 } from "@/data/tournament-export";
 import { activeTournamentConfig } from "@/data/active-tournament-config";
+import { FEDERATION_SCORING_RULE } from "@/domain/parse-sets";
 import type { Participante, PartidoResuelto } from "@/domain/types";
 import { SITE } from "@/config";
 
@@ -134,7 +135,7 @@ export default function TournamentExport({ parejasUrl, partidosUrl }: Props) {
     if (cached?.isFresh && !wasPageReloaded()) return;
 
     let cancelled = false;
-    loadActiveTournament(source)
+    loadActiveTournament(source, FEDERATION_SCORING_RULE)
       .then(tournament => {
         if (cancelled) return;
         const updatedAt = new Date();

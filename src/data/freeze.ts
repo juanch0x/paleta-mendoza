@@ -3,6 +3,7 @@ import { z } from "zod";
 import { validateArchive } from "./archive-validation.js";
 import type { ClubId } from "./clubs.js";
 import { construirPartidos } from "../domain/resolver.js";
+import type { ScoringRule } from "../domain/parse-sets.js";
 import { createPlayerMatcher } from "../domain/player-names.js";
 import type { ArchivedPareja } from "../domain/archived-tournament.js";
 import type { Player } from "../domain/player.js";
@@ -94,7 +95,8 @@ export function freezeTournament(
   metadata: TournamentMetadata,
   parejasCsv: string,
   partidosCsv: string,
-  players: readonly Player[]
+  players: readonly Player[],
+  scoringRule: ScoringRule
 ): FrozenTournament {
   const parejas = withPlayerIds(
     parseParejasCsv(parejasCsv),
@@ -103,10 +105,18 @@ export function freezeTournament(
   );
   const partidos = construirPartidos(
     parsePartidosCsv(partidosCsv),
-    new Map(parejas.map(pareja => [pareja.id, pareja]))
+    new Map(parejas.map(pareja => [pareja.id, pareja])),
+    scoringRule
   );
 
-  validateArchive({ ...metadata, parejas, partidos }, { players });
+  const invalid = partidos.filter(partido => partido.resultadoInvalido);
+  if (invalid.length > 0) {
+    throw new Error(
+      `No se puede congelar: resultado inválido en ${invalid.map(partido => `${partido.id} (${partido.resultadoInvalido!.reason})`).join(", ")}.`
+    );
+  }
+
+  validateArchive({ ...metadata, parejas, partidos }, { players }, scoringRule);
 
   const unresolved = partidos.filter(
     partido => partido.a.tipo !== "pareja" || partido.b.tipo !== "pareja"

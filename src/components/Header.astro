@@ -5,6 +5,7 @@ import IconMoon from "@/assets/icons/IconMoon.svg";
 import IconSunHigh from "@/assets/icons/IconSunHigh.svg";
 import IconMenuDeep from "@/assets/icons/IconMenuDeep.svg";
 import { SITE, STATISTICS_PAGE_PUBLISHED } from "@/config";
+import { events } from "@/data/events";
 import { hasActiveTournament } from "@/data/tournament-availability";
 
 const { pathname } = Astro.url;
@@ -20,7 +21,14 @@ const isActive = (path: string) => {
   return currentPath === path || currentPathArray[0] === pathArray[0];
 };
 
+const isEventActive = (slug: string) => {
+  const path = `/eventos/${slug}`;
+
+  return currentPath === path || currentPath.startsWith(`${path}/`);
+};
+
 const tournamentIsActive = hasActiveTournament();
+const menuEvents = events.filter(event => event.enMenu);
 ---
 
 <header>
@@ -107,6 +115,20 @@ const tournamentIsActive = hasActiveTournament();
               </span>
             </a>
           </li>
+          {
+            menuEvents.map(event => (
+              <li class="col-span-2">
+                <a
+                  href={`/eventos/${event.slug}/`}
+                  class:list={{
+                    "active-nav": isEventActive(event.slug),
+                  }}
+                >
+                  {event.nombreMenu}
+                </a>
+              </li>
+            ))
+          }
           {
             STATISTICS_PAGE_PUBLISHED && (
               <li class="col-span-2">

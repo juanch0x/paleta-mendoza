@@ -10,6 +10,7 @@ import { tournamentDate } from "../domain/archived-tournament.js";
 import { isLowerCategory } from "../domain/categories.js";
 import type { Player } from "../domain/player.js";
 import { categoryOn } from "../domain/player-official.js";
+import { parseSets, type ScoringRule } from "../domain/parse-sets.js";
 
 export type ArchiveMatch = {
   id: string;
@@ -113,20 +114,62 @@ export class ArchiveValidationError extends Error {
   }
 }
 
+/** Converts raw `[a, b]` sets to the `"a-b"` text form, or null when any set is malformed. */
+function toScoreText(sets: readonly unknown[]): string | null {
+  const parts: string[] = [];
+  for (const set of sets) {
+    if (
+      !Array.isArray(set) ||
+      set.length !== 2 ||
+      !set.every(score => typeof score === "number")
+    )
+      return null;
+    parts.push(`${set[0]}-${set[1]}`);
+  }
+  return parts.join(" ");
+}
+
+/** One problem per match whose sets are malformed or break the scoring rule. */
+function invalidScoreProblems(
+  tournament: ArchiveToValidate,
+  scoringRule: ScoringRule
+): string[] {
+  return tournament.partidos.flatMap(partido => {
+    const text = toScoreText(partido.sets);
+    return text !== null && parsesUnderRule(text, scoringRule)
+      ? []
+      : [`el partido ${partido.id} tiene un resultado inválido.`];
+  });
+}
+
+function parsesUnderRule(text: string, scoringRule: ScoringRule): boolean {
+  try {
+    parseSets(text, scoringRule);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Returns every problem found by the archive rules; empty when the archive is valid. */
 export function findArchiveProblems(
   tournament: ArchiveToValidate,
-  context: ArchiveValidationContext
+  context: ArchiveValidationContext,
+  scoringRule: ScoringRule
 ): string[] {
-  return archiveRules.flatMap(rule => rule(tournament, context));
+  return [
+    ...archiveRules.flatMap(rule => rule(tournament, context)),
+    ...invalidScoreProblems(tournament, scoringRule),
+  ];
 }
 
 /** Throws an ArchiveValidationError naming the tournament and every offending match, category or pair. */
 export function validateArchive(
   tournament: ArchiveToValidate,
-  context: ArchiveValidationContext
+  context: ArchiveValidationContext,
+  scoringRule: ScoringRule
 ): void {
-  const problems = findArchiveProblems(tournament, context);
+  const problems = findArchiveProblems(tournament, context, scoringRule);
   if (problems.length > 0) {
     throw new ArchiveValidationError(
       `${tournament.slug} (${tournament.nombre})`,

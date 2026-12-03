@@ -1,5 +1,6 @@
-import { parseSets } from "./parse-sets.js";
+import { parseSets, type ScoringRule } from "./parse-sets.js";
 import type {
+  InvalidResult,
   Pareja,
   Participante,
   PartidoRaw,
@@ -11,7 +12,8 @@ const REFERENCE = /^([GP]):(.+)$/;
 
 export function crearResolver(
   partidos: readonly PartidoRaw[],
-  parejas: ReadonlyMap<string, Pareja>
+  parejas: ReadonlyMap<string, Pareja>,
+  scoringRule: ScoringRule
 ) {
   const byId = new Map(partidos.map(partido => [partido.id, partido]));
   const cache = new Map<string, Participante>();
@@ -31,7 +33,8 @@ export function crearResolver(
     if (!partido) {
       resolved = { tipo: "label", label: `⚠ ${valor}` };
     } else {
-      const winner = ganadorDe(parseSets(partido.sets));
+      const { sets } = interpretarSets(partido.sets, scoringRule);
+      const winner = ganadorDe(sets);
       if (!winner) {
         const label = resultType === "G" ? "Ganador" : "Perdedor";
         resolved = {
@@ -56,22 +59,40 @@ export function crearResolver(
 
 export function construirPartidos(
   raws: readonly PartidoRaw[],
-  parejas: ReadonlyMap<string, Pareja>
+  parejas: ReadonlyMap<string, Pareja>,
+  scoringRule: ScoringRule
 ): PartidoResuelto[] {
-  const resolve = crearResolver(raws, parejas);
+  const resolve = crearResolver(raws, parejas, scoringRule);
 
-  return raws.map(raw => ({
-    id: raw.id,
-    categoria: raw.categoria,
-    fase: raw.fase,
-    ...(raw.zona ? { zona: raw.zona } : {}),
-    ...(raw.fecha ? { fecha: raw.fecha } : {}),
-    ...(raw.hora ? { hora: raw.hora } : {}),
-    ...(raw.nota ? { nota: raw.nota } : {}),
-    a: resolve(raw.pareja_a),
-    b: resolve(raw.pareja_b),
-    sets: parseSets(raw.sets),
-  }));
+  return raws.map(raw => {
+    const { sets, resultadoInvalido } = interpretarSets(raw.sets, scoringRule);
+    return {
+      id: raw.id,
+      categoria: raw.categoria,
+      fase: raw.fase,
+      ...(raw.zona ? { zona: raw.zona } : {}),
+      ...(raw.fecha ? { fecha: raw.fecha } : {}),
+      ...(raw.hora ? { hora: raw.hora } : {}),
+      ...(raw.nota ? { nota: raw.nota } : {}),
+      a: resolve(raw.pareja_a),
+      b: resolve(raw.pareja_b),
+      sets,
+      ...(resultadoInvalido ? { resultadoInvalido } : {}),
+    };
+  });
+}
+
+/** A mistyped result must not break the tournament: flag it and move on. */
+function interpretarSets(
+  raw: string,
+  scoringRule: ScoringRule
+): { sets: SetScore[]; resultadoInvalido?: InvalidResult } {
+  try {
+    return { sets: parseSets(raw, scoringRule) };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "marcador inválido";
+    return { sets: [], resultadoInvalido: { raw: raw.trim(), reason } };
+  }
 }
 
 function ganadorDe(sets: readonly SetScore[]): "a" | "b" | undefined {

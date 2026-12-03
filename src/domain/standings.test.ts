@@ -192,3 +192,24 @@ describe("buildStandings", () => {
     ]);
   });
 });
+
+describe("buildStandings with invalid results", () => {
+  it("ignores matches flagged as invalid", () => {
+    const invalid: Partido = {
+      id: "99",
+      a: ref("3B-1"),
+      b: ref("3B-2"),
+      sets: [
+        [12, 1],
+        [12, 1],
+      ],
+      resultadoInvalido: { raw: "12-1 12-1 x", reason: "Set inválido: x" },
+    };
+    const zone = parejas.slice(0, 2);
+    const rows = buildStandings(zone, [invalid]);
+
+    expect(
+      rows.every(row => row.pg === 0 && row.pp === 0 && row.tf === 0)
+    ).toBe(true);
+  });
+});

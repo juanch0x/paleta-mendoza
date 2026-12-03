@@ -1,3 +1,4 @@
+import InvalidResultNotice from "./InvalidResultNotice";
 import { useEffect, useMemo, useState } from "react";
 
 import {
@@ -12,14 +13,21 @@ import {
 import type { TournamentStatus } from "@/data/csv";
 import { loadTournamentStatus } from "@/data/tournament-status";
 import type { Participante, PartidoResuelto } from "@/domain/types";
+import { FEDERATION_SCORING_RULE, type ScoringRule } from "@/domain/parse-sets";
 import { estimateTournamentTime } from "@/utils/tournament-time";
 import TournamentStatusNotice from "./TournamentStatusNotice";
-import TournamentViewHeader from "./TournamentViewHeader";
+import TournamentViewHeader, {
+  type TournamentViewIdentity,
+} from "./TournamentViewHeader";
 
 type Props = {
   parejasUrl?: string;
   partidosUrl?: string;
   statusUrl?: string;
+  /** Defaults to the federation rule. */
+  scoringRule?: ScoringRule;
+  /** Header identity and links; defaults to the federation tournament. */
+  identity?: TournamentViewIdentity;
 };
 
 type TournamentState =
@@ -48,7 +56,9 @@ const PHASE_LABELS: Record<string, string> = {
 };
 
 const visible = (partido: PartidoResuelto) =>
-  Boolean(partido.fecha) || partido.sets.length > 0;
+  Boolean(partido.fecha) ||
+  partido.sets.length > 0 ||
+  Boolean(partido.resultadoInvalido);
 const participantName = (participante: Participante) =>
   participante.tipo === "pareja"
     ? participante.pareja.nombre
@@ -146,6 +156,9 @@ function AgendaMatchCard({
           {scoreFor(partido, 1) || "—"}
         </span>
       </div>
+      {partido.resultadoInvalido && (
+        <InvalidResultNotice raw={partido.resultadoInvalido.raw} />
+      )}
       {partido.nota && (
         <p className="border-border text-foreground/70 mt-4 border-t pt-3 text-sm">
           {partido.nota}
@@ -159,6 +172,8 @@ export default function TournamentAgenda({
   parejasUrl,
   partidosUrl,
   statusUrl,
+  scoringRule = FEDERATION_SCORING_RULE,
+  identity,
 }: Props) {
   const today = useMemo(() => localDate(new Date()), []);
   const [selectedDate, setSelectedDate] = useState(today);
@@ -184,7 +199,7 @@ export default function TournamentAgenda({
     if (cached?.isFresh && !wasPageReloaded()) return;
 
     let cancelled = false;
-    loadActiveTournament(source)
+    loadActiveTournament(source, scoringRule)
       .then(tournament => {
         if (cancelled) return;
 
@@ -198,7 +213,7 @@ export default function TournamentAgenda({
     return () => {
       cancelled = true;
     };
-  }, [parejasUrl, partidosUrl]);
+  }, [parejasUrl, partidosUrl, scoringRule]);
 
   useEffect(() => {
     if (!statusUrl) return;
@@ -250,7 +265,7 @@ export default function TournamentAgenda({
 
   return (
     <>
-      <TournamentViewHeader activeView="agenda" />
+      <TournamentViewHeader activeView="agenda" identity={identity} />
       <TournamentStatusNotice status={visibleTournamentStatus} />
       <section
         className="border-border bg-muted/25 mt-8 rounded-2xl border p-5 sm:p-6"

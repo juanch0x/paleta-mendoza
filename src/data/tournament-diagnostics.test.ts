@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { FEDERATION_SCORING_RULE } from "../domain/parse-sets.js";
 
 import {
   diagnoseLikelyPromotions,
@@ -87,6 +88,7 @@ describe("diagnoseTournamentSheets", () => {
 
     const diagnostics = diagnoseTournamentSheets(
       grids,
+      FEDERATION_SCORING_RULE,
       "2026-09-17T20:00:00.000Z"
     );
 
@@ -132,9 +134,14 @@ describe("diagnoseTournamentSheets", () => {
       "Diana Ficticia",
     ];
 
-    const diagnostics = diagnoseTournamentSheets(grids, undefined, {
-      players,
-    });
+    const diagnostics = diagnoseTournamentSheets(
+      grids,
+      FEDERATION_SCORING_RULE,
+      undefined,
+      {
+        players,
+      }
+    );
 
     expect(diagnostics.valid).toBe(true);
     expect(diagnostics.issues).toEqual([]);
@@ -166,7 +173,10 @@ describe("diagnoseTournamentSheets", () => {
     ]);
     grids[2].values.push(["late", "", ""]);
 
-    const diagnostics = diagnoseTournamentSheets(grids);
+    const diagnostics = diagnoseTournamentSheets(
+      grids,
+      FEDERATION_SCORING_RULE
+    );
     const locations = diagnostics.issues.map(
       issue => `${issue.cell}:${issue.rule}`
     );
@@ -199,7 +209,10 @@ describe("diagnoseTournamentSheets", () => {
       "",
     ]);
 
-    const issues = diagnoseTournamentSheets(grids).issues;
+    const issues = diagnoseTournamentSheets(
+      grids,
+      FEDERATION_SCORING_RULE
+    ).issues;
 
     expect(issues).toEqual([]);
   });
@@ -220,7 +233,10 @@ describe("diagnoseTournamentSheets", () => {
     ]);
     grids[2].values[0] = ["demora_minutos", "mensaje_importante"];
 
-    const issues = diagnoseTournamentSheets(grids).issues;
+    const issues = diagnoseTournamentSheets(
+      grids,
+      FEDERATION_SCORING_RULE
+    ).issues;
 
     expect(() => parsePartidosCsv(toCsv(grids[1]))).not.toThrow();
     expect(issues).toEqual(
@@ -265,7 +281,9 @@ describe("diagnoseTournamentSheets", () => {
       "",
     ];
 
-    expect(diagnoseTournamentSheets(grids).valid).toBe(true);
+    expect(diagnoseTournamentSheets(grids, FEDERATION_SCORING_RULE).valid).toBe(
+      true
+    );
   });
 });
 
@@ -299,15 +317,6 @@ describe("CSV runtime contract alignment", () => {
       rule: "invalid-time",
     },
     {
-      name: "an invalid score",
-      mutate: (grids: SheetGrid[]) => {
-        grids[1].values[1][8] = "12-9";
-      },
-      parse: (grids: SheetGrid[]) => parsePartidosCsv(toCsv(grids[1])),
-      coordinate: "I2",
-      rule: "invalid-sets",
-    },
-    {
       name: "an invalid status delay",
       mutate: (grids: SheetGrid[]) => {
         grids[2].values[1][0] = "15.5";
@@ -327,6 +336,18 @@ describe("CSV runtime contract alignment", () => {
     },
   ] as const;
 
+  it("still flags an invalid score, which the runtime shows as Error de carga", () => {
+    const grids = structuredClone(validGrids);
+    grids[1].values[1][8] = "12-9";
+
+    expect(() => parsePartidosCsv(toCsv(grids[1]))).not.toThrow();
+    expect(
+      diagnoseTournamentSheets(grids, FEDERATION_SCORING_RULE).issues
+    ).toContainEqual(
+      expect.objectContaining({ cell: "I2", rule: "invalid-sets" })
+    );
+  });
+
   it.each(cases)(
     "flags $name at its physical coordinate when runtime rejects it",
     ({ mutate, parse, coordinate, rule }) => {
@@ -334,9 +355,9 @@ describe("CSV runtime contract alignment", () => {
       mutate(grids);
 
       expect(() => parse(grids)).toThrow();
-      expect(diagnoseTournamentSheets(grids).issues).toContainEqual(
-        expect.objectContaining({ cell: coordinate, rule })
-      );
+      expect(
+        diagnoseTournamentSheets(grids, FEDERATION_SCORING_RULE).issues
+      ).toContainEqual(expect.objectContaining({ cell: coordinate, rule }));
     }
   );
 
@@ -344,7 +365,9 @@ describe("CSV runtime contract alignment", () => {
     expect(() => parseParejasCsv(toCsv(validGrids[0]))).not.toThrow();
     expect(() => parsePartidosCsv(toCsv(validGrids[1]))).not.toThrow();
     expect(() => parseTournamentStatusCsv(toCsv(validGrids[2]))).not.toThrow();
-    expect(diagnoseTournamentSheets(validGrids).valid).toBe(true);
+    expect(
+      diagnoseTournamentSheets(validGrids, FEDERATION_SCORING_RULE).valid
+    ).toBe(true);
   });
 });
 

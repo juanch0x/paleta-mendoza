@@ -54,6 +54,7 @@ export function buildStandings(
 
   for (const partido of partidos) {
     if (
+      partido.resultadoInvalido ||
       partido.sets.length === 0 ||
       !isPareja(partido.a) ||
       !isPareja(partido.b)
