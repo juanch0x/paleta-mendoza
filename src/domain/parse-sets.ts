@@ -67,8 +67,7 @@ export function parseSets(value: string, rule: ScoringRule): SetScore[] {
     if (winnerOf(sets[index]) === "a") winsA++;
     else winsB++;
   }
-  if (Math.max(winsA, winsB) < setsToWin)
-    throw new Error(messages.missingSet);
+  if (Math.max(winsA, winsB) < setsToWin) throw new Error(messages.missingSet);
 
   return sets;
 }
