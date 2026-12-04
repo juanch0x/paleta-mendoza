@@ -190,18 +190,71 @@ block in `wrangler.jsonc`, which binds `DB` to the `paleta-mendoza-preview`
 database. `npx wrangler versions upload` ignores that block and would bind the
 top-level production `DB` to every branch build.
 
-### Admin login (Cloudflare Access)
+### Admin login (HTTP Basic Auth, interim)
 
 On the `feat/d1` Worker, `/admin/*` and `/api/admin/*` render on demand behind
-Cloudflare Access (email one-time PIN). Access only proves who is signing in.
-`src/middleware.ts` then checks the Access JWT (signature, issuer, audience,
-expiry) and the D1 `admins` table on every admin request, on every hostname.
-A request without a valid token gets a 403, and a signed-in email that is not
-an admin gets a "no tenés permiso" page.
+HTTP Basic Auth. The browser asks for a user name and a password: the user
+name is your admin email and the password is the shared Worker secret
+`ADMIN_PASSWORD`. `src/middleware.ts` checks both on every admin request, on
+every hostname, and then looks the email up in the D1 `admins` table. This is
+temporary: Cloudflare Access is deferred because Zero Trust asks for a payment
+card even on the Free plan. The guard reads identity through a resolver
+(`src/server/access/basic-auth.ts`), so a Google or Access login can replace
+it later without touching the `admins` check.
 
-`ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` in `wrangler.jsonc` (top level for
-production, `previews.vars` for Previews) must match the Access applications.
-While either is empty, every admin request answers 503.
+| Request                                         | Answer                               |
+| ----------------------------------------------- | ------------------------------------ |
+| No credentials, wrong password or unknown email | 401 with a `WWW-Authenticate` prompt |
+| Right password and an email in `admins`         | The admin page                       |
+| `ADMIN_PASSWORD` unset or shorter than 24 chars | 503 (fail closed)                    |
+
+A wrong password and an email that is not an admin get the same 401, so the
+answer never says which part was wrong. Basic Auth sends the password on every
+request, so always open the admin with an `https://` URL.
+
+Every admin response, admitted or refused, is sent with `Cache-Control:
+no-store`, `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors
+'none'`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
+If checking access fails unexpectedly (for example D1 is unreachable), the
+answer is a 503 and the admin page or endpoint never runs.
+
+**CSRF.** The browser re-sends Basic Auth credentials on its own, so another
+site could make an admin's browser send a request to `/api/admin`. The
+middleware refuses any admin request other than `GET`, `HEAD` or `OPTIONS`
+with a 403 unless `Sec-Fetch-Site` is `same-origin` (or, when a browser does
+not send that header, `Origin` is this site's origin). That check runs before
+the login. Because reads are not checked, **admin pages and endpoints must
+never change data on `GET`** (or `HEAD`/`OPTIONS`); use `POST`, `PUT`, `PATCH`
+or `DELETE` for anything that writes.
+
+**The password must be random and at least 24 characters.** The Worker
+treats anything shorter as unset and answers 503, but it cannot check that
+the value is random. There is no rate limiting on login attempts yet
+(deferred to the Better Auth login), so the password's length and randomness
+are the only protection against guessing.
+Generate one with:
+
+```sh
+openssl rand -base64 24   # 32 characters
+```
+
+Wrangler prompts for the value, so it never lands in your shell history:
+
+```sh
+# Production Worker
+npx wrangler secret put ADMIN_PASSWORD
+
+# Worker Previews: they do not inherit production secrets. The base config is
+# copied into each Preview when it is created.
+npx wrangler preview base-config secret put ADMIN_PASSWORD
+
+# Previews that already exist keep their old secrets; set it on each one
+# (--name defaults to the current git branch).
+npx wrangler preview secret put ADMIN_PASSWORD --name <preview-name>
+```
+
+A Preview without the secret answers 503 on every admin path. See
+[Previews: Secrets](https://developers.cloudflare.com/workers/previews/configuration/#secrets).
 
 Add an admin (the email is never committed; it goes in an environment
 variable and the generated SQL lands in the gitignored `.wrangler/seed/`):
@@ -214,13 +267,22 @@ ADMIN_EMAIL=someone@example.com pnpm db:admin:sql
 npx wrangler d1 execute paleta-mendoza --remote --file .wrangler/seed/admin.sql
 ```
 
-Local development has no Access in front of `astro dev`. To sign in locally,
-create `.dev.vars` (gitignored) with `ACCESS_DEV_BYPASS_EMAIL=<an admin email>`
-and add that email with `pnpm db:admin:local`. The bypass only works in the
-Vite dev server (`import.meta.env.DEV`, which `astro build` sets to `false`)
-and only for `localhost`, `127.0.0.1` or `[::1]`, so a deployed Worker ignores
-it. Never add `ACCESS_DEV_BYPASS_EMAIL` to `wrangler.jsonc`; a test fails if
-you do.
+Local development reads secrets from `.dev.vars` (gitignored). Either test the
+real login with `ADMIN_PASSWORD=<24+ random characters>`, or skip it with
+`ADMIN_DEV_BYPASS_EMAIL=<an admin email>`; in both cases add that email with
+`pnpm db:admin:local`. The bypass only works in the Vite dev server
+(`import.meta.env.DEV`, which `astro build` sets to `false`) and only for
+`localhost`, `127.0.0.1` or `[::1]`, so a deployed Worker ignores it.
+`src/tests/admin-dev-bypass-build.test.ts` checks the built Worker in
+`dist/server` for that (CI runs it after `pnpm build`; locally it skips when
+there is no build). Never add `ADMIN_DEV_BYPASS_EMAIL` or `ADMIN_PASSWORD` to
+`wrangler.jsonc`; a test fails if you do.
+
+**Never combine the bypass with `astro dev --host`** (or any other way of
+exposing the dev server on the network). The loopback check reads the
+hostname from the request's `Host` header, which anyone who can reach the dev
+server can set to `localhost`, so they would be signed in as the bypass
+email.
 
 ## Useful commands
 

@@ -4,16 +4,19 @@
 
 Human step: the maintainer creates the Access application in the Cloudflare dashboard, covering the admin paths on both the `workers.dev` host and preview hosts (so Access cannot be bypassed through another hostname), and sets the session length. The target is about one week, so an operator logged in the day before stays logged in through a tournament; verify the maximum Access allows.
 
+> **Update 2026-12-04:** Cloudflare Access is deferred to v2. Zero Trust asks for a payment card even on the Free plan, and the owner will not add one. The interim login is HTTP Basic Auth (admin email + shared Worker secret `ADMIN_PASSWORD`) feeding the same `admins` check; see the last comment. The Access steps below are kept for v2.
+
 **Blocked by:** 03
 
 **Status:** ready-for-human
 
 - [x] `admins` table with a generated, hand-reviewed migration
-- [x] Middleware validates the Access JWT (signature, issuer, audience) on admin and API write routes
+- [x] ~~Middleware validates the Access JWT (signature, issuer, audience) on admin and API write routes~~ Replaced by HTTP Basic Auth (interim); Access JWT validation deferred to v2
 - [x] A valid login whose email is not in `admins` gets a clear "not authorized" page
-- [x] A request without a valid Access JWT is rejected, also when it reaches the Worker through another hostname
+- [x] A request without valid credentials is rejected, also when it reaches the Worker through another hostname
 - [ ] The first admin is seeded without committing the email to the repo (script ready: `pnpm db:admin:*`; the owner runs it)
-- [ ] Access app configured by the maintainer; session length verified and recorded in this issue
+- [ ] ~~Access app configured by the maintainer; session length verified and recorded in this issue~~ Deferred to v2
+- [ ] `ADMIN_PASSWORD` set by the owner for production and the Previews base config (commands in README, "Admin login")
 
 ## Comments
 
@@ -84,4 +87,19 @@ Human step: the maintainer creates the Access application in the Cloudflare dash
   Preview database (already migrated by me; only your admin row is missing):
   ```sh
   ADMIN_EMAIL='<your email>' pnpm db:admin:preview
+  ```
+
+- 2026-12-04: Access deferred to v2; interim HTTP Basic Auth on branch `feat/admin-basic-auth` (PR into `feat/d1`).
+  - Why: Zero Trust onboarding asks for a payment card even on the Free plan, and the owner will not add one. Building our own Google OAuth is a larger change; it is a v2 option next to Access.
+  - `src/server/access/basic-auth.ts` reads `Authorization: Basic base64(email:password)`, normalizes the email like `admins` stores it, and compares the password with the Worker secret `ADMIN_PASSWORD` in constant time (SHA-256 digests of both, XOR-compared). The guard takes it as an `IdentityResolver`, so Access or Google can replace it without touching the `admins` lookup.
+  - Missing or wrong credentials, and a right password with an email not in `admins`: the same 401 with `WWW-Authenticate: Basic realm="Paleta Mendoza admin", charset="UTF-8"`. `ADMIN_PASSWORD` unset or shorter than 24 characters: 503 (raised from 16 in review). All admin responses are `Cache-Control: no-store`.
+  - Dev bypass renamed to `ADMIN_DEV_BYPASS_EMAIL`, same rules (Vite dev server + loopback only). The `jose` dependency, the JWT code and the `ACCESS_*` vars are removed; version history keeps them for v2.
+  - Previews do not inherit production secrets. Checked against https://developers.cloudflare.com/workers/previews/configuration/#secrets on 2026-12-04: `wrangler preview base-config secret put` seeds new Previews only; existing Previews need `wrangler preview secret put --name <preview>`. A Preview without it answers 503.
+
+  **Owner steps**
+  ```sh
+  nvm use
+  npx wrangler secret put ADMIN_PASSWORD                      # production
+  npx wrangler preview base-config secret put ADMIN_PASSWORD  # new Previews
+  npx wrangler preview secret put ADMIN_PASSWORD --name <preview-name>  # each existing Preview
   ```

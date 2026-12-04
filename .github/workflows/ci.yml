@@ -46,3 +46,10 @@ jobs:
 
       - name: "🚀 Build the project"
         run: pnpm run build
+
+      # The admin dev bypass is safe only if the build compiles
+      # `import.meta.env.DEV` to false; this checks dist/server.
+      - name: "🔒 Check the dev bypass is dead in the build"
+        run: pnpm vitest run src/tests/admin-dev-bypass-build.test.ts
+        env:
+          REQUIRE_BUILD: "1"
