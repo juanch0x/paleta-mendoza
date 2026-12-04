@@ -278,11 +278,38 @@ real login with `ADMIN_PASSWORD=<24+ random characters>`, or skip it with
 there is no build). Never add `ADMIN_DEV_BYPASS_EMAIL` or `ADMIN_PASSWORD` to
 `wrangler.jsonc`; a test fails if you do.
 
+**Clubs admin (`/admin/clubes`).** Lists, creates and edits clubs in D1
+(there is no delete). The forms are plain HTML posted to the page itself, so
+they work without JavaScript; a successful save redirects to the list. The
+rules live in `src/domain/club-validation.ts` (pure, unit-tested) and the
+request handling in `src/server/admin/clubs.ts`. The logo is chosen from the
+files already in `public/images/clubs/`, listed in `src/data/club-logos.ts`:
+a new logo still needs a commit that adds the file and lists it. Public pages
+still read `src/data/clubs.ts`, so admin edits do not show on the public site
+yet. To try it locally: `pnpm db:migrate:local`, `pnpm db:seed:local`,
+`ADMIN_EMAIL=admin@example.com pnpm db:admin:local`, then
+`ADMIN_DEV_BYPASS_EMAIL=admin@example.com` in `.dev.vars`.
+
 **Never combine the bypass with `astro dev --host`** (or any other way of
 exposing the dev server on the network). The loopback check reads the
 hostname from the request's `Host` header, which anyone who can reach the dev
 server can set to `localhost`, so they would be signed in as the bypass
 email.
+
+## Styling
+
+Components use only the theme tokens from `src/styles/global.css`
+(`background`, `foreground`, `accent`, `muted`, `border`, and the status
+colors `danger`, `success`, `warning` with their `-subtle` and `-border`
+variants), as in `text-danger` or `bg-success-subtle`. Never use Tailwind
+palette colors such as `text-red-700` or `dark:text-red-300`: every token
+already has a light and a dark value. A new color goes into `global.css` as a
+token, with both values and WCAG AA contrast for text.
+
+The exceptions are places that cannot read CSS variables: the react-pdf export
+(`TournamentExportPdf.tsx`), the OG image templates, the inline styles of the
+admin refusal pages (`src/server/access/responses.ts`), and the white plate
+behind club logos.
 
 ## Useful commands
 

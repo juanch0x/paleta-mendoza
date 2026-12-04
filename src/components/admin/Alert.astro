@@ -1,0 +1,53 @@
+---
+// A boxed message with a visible title, so its meaning never depends on
+// color alone. Admin pages render every alert on the server, present when
+// the page loads, so live-region roles (alert/status) would announce
+// nothing. Instead, the one alert the user must read first gets
+// `autofocus`: the browser moves focus to it on load (no JavaScript), and
+// screen readers read it out.
+
+export interface Props {
+  tone: "danger" | "success" | "warning";
+  title: string;
+  id?: string;
+  /** Focus this alert when the page loads. Use on at most one per page. */
+  autofocus?: boolean;
+  class?: string;
+}
+
+const { tone, title, id, autofocus = false, class: className } = Astro.props;
+const titleId = id ? `${id}-title` : undefined;
+
+const toneClass = {
+  danger: "border-danger-border bg-danger-subtle",
+  success: "border-success-border bg-success-subtle",
+  warning: "border-warning-border bg-warning-subtle",
+}[tone];
+const titleClass = {
+  danger: "text-danger",
+  success: "text-success",
+  warning: "text-warning",
+}[tone];
+---
+
+<div
+  id={id}
+  tabindex={autofocus || id ? "-1" : undefined}
+  autofocus={autofocus}
+  role={autofocus ? "group" : undefined}
+  aria-labelledby={autofocus ? titleId : undefined}
+  class:list={[
+    "text-foreground rounded-lg border-2 px-4 py-3 text-lg",
+    toneClass,
+    className,
+  ]}
+>
+  <p id={titleId} class:list={["font-semibold", titleClass]}>{title}</p>
+  {
+    Astro.slots.has("default") && (
+      <div class="mt-1">
+        <slot />
+      </div>
+    )
+  }
+</div>

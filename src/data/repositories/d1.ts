@@ -3,7 +3,11 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { normalizeEmail } from "../../db/email.js";
 import { admins, clubs } from "../../db/schema.js";
-import type { AdminRepository, ClubRepository } from "./types.js";
+import type {
+  AdminRepository,
+  ClubAdminRepository,
+  ClubRepository,
+} from "./types.js";
 
 /** Clubs backed by the D1 `clubs` table, read through the `DB` binding. */
 export function createD1ClubRepository(database: D1Database): ClubRepository {
@@ -12,6 +16,43 @@ export function createD1ClubRepository(database: D1Database): ClubRepository {
   return {
     async list() {
       return db.select().from(clubs).orderBy(asc(clubs.id));
+    },
+  };
+}
+
+/** Clubs as the admin reads and writes them in the D1 `clubs` table. */
+export function createD1ClubAdminRepository(
+  database: D1Database
+): ClubAdminRepository {
+  const db = drizzle(database);
+
+  return {
+    ...createD1ClubRepository(database),
+    async get(id) {
+      const rows = await db
+        .select()
+        .from(clubs)
+        .where(eq(clubs.id, id))
+        .limit(1);
+      return rows[0];
+    },
+    async create(club) {
+      // The primary key decides uniqueness, so two saves racing for the same
+      // slug cannot both win.
+      const inserted = await db
+        .insert(clubs)
+        .values(club)
+        .onConflictDoNothing({ target: clubs.id })
+        .returning({ id: clubs.id });
+      return inserted.length ? "created" : "duplicate";
+    },
+    async update(club) {
+      const updated = await db
+        .update(clubs)
+        .set({ name: club.name, logoPath: club.logoPath })
+        .where(eq(clubs.id, club.id))
+        .returning({ id: clubs.id });
+      return updated.length ? "updated" : "not-found";
     },
   };
 }

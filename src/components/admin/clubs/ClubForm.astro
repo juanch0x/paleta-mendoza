@@ -1,0 +1,150 @@
+---
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import ErrorSummary from "@/components/admin/ErrorSummary.astro";
+import TextField from "@/components/admin/TextField.astro";
+import type { ClubLogo } from "@/data/club-logos";
+import {
+  CLUB_ID_MAX_LENGTH,
+  CLUB_NAME_MAX_LENGTH,
+  type ClubField,
+} from "@/domain/club-validation";
+import {
+  CLUB_FAILURES,
+  CLUBS_PATH,
+  type ClubFormView,
+} from "@/server/admin/clubs";
+
+// The create and edit form for a club. A plain HTML form posted to the page
+// itself, so it works without JavaScript; `data-astro-reload` keeps Astro's
+// client router out of it.
+
+export interface Props {
+  view: ClubFormView;
+  logos: readonly ClubLogo[];
+  mode: "create" | "edit";
+}
+
+const { view, logos, mode } = Astro.props;
+const { values, errors, failure } = view;
+
+const fieldIds: Record<ClubField, string> = {
+  id: "field-id",
+  name: "field-name",
+  logoPath: "field-logoPath",
+};
+const errorFor = (field: ClubField) =>
+  errors.find(error => error.field === field)?.message;
+const logoError = errorFor("logoPath");
+---
+
+{
+  failure === "save" && (
+    <Alert
+      tone="danger"
+      id="save-failure"
+      title="No se guardó"
+      autofocus
+      class="mt-6"
+    >
+      <p>{CLUB_FAILURES.save}</p>
+    </Alert>
+  )
+}
+
+<ErrorSummary
+  errors={errors.map(error => ({
+    fieldId: fieldIds[error.field],
+    message: error.message,
+  }))}
+/>
+
+<form method="post" data-astro-reload novalidate class="mt-2">
+  <TextField
+    name="id"
+    label="Identificador"
+    value={values.id}
+    hint={mode === "create"
+      ? "Se usa en las direcciones del sitio y no se puede cambiar después. Solo letras minúsculas sin acentos, números y guiones. Por ejemplo: villa-emilia."
+      : "No se puede cambiar: otros datos del sitio lo usan."}
+    error={errorFor("id")}
+    required
+    readonly={mode === "edit"}
+    maxlength={CLUB_ID_MAX_LENGTH}
+    spellcheck={false}
+    autocapitalize="none"
+  />
+
+  <TextField
+    name="name"
+    label="Nombre"
+    value={values.name}
+    hint="Como se muestra en el sitio. Por ejemplo: Villa Emilia."
+    error={errorFor("name")}
+    required
+    maxlength={CLUB_NAME_MAX_LENGTH}
+    autocapitalize="words"
+  />
+
+  <fieldset
+    id={fieldIds.logoPath}
+    tabindex="-1"
+    class="mt-6"
+    aria-describedby={logoError
+      ? "field-logoPath-error field-logoPath-hint"
+      : "field-logoPath-hint"}
+  >
+    <legend class="text-lg font-semibold">Logo</legend>
+    <p id="field-logoPath-hint" class="text-foreground/75 mt-1 text-base">
+      Elegí uno de los logos que ya están en el sitio. Para agregar un logo
+      nuevo, pedíselo a quien mantiene el sitio.
+    </p>
+    {
+      logoError && (
+        <p
+          id="field-logoPath-error"
+          class="text-danger mt-1 text-base font-semibold"
+        >
+          {logoError}
+        </p>
+      )
+    }
+    <div class="mt-3 grid gap-3 sm:grid-cols-2">
+      {
+        logos.map(logo => (
+          <label
+            class:list={[
+              "has-checked:border-accent has-checked:bg-muted/60 flex min-h-16 cursor-pointer items-center gap-4 rounded-lg border-2 px-4 py-2",
+              logoError ? "border-danger-border" : "border-foreground/40",
+            ]}
+          >
+            <input
+              type="radio"
+              name="logoPath"
+              value={logo.path}
+              checked={values.logoPath === logo.path}
+              required
+              class="accent-accent size-6 shrink-0"
+            />
+            <img
+              src={logo.path}
+              alt=""
+              width="48"
+              height="48"
+              loading="lazy"
+              class="size-12 shrink-0 rounded-full bg-white object-contain p-1"
+            />
+            <span class="min-w-0 text-base break-words">{logo.label}</span>
+          </label>
+        ))
+      }
+    </div>
+  </fieldset>
+
+  <div class="mt-8 flex flex-col gap-3 sm:flex-row">
+    <Button type="submit">
+      {mode === "create" ? "Crear club" : "Guardar cambios"}
+    </Button>
+    <Button variant="secondary" href={CLUBS_PATH}>Cancelar</Button>
+  </div>
+</form>

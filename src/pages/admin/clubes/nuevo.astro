@@ -1,0 +1,29 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import ClubForm from "@/components/admin/clubs/ClubForm.astro";
+import { CLUB_LOGO_PATHS, CLUB_LOGOS } from "@/data/club-logos";
+import { CLUBS_PATH, newClubPage } from "@/server/admin/clubs";
+import { clubAdminRepository } from "@/server/admin/database";
+
+// Rendered on demand behind src/middleware.ts (admin login + `admins`, and
+// the same-origin rule for POST). GET shows the form; only POST writes, then
+// redirects to the list (POST, redirect, GET).
+export const prerender = false;
+
+if (!Astro.locals.admin) {
+  return new Response("Forbidden", { status: 403 });
+}
+
+const result = await newClubPage({
+  request: Astro.request,
+  clubs: await clubAdminRepository(),
+  logoPaths: CLUB_LOGO_PATHS,
+});
+if (result.kind === "redirect") return Astro.redirect(result.location, 303);
+if (result.kind !== "render") return new Response(null, { status: 500 });
+Astro.response.status = result.status;
+---
+
+<AdminLayout title="Agregar un club" backHref={CLUBS_PATH} backLabel="Clubes">
+  <ClubForm view={result.view} logos={CLUB_LOGOS} mode="create" />
+</AdminLayout>

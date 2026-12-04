@@ -25,6 +25,16 @@ export interface ClubRepository {
   list(): Promise<Club[]>;
 }
 
+/** Clubs as the admin edits them. Clubs are never deleted (FKs restrict it). */
+export interface ClubAdminRepository extends ClubRepository {
+  /** The club with this slug, or `undefined`. */
+  get(id: string): Promise<Club | undefined>;
+  /** Inserts a club; `"duplicate"` when the slug is already taken. */
+  create(club: Club): Promise<"created" | "duplicate">;
+  /** Changes a club's name and logo; the slug never changes. */
+  update(club: Club): Promise<"updated" | "not-found">;
+}
+
 export interface PlayerRepository {
   list(): Promise<Player[]>;
 }

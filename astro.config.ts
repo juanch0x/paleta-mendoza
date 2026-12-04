@@ -7,6 +7,11 @@ import cloudflare from "@astrojs/cloudflare";
 import remarkToc from "remark-toc";
 import remarkCollapse from "remark-collapse";
 import { SITE } from "./src/config";
+import { adminRouteKind } from "./src/server/access/admin-guard";
+
+// Admin pages never go in the sitemap (they are also `noindex`).
+const isAdminPath = (pathname: string) =>
+  adminRouteKind(pathname) !== undefined;
 
 // https://astro.build/config
 export default defineConfig({
@@ -31,7 +36,9 @@ export default defineConfig({
   integrations: [
     react(),
     sitemap({
-      filter: page => SITE.showArchives || !page.endsWith("/archives"),
+      filter: page =>
+        !isAdminPath(new URL(page).pathname) &&
+        (SITE.showArchives || !page.endsWith("/archives")),
     }),
   ],
   markdown: {

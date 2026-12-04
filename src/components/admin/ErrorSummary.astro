@@ -1,0 +1,40 @@
+---
+import Alert from "./Alert.astro";
+
+// Lists every field error at the top of a form, each linking to its field,
+// so a user who scrolled past a field still learns what to fix. It takes
+// focus when the page loads, so after a failed save keyboard and screen
+// reader users start on it.
+
+export interface Props {
+  errors: { fieldId: string; message: string }[];
+}
+
+const { errors } = Astro.props;
+---
+
+{
+  errors.length > 0 && (
+    <Alert
+      tone="danger"
+      id="error-summary"
+      autofocus
+      title={
+        errors.length === 1
+          ? "Hay un dato para corregir"
+          : `Hay ${errors.length} datos para corregir`
+      }
+      class="mt-6"
+    >
+      <ul class="list-disc space-y-1 pl-6">
+        {errors.map(error => (
+          <li>
+            <a href={`#${error.fieldId}`} class="underline underline-offset-4">
+              {error.message}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </Alert>
+  )
+}

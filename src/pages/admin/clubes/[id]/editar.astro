@@ -1,0 +1,68 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import ClubForm from "@/components/admin/clubs/ClubForm.astro";
+import { CLUB_LOGO_PATHS, CLUB_LOGOS } from "@/data/club-logos";
+import {
+  CLUB_FAILURES,
+  CLUBS_PATH,
+  editClubPage,
+  editClubPath,
+} from "@/server/admin/clubs";
+import { clubAdminRepository } from "@/server/admin/database";
+
+// Rendered on demand behind src/middleware.ts (admin login + `admins`, and
+// the same-origin rule for POST). GET shows the form; only POST writes, then
+// redirects to the list (POST, redirect, GET). The id comes from the URL and
+// never changes.
+export const prerender = false;
+
+if (!Astro.locals.admin) {
+  return new Response("Forbidden", { status: 403 });
+}
+
+const id = Astro.params.id ?? "";
+const result = await editClubPage({
+  request: Astro.request,
+  id,
+  clubs: await clubAdminRepository(),
+  logoPaths: CLUB_LOGO_PATHS,
+});
+if (result.kind === "redirect") return Astro.redirect(result.location, 303);
+Astro.response.status = result.kind === "not-found" ? 404 : result.status;
+---
+
+{
+  result.kind === "not-found" ? (
+    <AdminLayout
+      title="No encontramos ese club"
+      backHref={CLUBS_PATH}
+      backLabel="Clubes"
+    >
+      <p class="mt-6">
+        No hay ningún club con el identificador «{id}». Volvé a la lista y
+        elegilo desde ahí.
+      </p>
+    </AdminLayout>
+  ) : result.view.failure === "load" ? (
+    <AdminLayout title="Editar club" backHref={CLUBS_PATH} backLabel="Clubes">
+      <Alert
+        tone="danger"
+        id="load-failure"
+        title="No se pudo cargar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{CLUB_FAILURES.load}</p>
+        <Button href={editClubPath(id)} class="mt-3">
+          Volver a intentar
+        </Button>
+      </Alert>
+    </AdminLayout>
+  ) : (
+    <AdminLayout title="Editar club" backHref={CLUBS_PATH} backLabel="Clubes">
+      <ClubForm view={result.view} logos={CLUB_LOGOS} mode="edit" />
+    </AdminLayout>
+  )
+}

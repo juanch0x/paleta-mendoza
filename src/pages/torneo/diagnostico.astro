@@ -83,11 +83,7 @@ const pendingLabel = (player: (typeof pendingPlayers)[number]) =>
       class="border-border bg-background mt-8 rounded-2xl border p-5 sm:p-6"
       aria-live="polite"
     >
-      {
-        localError ? (
-          <p class="text-red-700 dark:text-red-300">{localError}</p>
-        ) : null
-      }
+      {localError ? <p class="text-danger">{localError}</p> : null}
       {
         localDiagnostics ? (
           <div data-diagnostics={JSON.stringify(localDiagnostics)} />
@@ -204,15 +200,13 @@ const pendingLabel = (player: (typeof pendingPlayers)[number]) =>
     const title = diagnostics.valid
       ? "Datos válidos"
       : `${diagnostics.issues.length} problema${diagnostics.issues.length === 1 ? "" : "s"} detectado${diagnostics.issues.length === 1 ? "" : "s"}`;
-    const tone = diagnostics.valid
-      ? "text-green-700 dark:text-green-300"
-      : "text-red-700 dark:text-red-300";
+    const tone = diagnostics.valid ? "text-success" : "text-danger";
     const issues = diagnostics.issues.length
       ? issueList(diagnostics.issues)
       : '<p class="text-foreground/70 mt-2">No se encontraron valores huérfanos, campos obligatorios faltantes ni referencias inválidas.</p>';
     const warnings = diagnostics.warnings ?? [];
     const warningSection = warnings.length
-      ? `<h2 class="mt-8 text-lg font-bold text-amber-700 dark:text-amber-300">${warnings.length} advertencia${warnings.length === 1 ? "" : "s"}</h2><p class="text-foreground/70 mt-1 text-sm">No afectan al torneo en curso, pero hay que corregirlas antes de archivarlo.</p>${issueList(warnings)}`
+      ? `<h2 class="mt-8 text-lg font-bold text-warning">${warnings.length} advertencia${warnings.length === 1 ? "" : "s"}</h2><p class="text-foreground/70 mt-1 text-sm">No afectan al torneo en curso, pero hay que corregirlas antes de archivarlo.</p>${issueList(warnings)}`
       : "";
     result.innerHTML = `<p class="${tone} text-xl font-bold">${title}</p>${issues}${warningSection}`;
   };
@@ -257,7 +251,7 @@ const pendingLabel = (player: (typeof pendingPlayers)[number]) =>
         .catch(() => {
           if (result)
             result.innerHTML =
-              '<p class="text-red-700 dark:text-red-300">No se pudo ejecutar el diagnóstico.</p>';
+              '<p class="text-danger">No se pudo ejecutar el diagnóstico.</p>';
         });
     });
   }

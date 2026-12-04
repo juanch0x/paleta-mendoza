@@ -1,0 +1,46 @@
+---
+import Footer from "@/components/Footer.astro";
+import Header from "@/components/Header.astro";
+import { SITE } from "@/config";
+import Layout from "@/layouts/Layout.astro";
+
+// Page shell for every admin screen: the site header and footer, a large
+// base font for phones, and an optional "back" link above the title.
+
+export interface Props {
+  /** Page heading, also used in the browser tab title. */
+  title: string;
+  /** Where the back link goes, such as the list a form belongs to. */
+  backHref?: string;
+  backLabel?: string;
+}
+
+const { title, backHref, backLabel = "Volver" } = Astro.props;
+---
+
+<Layout title={`${title} | Administración | ${SITE.title}`}>
+  <Header />
+
+  <main
+    id="main-content"
+    class="mx-auto w-full max-w-3xl px-4 pb-12 text-lg leading-relaxed"
+  >
+    {
+      backHref && (
+        <a
+          href={backHref}
+          class="text-accent mt-6 inline-flex min-h-12 items-center gap-2 text-lg underline underline-offset-4"
+        >
+          <span aria-hidden="true">←</span>
+          {backLabel}
+        </a>
+      )
+    }
+    <h1 class:list={["text-3xl font-semibold", backHref ? "mt-2" : "mt-8"]}>
+      {title}
+    </h1>
+    <slot />
+  </main>
+
+  <Footer />
+</Layout>
