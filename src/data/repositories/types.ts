@@ -11,6 +11,20 @@ export type ArchiveRecord = ArchivedTournament & {
   alcance: string;
 };
 
+/** A club as stored data. Its logo mark classes are presentation and stay in code. */
+export type Club = {
+  /** Slug, such as `gimnasia-y-esgrima`. */
+  id: string;
+  name: string;
+  /** Public path of the logo, such as `/images/clubs/regatas.png`. */
+  logoPath: string;
+};
+
+/** All clubs, ordered by slug. */
+export interface ClubRepository {
+  list(): Promise<Club[]>;
+}
+
 export interface PlayerRepository {
   list(): Promise<Player[]>;
 }
