@@ -8,7 +8,7 @@ Rules: never run `drizzle-kit push` against a remote database; review every gene
 
 **Blocked by:** 01, 02
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] Before adding any D1 binding, verify against current Cloudflare docs how Workers Builds non-production branch builds select bindings (top-level config, `previews` block, or `env`), and prove that preview builds bind to `paleta-mendoza-preview`, never to the production database
 - [x] Drizzle schema for `clubs` and a generated, hand-reviewed migration
@@ -37,3 +37,5 @@ Rules: never run `drizzle-kit push` against a remote database; review every gene
     npx wrangler d1 execute paleta-mendoza --remote --command "SELECT id, name, logo_path FROM clubs ORDER BY id"
     ```
 - 2026-12-04 (review fixes): Dashboard dependency: the Workers Builds non-production (Preview) command must stay `npx wrangler preview`. `npx wrangler versions upload` ignores the `previews` block and would bind the top-level production `DB` to every branch build. This is noted in `wrangler.jsonc` and the README. `src/tests/wrangler-d1-bindings.test.ts` checks that both config files point the preview binding at the same non-production database, and CI now runs `pnpm test`. `wrangler.preview-db.jsonc` is renamed to `paleta-mendoza-preview-db` so it can never target the real Worker; `db:migrate:preview` and `db:seed:preview` still reach `c528b583-…`.
+
+2026-12-04: PR #29 merged. Production `paleta-mendoza` migrated by the owner's session: backup exported (empty DB), `0000_create_clubs.sql` applied, seed loaded; `SELECT` returns the 4 clubs.
