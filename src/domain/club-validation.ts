@@ -35,19 +35,35 @@ export const CLUB_MESSAGES = {
   logoUnknown: "Ese logo no está en la lista. Elegí uno de la lista.",
 } as const;
 
-/** Trims and lowercases an id, as it is stored. */
-export function normalizeClubId(raw: string): string {
-  return raw.trim().toLowerCase();
+/**
+ * Removes invisible characters: format characters (`\p{Cf}`: zero-width
+ * spaces and joiners, soft hyphens, direction marks) are dropped, and control
+ * characters (`\p{Cc}`: tabs, newlines, NUL) become a space, so words they
+ * separated stay apart. Runs before any trim, empty or length check.
+ */
+export function stripInvisible(raw: string): string {
+  return raw.replace(/\p{Cf}/gu, "").replace(/\p{Cc}/gu, " ");
 }
 
-/** Trims a name and collapses repeated spaces. */
+/** Length in Unicode code points, not UTF-16 units ("🏓" counts as 1). */
+export function codePointLength(value: string): number {
+  return [...value].length;
+}
+
+/** Strips invisible characters, trims and lowercases an id, as stored. */
+export function normalizeClubId(raw: string): string {
+  return stripInvisible(raw).trim().toLowerCase();
+}
+
+/** Strips invisible characters, trims and collapses repeated spaces. */
 export function normalizeClubName(raw: string): string {
-  return raw.trim().replace(/\s+/g, " ");
+  return stripInvisible(raw).trim().replace(/\s+/g, " ");
 }
 
 function idErrors(id: string, existingIds: readonly string[]): string[] {
   if (!id) return [CLUB_MESSAGES.idRequired];
-  if (id.length > CLUB_ID_MAX_LENGTH) return [CLUB_MESSAGES.idTooLong];
+  if (codePointLength(id) > CLUB_ID_MAX_LENGTH)
+    return [CLUB_MESSAGES.idTooLong];
   if (!CLUB_ID_PATTERN.test(id)) return [CLUB_MESSAGES.idFormat];
   if (existingIds.includes(id)) return [CLUB_MESSAGES.idTaken];
   return [];
@@ -55,7 +71,8 @@ function idErrors(id: string, existingIds: readonly string[]): string[] {
 
 function nameErrors(name: string): string[] {
   if (!name) return [CLUB_MESSAGES.nameRequired];
-  if (name.length > CLUB_NAME_MAX_LENGTH) return [CLUB_MESSAGES.nameTooLong];
+  if (codePointLength(name) > CLUB_NAME_MAX_LENGTH)
+    return [CLUB_MESSAGES.nameTooLong];
   return [];
 }
 

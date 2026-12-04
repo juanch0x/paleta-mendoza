@@ -115,6 +115,99 @@ describe("validateNewClub", () => {
   });
 });
 
+describe("invisible characters", () => {
+  it("treats a name of only zero-width and control characters as missing", () => {
+    const result = validateNewClub(
+      { ...valid, name: "\u200b\u200d\u2060\ufeff\u0000\t\n" },
+      context
+    );
+
+    expect(result).toEqual({
+      ok: false,
+      errors: [{ field: "name", message: CLUB_MESSAGES.nameRequired }],
+    });
+  });
+
+  it("removes zero-width characters from the name and turns control characters into spaces", () => {
+    const result = validateNewClub(
+      { ...valid, name: "\u200bVilla\u00ad\tEmilia\u200f" },
+      context
+    );
+
+    expect(result).toEqual({ ok: true, value: valid });
+  });
+
+  it("counts the name length in code points", () => {
+    const atLimit = "🏓".repeat(CLUB_NAME_MAX_LENGTH);
+
+    expect(validateNewClub({ ...valid, name: atLimit }, context)).toEqual({
+      ok: true,
+      value: { ...valid, name: atLimit },
+    });
+    expect(
+      validateNewClub({ ...valid, name: `${atLimit}🏓` }, context)
+    ).toEqual({
+      ok: false,
+      errors: [{ field: "name", message: CLUB_MESSAGES.nameTooLong }],
+    });
+  });
+
+  it("does not count stripped zero-width characters toward the name length", () => {
+    const name = `${"a".repeat(CLUB_NAME_MAX_LENGTH)}\u200b\u200b`;
+
+    expect(validateNewClub({ ...valid, name }, context)).toEqual({
+      ok: true,
+      value: { ...valid, name: "a".repeat(CLUB_NAME_MAX_LENGTH) },
+    });
+  });
+
+  it("removes zero-width characters from the id", () => {
+    const result = validateNewClub(
+      { ...valid, id: "\u200bvilla-\u200demilia\ufeff" },
+      context
+    );
+
+    expect(result).toEqual({ ok: true, value: valid });
+  });
+
+  it("treats an id of only invisible characters as missing", () => {
+    expect(validateNewClub({ ...valid, id: "\u200b\u0000" }, context)).toEqual({
+      ok: false,
+      errors: [{ field: "id", message: CLUB_MESSAGES.idRequired }],
+    });
+  });
+
+  it("rejects an id whose words a control character separates", () => {
+    expect(validateNewClub({ ...valid, id: "villa\temilia" }, context)).toEqual(
+      {
+        ok: false,
+        errors: [{ field: "id", message: CLUB_MESSAGES.idFormat }],
+      }
+    );
+  });
+
+  it("matches a taken id even when zero-width characters hide in it", () => {
+    expect(validateNewClub({ ...valid, id: "rega\u200btas" }, context)).toEqual(
+      {
+        ok: false,
+        errors: [{ field: "id", message: CLUB_MESSAGES.idTaken }],
+      }
+    );
+  });
+
+  it("applies the same rules to an edited name", () => {
+    expect(
+      validateClubChanges(
+        { name: "\u200b\u200b", logoPath: LOGOS[0] },
+        { logoPaths: LOGOS }
+      )
+    ).toEqual({
+      ok: false,
+      errors: [{ field: "name", message: CLUB_MESSAGES.nameRequired }],
+    });
+  });
+});
+
 describe("validateClubChanges", () => {
   it("accepts a new name and logo", () => {
     const result = validateClubChanges(
