@@ -1,0 +1,38 @@
+# 12: Category history and positions in the players admin
+
+**What to build:** On the player edit page, the admin records promotions, demotions and the position of each season. Same pattern as issue 11: native forms, POST then 303 back to the edit page with a saved message, no JavaScript required, mobile first, pure validations shared with the future CLI.
+
+**Delete is allowed here** (owner decision, 2026-12-04). The admin can edit and delete any category history row and any position row. This is an exception to the rule that only matches can be deleted. Reason: these rows are leaves (nothing references them, so no `RESTRICT` FK is involved), and a row added by mistake, such as a duplicate category entry, would otherwise show a fake promotion or demotion forever. Players themselves still cannot be deleted. Each delete is a small POST form with a confirmation step that works without JavaScript (for example a "¿Borrar esta fila?" page or a confirm checkbox), then a 303 back to the edit page.
+
+**Categorías** section:
+
+- Lists the history oldest first: "Desde" (DD/MM/AAAA), "Categoría", and the derived change from issue 07 ("Ascenso", "Descenso", nothing for the first row).
+- "Agregar categoría": a date input "Desde" and a select of the D1 categories in `sort_order`.
+- Each row has an edit form that can change its date and its category, and a delete action. The row is identified by its current `since` (sent as a hidden field), since (`player_id`, `since`) is the key.
+
+**Posiciones** section:
+
+- Lists one row per year, newest first: "Año", "Posición" (Delantero / Zaguero).
+- "Agregar posición": year and a select with `delantero` / `zaguero` (shown as "Delantero" / "Zaguero"). Each row's position can be edited or deleted; the year is the key and stays on edit.
+
+**Validation** (pure, in `src/domain/player-validation.ts` next to issue 11's rules):
+
+- Category entry: the date is a real calendar date `YYYY-MM-DD`; the category exists; no other entry of this player has the same date; after the change (add, edit or delete), no two consecutive entries have the same category (that would be neither a promotion nor a demotion). A delete that would leave two equal neighbours is refused with a message that says which row to fix first.
+- Position: the year is an integer from 2000 to 2100; no other position for that year; the position is `delantero` or `zaguero`.
+
+Errors keep the typed values (422); a database failure answers 503 with a retry; the other forms on the page keep working.
+
+**Blocked by:** 11
+
+**Status:** ready-for-agent
+
+- [ ] The edit page lists the category history with the derived Ascenso / Descenso label, and the positions per year
+- [ ] Add, edit (including its date) and delete a category entry; add, edit and delete a position
+- [ ] Delete needs a confirmation step and works without JavaScript; deleting a row that does not exist answers 404 and writes nothing
+- [ ] The player itself has no delete action
+- [ ] Validations are pure functions with unit tests: invalid date, unknown category, duplicate date, same category as the neighbouring entry (on add, edit and delete), year out of range, duplicate year, invalid position
+- [ ] A failed save shows a clear error and a retry, without losing what was typed
+- [ ] Request handling tested with an in-memory repository; GET never writes
+- [ ] Usable on a phone; checked by hand on `astro dev` against local D1 only
+
+## Comments

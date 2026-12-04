@@ -1,0 +1,34 @@
+# 09: Public player pages read D1 on demand
+
+**What to build:** The public pages that use the player registry render on demand from D1, with a short edge cache, so an admin edit shows up without a deploy. The JSON files still exist in this issue (deleted in 10), so the parity test from 08 keeps guarding the switch.
+
+Pages that move to `prerender = false` and read players and categories through the D1 repositories (archives keep coming from the bundled JSON until the legacy tournaments phase):
+
+- `/jugadores` (index)
+- `/jugadores/[id]/[...periodo]` (profile). `getStaticPaths` becomes request-time resolution: an unknown player, period or tournament answers 404. "Today" for the official category and position is now the request date in Mendoza, not the build date.
+- `/estadisticas/[...slug]` (annual tables). An unknown category or period answers 404. Category tabs come from the D1 categories in `sort_order`.
+- `/torneo/diagnostico` (player registry and likely promotions sections).
+- `/jugadores/registro.json`, and `src/server/torneo-diagnostico.ts` reads players from D1 directly instead of fetching the registry as a static asset (an on-demand route is not in `ASSETS`, so the current fetch would 404 and silently skip the name checks).
+
+**Public profile rule** (ADR): a player has a public profile, and is listed on `/jugadores`, only if they have an official category entry or appear in a federation tournament. Anyone else answers 404. Today every registry player qualifies; the rule matters once the admin adds players for unofficial events.
+
+**Caching.** Responses get a short public cache (start at 60 seconds) and admin responses stay `no-store`. Verify against current Cloudflare and `@astrojs/cloudflare` docs how a Worker's own response is cached at the edge: a `Cache-Control` header alone does not make Cloudflare cache Worker output, so this may need the Cache API. Record what was done here.
+
+**CPU.** The ADR computes stats on read. Measure the CPU time of the heaviest pages (`/estadisticas` with all years, a profile with every year) on the preview Worker and record it here. If a page is near the Workers plan limit, stop and report before adding any stored aggregate.
+
+**Sitemap.** `@astrojs/sitemap` only lists prerendered pages, so player and stats URLs would drop out of it. Add a small on-demand sitemap for those URLs (from D1) and list it in `robots.txt` next to the static one.
+
+**Blocked by:** 08
+
+**Status:** ready-for-agent
+
+- [ ] The five routes above render on demand from D1; no page reads `jsonPlayerRepository` any more (the parity test still may)
+- [ ] Every URL the static build produced for `/jugadores/*` and `/estadisticas/*` answers 200 on demand with the same main content (a test or script compares them, ignoring the "today" values); unknown players, periods and categories answer 404
+- [ ] The public profile rule is a pure function with unit tests, applied to the profile and the index
+- [ ] `/torneo/diagnostico` and the diagnostics API use D1 players; the API's name checks run (tested with an in-memory repository)
+- [ ] Public on-demand responses carry the chosen cache policy; how edge caching works on Workers is verified and recorded here
+- [ ] CPU time of the heaviest pages measured on the preview Worker and recorded here
+- [ ] Player and stats URLs are in an on-demand sitemap listed in `robots.txt`
+- [ ] Checked by hand on `astro dev` against local D1 and on the PR's Preview against the preview database
+
+## Comments

@@ -1,0 +1,24 @@
+# 10: Delete the player JSON files
+
+**What to build:** D1 is the only source of the player registry. Delete `src/data/jugadores/`, the `jugadores` content collection and `PLAYERS_PATH`, `jsonPlayerRepository`, the `playerFiles` glob in `src/data/archives.ts`, and the JSON-versus-D1 parity test (its job is done; the D1 repository keeps its own tests over fixtures).
+
+Before deleting, merge `main` into `feat/d1` and run the 08 parity test one last time, so no player edit made on `main` since the import is lost. After this PR, player data changes only through the admin (issues 11 and 12), never through a JSON file.
+
+Two things still read the JSON registry and change here:
+
+- **Archive validation.** `loadRegisteredArchives` runs at build time for prerendered tournament pages, where D1 is not available. Keep the player-free rules there (`matchesHaveScore`, `categoriesHaveFinal`). The two player rules (`pairsReferenceKnownPlayers`, `playersNotBelowOfficialCategory`) run on `/torneo/diagnostico` against D1 players and are listed there as problems. The 08 import already refused unknown players, and the legacy tournaments phase replaces both rules with foreign keys.
+- **`freeze`.** `scripts/freeze.ts` reads `src/data/jugadores/` to resolve sheet names. No Sheets tournament runs on `feat/d1` (federation recess; the next tournament is entered in D1), so `freeze` exits with a clear message that it is retired on this branch (confirmed by the owner, 2026-12-04). It is deleted with the rest of the Sheets code in phase 6.
+
+**Blocked by:** 09
+
+**Status:** ready-for-agent
+
+- [ ] The owner has applied the 06 and 08 migrations and the 08 import to production, and the counts match (recorded in issue 08); this PR is not merged before that
+- [ ] `main` merged into `feat/d1` and the parity test passed right before the deletion
+- [ ] No file under `src/data/jugadores/`, no `jugadores` collection, no `jsonPlayerRepository`, no import of a player JSON anywhere
+- [ ] Build passes; prerendered tournament pages still validate archives with the player-free rules
+- [ ] `/torneo/diagnostico` reports an archived pair that references an unknown player or plays below the official category (tested with an in-memory repository)
+- [ ] `pnpm freeze` exits non-zero with a message that it is retired on this branch
+- [ ] On the PR's Preview, `/jugadores`, a profile and `/estadisticas` render from the preview database
+
+## Comments
