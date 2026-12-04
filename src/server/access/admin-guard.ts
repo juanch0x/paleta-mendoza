@@ -77,11 +77,14 @@ export type AdminAccess =
   | { status: "admin"; email: string }
   | { status: "not-admin"; email: string }
   | { status: "unauthenticated" }
+  | { status: "keys-unavailable" }
   | { status: "misconfigured" };
 
 /**
  * Decides who is asking for an admin route. Never throws for a bad token:
- * anything short of a verified Access email is `unauthenticated`.
+ * anything short of a verified Access email is refused, as
+ * `unauthenticated`, or as `keys-unavailable` when the Access signing keys
+ * could not be fetched (the token was not checked, so it is not accepted).
  */
 export async function resolveAdminAccess(options: {
   request: Request;
@@ -104,7 +107,11 @@ export async function resolveAdminAccess(options: {
       config,
       options.keys ?? accessKeySet(config)
     );
-    if (!result.ok) return { status: "unauthenticated" };
+    if (!result.ok) {
+      return result.reason === "keys-unavailable"
+        ? { status: "keys-unavailable" }
+        : { status: "unauthenticated" };
+    }
     email = result.identity.email;
   }
 

@@ -20,6 +20,10 @@ const MESSAGES: Record<Refusal["status"], { title: string; body: string }> = {
     title: "No tenés permiso para entrar",
     body: "Iniciaste sesión, pero este correo no es administrador. Si creés que es un error, pedile acceso al administrador del sitio.",
   },
+  "keys-unavailable": {
+    title: "No pudimos verificar tu sesión",
+    body: "El servicio de inicio de sesión no respondió. Probá de nuevo en unos minutos.",
+  },
   misconfigured: {
     title: "El panel no está disponible",
     body: "El inicio de sesión del panel todavía no está configurado.",
@@ -35,8 +39,12 @@ function escapeHtml(value: string): string {
     .replaceAll("'", "&#39;");
 }
 
+/** 503 when we could not decide (retryable or not set up); 403 otherwise. */
 function statusOf(refusal: Refusal): number {
-  return refusal.status === "misconfigured" ? 503 : 403;
+  return refusal.status === "misconfigured" ||
+    refusal.status === "keys-unavailable"
+    ? 503
+    : 403;
 }
 
 /** The refusal for an admin page or API route. */
@@ -44,11 +52,15 @@ export function refuseAdminRequest(refusal: Refusal, isApi: boolean): Response {
   const status = statusOf(refusal);
   const { title, body } = MESSAGES[refusal.status];
   const email = "email" in refusal ? refusal.email : undefined;
+  const headers =
+    refusal.status === "keys-unavailable"
+      ? { ...ADMIN_HEADERS, "Retry-After": "30" }
+      : ADMIN_HEADERS;
 
   if (isApi) {
     return Response.json(
       { error: title, ...(email && { email }) },
-      { status, headers: ADMIN_HEADERS }
+      { status, headers }
     );
   }
 
@@ -81,6 +93,6 @@ ${signedInAs}
 
   return new Response(html, {
     status,
-    headers: { ...ADMIN_HEADERS, "Content-Type": "text/html; charset=utf-8" },
+    headers: { ...headers, "Content-Type": "text/html; charset=utf-8" },
   });
 }

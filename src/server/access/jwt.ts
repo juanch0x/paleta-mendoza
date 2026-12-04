@@ -99,8 +99,22 @@ export async function verifyAccessToken(
 ): Promise<AccessVerification> {
   if (!token) return { ok: false, reason: "missing-token" };
 
+  // Errors from the key resolver that say nothing about the token (the certs
+  // endpoint was unreachable, answered non-200 or sent garbage) are marked,
+  // so the caller can answer "try again" instead of "not allowed". Errors
+  // about the token's own `kid` or `alg` stay token errors.
+  let keysFailed = false;
+  const trackedKeys: JWTVerifyGetKey = async (header, input) => {
+    try {
+      return await keys(header, input);
+    } catch (error) {
+      if (!isTokenKeyError(error)) keysFailed = true;
+      throw error;
+    }
+  };
+
   try {
-    const { payload } = await jwtVerify(token, keys, {
+    const { payload } = await jwtVerify(token, trackedKeys, {
       algorithms: ["RS256"],
       issuer: config.issuer,
       audience: config.audiences,
@@ -112,14 +126,20 @@ export async function verifyAccessToken(
     if (!email) return { ok: false, reason: "no-email" };
 
     return { ok: true, identity: { email: email.toLowerCase() } };
-  } catch (error) {
-    // The certs endpoint was unreachable or returned no usable keys.
-    if (
-      error instanceof joseErrors.JWKSTimeout ||
-      error instanceof joseErrors.JWKSInvalid
-    ) {
-      return { ok: false, reason: "keys-unavailable" };
-    }
-    return { ok: false, reason: "invalid-token" };
+  } catch {
+    return {
+      ok: false,
+      reason: keysFailed ? "keys-unavailable" : "invalid-token",
+    };
   }
+}
+
+/** A key lookup failure caused by the token itself (unknown kid, bad alg). */
+function isTokenKeyError(error: unknown): boolean {
+  return (
+    error instanceof joseErrors.JWKSNoMatchingKey ||
+    error instanceof joseErrors.JWKSMultipleMatchingKeys ||
+    error instanceof joseErrors.JOSEAlgNotAllowed ||
+    error instanceof joseErrors.JOSENotSupported
+  );
 }

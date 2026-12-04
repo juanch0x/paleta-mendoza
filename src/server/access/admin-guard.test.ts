@@ -166,6 +166,20 @@ describe("resolveAdminAccess", () => {
     }
   });
 
+  it("refuses with keys-unavailable when the Access keys cannot be fetched", async () => {
+    const token = await signer.sign({ email: "owner@example.com" });
+
+    await expect(
+      resolveAdminAccess({
+        request: request("https://paleta-mendoza.test/admin", token),
+        env,
+        isDev: false,
+        admins: admins("owner@example.com"),
+        keys: () => Promise.reject(new TypeError("fetch failed")),
+      })
+    ).resolves.toEqual({ status: "keys-unavailable" });
+  });
+
   it("refuses everything while Access is not configured", async () => {
     const token = await signer.sign({ email: "owner@example.com" });
 

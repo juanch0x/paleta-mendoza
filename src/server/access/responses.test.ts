@@ -46,6 +46,14 @@ describe("refuseAdminRequest", () => {
     expect(response.headers.get("X-Robots-Tag")).toBe("noindex");
   });
 
+  it("uses a retryable 503 when the Access keys cannot be fetched", async () => {
+    const response = refuseAdminRequest({ status: "keys-unavailable" }, false);
+
+    expect(response.status).toBe(503);
+    expect(response.headers.get("Retry-After")).toBe("30");
+    await expect(response.text()).resolves.toContain("Probá de nuevo");
+  });
+
   it("uses 503 while Access is not configured", () => {
     expect(refuseAdminRequest({ status: "misconfigured" }, true).status).toBe(
       503

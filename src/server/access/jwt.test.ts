@@ -1,4 +1,4 @@
-import { SignJWT, UnsecuredJWT } from "jose";
+import { createRemoteJWKSet, customFetch, SignJWT, UnsecuredJWT } from "jose";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -156,6 +156,45 @@ describe("verifyAccessToken", () => {
     await expect(
       verifyAccessToken(token, config, signer.keys)
     ).resolves.toEqual({ ok: false, reason: "no-email" });
+  });
+
+  it.each([
+    ["is unreachable", () => Promise.reject(new TypeError("fetch failed"))],
+    [
+      "answers 500",
+      () => Promise.resolve(new Response("oops", { status: 500 })),
+    ],
+    [
+      "answers something that is not a key set",
+      () => Promise.resolve(Response.json({ keys: "nope" })),
+    ],
+  ])(
+    "reports keys-unavailable, not a valid login, when the certs endpoint %s",
+    async (_case, fetchImpl) => {
+      const token = await signer.sign();
+      const keys = createRemoteJWKSet(
+        new URL(`${TEST_ISSUER}/cdn-cgi/access/certs`),
+        { [customFetch]: fetchImpl }
+      );
+
+      await expect(verifyAccessToken(token, config, keys)).resolves.toEqual({
+        ok: false,
+        reason: "keys-unavailable",
+      });
+    }
+  );
+
+  it("reports invalid-token, not keys-unavailable, for an unknown kid", async () => {
+    const token = await signer.sign();
+    const keys = createRemoteJWKSet(
+      new URL(`${TEST_ISSUER}/cdn-cgi/access/certs`),
+      { [customFetch]: () => Promise.resolve(Response.json({ keys: [] })) }
+    );
+
+    await expect(verifyAccessToken(token, config, keys)).resolves.toEqual({
+      ok: false,
+      reason: "invalid-token",
+    });
   });
 
   it("rejects a token that is not a JWT", async () => {
