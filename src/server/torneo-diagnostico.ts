@@ -1,12 +1,13 @@
 import {
   diagnoseTournamentSheets,
   fetchTournamentSheetGrids,
-} from "../../src/data/tournament-diagnostics";
-import { FEDERATION_SCORING_RULE } from "../../src/domain/parse-sets";
-import type { Player } from "../../src/domain/player";
+} from "../data/tournament-diagnostics";
+import { FEDERATION_SCORING_RULE } from "../domain/parse-sets";
+import type { Player } from "../domain/player";
 
-type Env = {
-  /** Cloudflare Pages static assets binding. */
+/** The subset of the Worker environment this endpoint reads. */
+export type TournamentDiagnosticsEnv = {
+  /** Cloudflare Workers static assets binding. */
   ASSETS?: { fetch: (input: URL) => Promise<Response> };
   GOOGLE_SHEETS_API_KEY?: string;
   GOOGLE_SHEETS_SPREADSHEET_ID?: string;
@@ -14,7 +15,7 @@ type Env = {
 };
 
 type Context = {
-  env: Env;
+  env: TournamentDiagnosticsEnv;
   request: Request;
 };
 
@@ -22,20 +23,28 @@ type Context = {
  * The registry is published at build time as a static asset. Name checks are
  * non-blocking warnings, so a missing registry only skips them.
  */
-const loadPlayerRegistry = async (env: Env, request: Request): Promise<Player[] | undefined> => {
+const loadPlayerRegistry = async (
+  env: TournamentDiagnosticsEnv,
+  request: Request
+): Promise<Player[] | undefined> => {
   try {
-    const response = await env.ASSETS?.fetch(new URL("/jugadores/registro.json", request.url));
+    const response = await env.ASSETS?.fetch(
+      new URL("/jugadores/registro.json", request.url)
+    );
     return response?.ok ? ((await response.json()) as Player[]) : undefined;
   } catch {
     return undefined;
   }
 };
 
-export const onRequestGet = async ({ env, request }: Context): Promise<Response> => {
+export const handleTournamentDiagnostics = async ({
+  env,
+  request,
+}: Context): Promise<Response> => {
   const token = env.TOURNAMENT_DIAGNOSTICS_TOKEN;
   const authorization = request.headers.get("Authorization");
 
-  // Fail closed: Pages production must explicitly configure an operator token.
+  // Fail closed: production must explicitly configure an operator token.
   // The browser submits it in an Authorization header, never in the URL.
   if (!token || authorization !== `Bearer ${token}`) {
     return new Response("Not found", { status: 404 });
@@ -59,7 +68,9 @@ export const onRequestGet = async ({ env, request }: Context): Promise<Response>
       loadPlayerRegistry(env, request),
     ]);
     return Response.json(
-      diagnoseTournamentSheets(grids, FEDERATION_SCORING_RULE, undefined, { players }),
+      diagnoseTournamentSheets(grids, FEDERATION_SCORING_RULE, undefined, {
+        players,
+      }),
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch {

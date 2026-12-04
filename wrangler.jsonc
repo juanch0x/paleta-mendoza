@@ -1,0 +1,22 @@
+// Cloudflare Worker for the D1 migration (see docs/adr/0001-replace-sheets-with-d1.md).
+// Production keeps running on the Cloudflare Pages project until cutover.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "paleta-mendoza",
+  // Unified Astro entrypoint: serves on-demand routes in `astro dev` and in production.
+  "main": "@astrojs/cloudflare/entrypoints/server",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // Prerendered pages and client assets. The adapter writes them to dist/client.
+  "assets": {
+    "binding": "ASSETS",
+    "directory": "./dist/client",
+  },
+  // Reachable on workers.dev until the custom domain moves at cutover.
+  "workers_dev": true,
+  // Enable workers.dev Preview URLs for uploaded versions.
+  "preview_urls": true,
+  "observability": {
+    "enabled": true,
+  },
+}

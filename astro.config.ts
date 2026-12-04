@@ -3,6 +3,7 @@ import { unified } from "@astrojs/markdown-remark";
 import tailwindcss from "@tailwindcss/vite";
 import sitemap from "@astrojs/sitemap";
 import react from "@astrojs/react";
+import cloudflare from "@astrojs/cloudflare";
 import remarkToc from "remark-toc";
 import remarkCollapse from "remark-collapse";
 import { SITE } from "./src/config";
@@ -11,6 +12,19 @@ import { SITE } from "./src/config";
 export default defineConfig({
   site: SITE.website,
   compressHTML: true,
+  // No page uses Astro sessions. Without this, the adapter would bind a
+  // SESSION KV namespace and Wrangler would provision it on deploy.
+  session: false,
+  // Pages stay prerendered (static output). The adapter only serves routes
+  // that opt out with `export const prerender = false`, such as /api/*.
+  adapter: cloudflare({
+    // Optimize images with sharp at build time and serve them as static
+    // assets, as the static build already does. Avoids an IMAGES binding.
+    imageService: "compile",
+    // Prerender in Node: the OG image endpoints use native modules
+    // (@resvg/resvg-js, sharp) that do not run in workerd.
+    prerenderEnvironment: "node",
+  }),
   redirects: {
     "/mundial/2026": "/posts/comenzo-mundial-pelota-vasca-2026/",
   },

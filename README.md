@@ -172,6 +172,11 @@ Cloudflare Pages configuration:
 This is a static **Pages** project, not a Cloudflare Worker. Do not configure a
 `wrangler deploy` command.
 
+The `feat/d1` branch moves the site to a Cloudflare Worker with static assets
+(see `.scratch/d1-migration/spec.md`). There the build writes static output to
+`dist/client` and the Worker to `dist/server`. The Pages settings above apply
+until cutover.
+
 ## Useful commands
 
 | Command                 | Purpose                                   |

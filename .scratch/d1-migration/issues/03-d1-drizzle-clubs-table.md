@@ -10,6 +10,7 @@ Rules: never run `drizzle-kit push` against a remote database; review every gene
 
 **Status:** ready-for-agent
 
+- [ ] Before adding any D1 binding, verify against current Cloudflare docs how Workers Builds non-production branch builds select bindings (top-level config, `previews` block, or `env`), and prove that preview builds bind to `paleta-mendoza-preview`, never to the production database
 - [ ] Drizzle schema for `clubs` and a generated, hand-reviewed migration
 - [ ] `wrangler.jsonc` finds the migrations through `migrations_pattern`
 - [ ] Migrations apply cleanly to local D1 and to the preview database
