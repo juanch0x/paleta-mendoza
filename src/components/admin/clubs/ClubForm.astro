@@ -15,10 +15,10 @@ import {
 // itself, so it works without JavaScript; `data-astro-reload` keeps Astro's
 // client router out of it.
 //
-// On create there is no id field: the server derives the id from the name.
-// A small script previews it while the name is typed, with the same
-// `slugify` the server uses; without JavaScript a note says it is generated
-// on save.
+// The id is shown as a read-only "Slug" field with no `name`, so it is never
+// posted: on create the server derives it from the name, on edit it comes
+// from the URL. On create a small script fills it while the name is typed,
+// with the same `slugify` the server uses.
 
 export interface Props {
   view: ClubFormView;
@@ -59,19 +59,13 @@ const logoError = errorFor("logoPath");
   }))}
 />
 
-<form method="post" data-astro-reload novalidate class="mt-2">
-  {
-    mode === "edit" && (
-      <TextField
-        name="id"
-        label="Identificador"
-        value={values.id}
-        hint="No se puede cambiar: otros datos del sitio lo usan."
-        readonly
-      />
-    )
-  }
-
+<form
+  method="post"
+  data-astro-reload
+  novalidate
+  class="mt-2"
+  data-slug-from-name={mode === "create" ? "" : undefined}
+>
   <TextField
     name="name"
     label="Nombre"
@@ -83,23 +77,13 @@ const logoError = errorFor("logoPath");
     autocapitalize="words"
   />
 
-  {
-    mode === "create" && (
-      <div class="mt-4" data-club-id-preview>
-        <p data-club-id-line hidden={!values.id}>
-          <span class="font-semibold">Identificador:</span>{" "}
-          <code data-club-id-value class="break-all">
-            {values.id}
-          </code>{" "}
-          — no se puede cambiar después.
-        </p>
-        <p class="text-foreground/75 mt-1 text-base">
-          El identificador se arma solo a partir del nombre cuando guardás. Se
-          usa en las direcciones del sitio y no se puede cambiar después.
-        </p>
-      </div>
-    )
-  }
+  <TextField
+    name="slug"
+    label="Slug"
+    value={values.id}
+    readonly
+    spellcheck={false}
+  />
 
   <fieldset
     id={fieldIds.logoPath}
@@ -167,19 +151,17 @@ const logoError = errorFor("logoPath");
 <script>
   import { slugify } from "@/domain/club-slug";
 
-  // Live preview of the id the server will derive from the name. The
-  // server stays authoritative: it ignores any posted id.
+  // Create only: fills the read-only Slug field with the id the server will
+  // derive from the name. The server stays authoritative: the field has no
+  // `name`, so it is never posted.
   function previewClubId() {
-    const preview = document.querySelector("[data-club-id-preview]");
-    const name = document.querySelector<HTMLInputElement>("#field-name");
-    const line = preview?.querySelector<HTMLElement>("[data-club-id-line]");
-    const value = preview?.querySelector<HTMLElement>("[data-club-id-value]");
-    if (!preview || !name || !line || !value) return;
+    const form = document.querySelector("form[data-slug-from-name]");
+    const name = form?.querySelector<HTMLInputElement>("#field-name");
+    const slug = form?.querySelector<HTMLInputElement>("#field-slug");
+    if (!name || !slug) return;
 
     const update = () => {
-      const id = slugify(name.value);
-      value.textContent = id;
-      line.hidden = !id;
+      slug.value = slugify(name.value);
     };
     name.addEventListener("input", update);
     update();
