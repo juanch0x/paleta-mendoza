@@ -27,8 +27,9 @@
       "binding": "DB",
       "database_name": "paleta-mendoza",
       "database_id": "caaf21a2-fab2-4bac-b11f-32cba2c2bd35",
-      // `wrangler dev --remote` uses the preview database, never production.
-      "preview_database_id": "c528b583-b2b9-48ef-a76e-c90fd68a199f",
+      // No `preview_database_id`: Wrangler prints it in place of the real
+      // `database_id` in the deploy log's binding table, which would make a
+      // production deploy look bound to the preview database.
       "migrations_dir": "drizzle",
       "migrations_pattern": "drizzle/*.sql",
     },
