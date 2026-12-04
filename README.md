@@ -284,6 +284,21 @@ hostname from the request's `Host` header, which anyone who can reach the dev
 server can set to `localhost`, so they would be signed in as the bypass
 email.
 
+## Styling
+
+Components use only the theme tokens from `src/styles/global.css`
+(`background`, `foreground`, `accent`, `muted`, `border`, and the status
+colors `danger`, `success`, `warning` with their `-subtle` and `-border`
+variants), as in `text-danger` or `bg-success-subtle`. Never use Tailwind
+palette colors such as `text-red-700` or `dark:text-red-300`: every token
+already has a light and a dark value. A new color goes into `global.css` as a
+token, with both values and WCAG AA contrast for text.
+
+The exceptions are places that cannot read CSS variables: the react-pdf export
+(`TournamentExportPdf.tsx`), the OG image templates, the inline styles of the
+admin refusal pages (`src/server/access/responses.ts`), and the white plate
+behind club logos.
+
 ## Useful commands
 
 | Command                 | Purpose                                   |
