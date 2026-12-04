@@ -1,0 +1,111 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import {
+  CLUB_FAILURES,
+  CLUBS_PATH,
+  clubListPage,
+  editClubPath,
+  NEW_CLUB_PATH,
+} from "@/server/admin/clubs";
+import { clubAdminRepository } from "@/server/admin/database";
+
+// Rendered on demand behind src/middleware.ts (admin login + `admins`).
+// Only reads: a GET must never change data.
+export const prerender = false;
+
+if (!Astro.locals.admin) {
+  // Unreachable while the middleware guards /admin; never render without it.
+  return new Response("Forbidden", { status: 403 });
+}
+
+const result = await clubListPage({
+  url: Astro.url,
+  clubs: await clubAdminRepository(),
+});
+if (result.kind !== "render") return new Response(null, { status: 500 });
+Astro.response.status = result.status;
+const view = result.view;
+const nameOf = (id: string | undefined) =>
+  "clubs" in view ? view.clubs.find(club => club.id === id)?.name : undefined;
+---
+
+<AdminLayout title="Clubes" backHref="/admin" backLabel="Administración">
+  {
+    "failure" in view ? (
+      <Alert tone="danger" title="No se pudo cargar" class="mt-6">
+        <p>{CLUB_FAILURES.load}</p>
+        <Button href={CLUBS_PATH} class="mt-3">
+          Volver a intentar
+        </Button>
+      </Alert>
+    ) : (
+      <>
+        {view.createdId && (
+          <Alert
+            tone="success"
+            title={`Se creó el club ${nameOf(view.createdId)}`}
+            class="mt-6"
+          />
+        )}
+        {view.savedId && (
+          <Alert
+            tone="success"
+            title={`Se guardaron los cambios de ${nameOf(view.savedId)}`}
+            class="mt-6"
+          />
+        )}
+
+        <Alert
+          tone="warning"
+          title="Todavía no se ven en el sitio"
+          class="mt-6"
+        >
+          <p>
+            Por ahora, los cambios que hagas acá no aparecen en las páginas
+            públicas del sitio.
+          </p>
+        </Alert>
+
+        <Button href={NEW_CLUB_PATH} class="mt-6 w-full sm:w-auto">
+          <span aria-hidden="true">+</span> Agregar un club
+        </Button>
+
+        {view.clubs.length === 0 ? (
+          <p class="mt-6">Todavía no hay clubes cargados.</p>
+        ) : (
+          <ul class="mt-6 space-y-3" aria-label="Clubes">
+            {view.clubs.map(club => (
+              <li class="border-border flex flex-col gap-3 rounded-lg border-2 p-4 sm:flex-row sm:items-center">
+                <div class="flex min-w-0 flex-1 items-center gap-4">
+                  <img
+                    src={club.logoPath}
+                    alt=""
+                    width="48"
+                    height="48"
+                    loading="lazy"
+                    class="size-12 shrink-0 rounded-full bg-white object-contain p-1"
+                  />
+                  <div class="min-w-0">
+                    <p class="text-xl font-semibold break-words">{club.name}</p>
+                    <p class="text-foreground/75 text-base break-words">
+                      Identificador: {club.id}
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  variant="secondary"
+                  href={editClubPath(club.id)}
+                  class="w-full sm:w-auto"
+                >
+                  Editar<span class="sr-only"> {club.name}</span>
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </>
+    )
+  }
+</AdminLayout>

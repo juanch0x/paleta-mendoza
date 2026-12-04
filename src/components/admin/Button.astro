@@ -1,0 +1,38 @@
+---
+// A large button (at least 48px tall) for admin screens. With `href` it is a
+// link that looks like a button, for actions that only navigate.
+
+export interface Props {
+  variant?: "primary" | "secondary";
+  type?: "submit" | "button";
+  href?: string;
+  class?: string;
+}
+
+const {
+  variant = "primary",
+  type = "submit",
+  href,
+  class: className,
+} = Astro.props;
+
+const classes = [
+  "inline-flex min-h-12 items-center justify-center gap-2 rounded-lg border-2 px-6 py-2 text-lg font-semibold no-underline",
+  variant === "primary"
+    ? "border-accent bg-accent text-background hover:opacity-90"
+    : "border-accent text-accent bg-background hover:bg-muted",
+  className,
+];
+---
+
+{
+  href ? (
+    <a href={href} class:list={classes}>
+      <slot />
+    </a>
+  ) : (
+    <button type={type} class:list={classes}>
+      <slot />
+    </button>
+  )
+}

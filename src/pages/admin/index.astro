@@ -3,6 +3,8 @@ import Layout from "@/layouts/Layout.astro";
 import Header from "@/components/Header.astro";
 import Footer from "@/components/Footer.astro";
 import { SITE } from "@/config";
+import Button from "@/components/admin/Button.astro";
+import { CLUBS_PATH } from "@/server/admin/clubs";
 
 // Rendered on demand: src/middleware.ts verifies the admin login and the
 // `admins` table before this page runs, and refuses everyone else.
@@ -32,10 +34,12 @@ if (!admin) {
       </div>
     </dl>
 
-    <p class="mt-8 text-lg">
-      Todavía no hay pantallas de administración. La de clubes llega en el
-      próximo paso.
-    </p>
+    <h2 class="mt-10 text-2xl font-semibold">Pantallas</h2>
+    <ul class="mt-4 space-y-3">
+      <li>
+        <Button href={CLUBS_PATH} class="w-full sm:w-auto">Clubes</Button>
+      </li>
+    </ul>
   </main>
 
   <Footer />

@@ -1,0 +1,77 @@
+---
+// A labeled text input with an optional hint and error, wired together for
+// screen readers. The label is always visible (no placeholder-only fields).
+
+export interface Props {
+  name: string;
+  label: string;
+  value?: string;
+  hint?: string;
+  error?: string;
+  required?: boolean;
+  readonly?: boolean;
+  maxlength?: number;
+  autocomplete?: string;
+  spellcheck?: boolean;
+  autocapitalize?: "off" | "none" | "sentences" | "words";
+}
+
+const {
+  name,
+  label,
+  value = "",
+  hint,
+  error,
+  required = false,
+  readonly = false,
+  maxlength,
+  autocomplete = "off",
+  spellcheck,
+  autocapitalize,
+} = Astro.props;
+
+const id = `field-${name}`;
+const hintId = hint ? `${id}-hint` : undefined;
+const errorId = error ? `${id}-error` : undefined;
+const describedBy = [errorId, hintId].filter(Boolean).join(" ") || undefined;
+---
+
+<div class="mt-6">
+  <label for={id} class="block text-lg font-semibold">
+    {label}
+    {!required && !readonly && <span class="font-normal">(opcional)</span>}
+  </label>
+  {
+    hint && (
+      <p id={hintId} class="text-foreground/75 mt-1 text-base">
+        {hint}
+      </p>
+    )
+  }
+  {
+    error && (
+      <p id={errorId} class="text-danger mt-1 text-base font-semibold">
+        {error}
+      </p>
+    )
+  }
+  <input
+    id={id}
+    name={readonly ? undefined : name}
+    type="text"
+    value={value}
+    required={required && !readonly}
+    readonly={readonly}
+    maxlength={maxlength}
+    autocomplete={autocomplete}
+    spellcheck={spellcheck}
+    autocapitalize={autocapitalize}
+    aria-invalid={error ? "true" : undefined}
+    aria-describedby={describedBy}
+    class:list={[
+      "bg-background text-foreground mt-2 block min-h-12 w-full rounded-lg border-2 px-4 py-2 text-lg",
+      error ? "border-danger-border" : "border-foreground/40",
+      readonly && "bg-muted/60 cursor-not-allowed",
+    ]}
+  />
+</div>
