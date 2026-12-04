@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { onRequestGet } from "./torneo-diagnostico";
+import { handleTournamentDiagnostics } from "./torneo-diagnostico";
 
 describe("torneo diagnostics endpoint", () => {
   it("fails closed when no production diagnostic token is configured", async () => {
-    const response = await onRequestGet({
+    const response = await handleTournamentDiagnostics({
       env: {},
       request: new Request("https://example.test/api/torneo-diagnostico"),
     });
@@ -13,7 +13,7 @@ describe("torneo diagnostics endpoint", () => {
   });
 
   it("fails closed when the Authorization header does not match the token", async () => {
-    const response = await onRequestGet({
+    const response = await handleTournamentDiagnostics({
       env: { TOURNAMENT_DIAGNOSTICS_TOKEN: "operator-token" },
       request: new Request("https://example.test/api/torneo-diagnostico", {
         headers: { Authorization: "Bearer wrong-token" },
@@ -24,7 +24,7 @@ describe("torneo diagnostics endpoint", () => {
   });
 
   it("returns a safe configuration error when the spreadsheet id is missing", async () => {
-    const response = await onRequestGet({
+    const response = await handleTournamentDiagnostics({
       env: { TOURNAMENT_DIAGNOSTICS_TOKEN: "operator-token" },
       request: new Request("https://example.test/api/torneo-diagnostico", {
         headers: { Authorization: "Bearer operator-token" },
