@@ -20,7 +20,7 @@
   - `luca-vives`: "Lucas Vives"
   - `manolo-masetto`: "Armando Masetto", "Manolo Masetoo"
   - `pipino-cuevas`: "Mario Cuevas"
-- Homonyms are allowed (see issue 11), so a name does not identify a player. Any future name-based import, such as the WhatsApp CLI, must stop and ask when a name matches more than one player, and never pick one silently.
+- Duplicate names are refused for now (see issue 11), but a name should still not be treated as a permanent identifier. Any future name-based import, such as the WhatsApp CLI, must stop and ask when a name matches more than one player, and never pick one silently.
 
 Integer ids are assigned by each database and may differ between local, preview and production. The slug is the stable key: nothing outside D1 may store the integer id in this tramo (archives reference players by slug until the legacy tournaments are imported).
 

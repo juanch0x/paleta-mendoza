@@ -67,7 +67,7 @@ Order: 06 → 07 → 08, then 09 → 10 and 11 → 12 in parallel. 11 also needs
 
 ## Decisions for the players tramo
 
-- **Homonyms are allowed.** A new player whose name matches an existing one needs an explicit "Sí, es otra persona" confirmation and gets a suffixed slug (`juan-perez-2`). The slug never changes on edit (issue 11). Any future name-based import, such as the WhatsApp CLI, must stop and ask when a name matches more than one player, and never pick one silently.
+- **Duplicate names are refused for now** (2026-12-04). A player whose name gives an existing slug is rejected; the owner disambiguates the name by hand if a real homonym appears. Allowing homonyms later (confirmation + `-2` suffix) needs no schema change. Any future name-based import, such as the WhatsApp CLI, must still stop and ask when a name is ambiguous, and never pick a player silently.
 - **Category history and position rows can be deleted.** This is an exception to the rule that only matches can be deleted: these rows are leaves that nothing references, and a row added by mistake would otherwise show a fake promotion or demotion (issue 12).
 - **`freeze` is retired on `feat/d1`** when the player JSON files are deleted (issue 10).
 - **Demotions in annual tables** keep today's behavior; out of scope.
