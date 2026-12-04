@@ -15,7 +15,7 @@ export const clubs = sqliteTable("clubs", {
 export type ClubRow = typeof clubs.$inferSelect;
 
 /**
- * People allowed into the admin. Cloudflare Access only authenticates; a
+ * People allowed into the admin. The login only authenticates; a
  * signed-in email is an admin only if it is in this table.
  *
  * Emails are stored trimmed and lowercase, so lookups compare exactly. The

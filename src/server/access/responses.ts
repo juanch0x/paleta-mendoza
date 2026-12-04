@@ -1,4 +1,5 @@
 import type { AdminAccess } from "./admin-guard";
+import { BASIC_AUTH_REALM } from "./basic-auth";
 
 // Responses for admin requests that are refused. Pages get a short HTML page
 // (the admin is used from phones by older people, so the text is large and
@@ -11,18 +12,16 @@ const ADMIN_HEADERS = {
   "X-Robots-Tag": "noindex",
 };
 
+/**
+ * Makes the browser show its login prompt (RFC 7617). Sent with every 401,
+ * so a wrong email or password simply asks again.
+ */
+export const WWW_AUTHENTICATE = `Basic realm="${BASIC_AUTH_REALM}", charset="UTF-8"`;
+
 const MESSAGES: Record<Refusal["status"], { title: string; body: string }> = {
   unauthenticated: {
     title: "Tenés que iniciar sesión",
-    body: "No pudimos verificar tu inicio de sesión. Volvé a entrar desde el enlace del panel de administración.",
-  },
-  "not-admin": {
-    title: "No tenés permiso para entrar",
-    body: "Iniciaste sesión, pero este correo no es administrador. Si creés que es un error, pedile acceso al administrador del sitio.",
-  },
-  "keys-unavailable": {
-    title: "No pudimos verificar tu sesión",
-    body: "El servicio de inicio de sesión no respondió. Probá de nuevo en unos minutos.",
+    body: "El correo o la contraseña no son correctos, o ese correo no es administrador. Recargá la página para volver a intentarlo.",
   },
   misconfigured: {
     title: "El panel no está disponible",
@@ -39,34 +38,23 @@ function escapeHtml(value: string): string {
     .replaceAll("'", "&#39;");
 }
 
-/** 503 when we could not decide (retryable or not set up); 403 otherwise. */
+/** 503 while the login is not set up (fail closed); 401 otherwise. */
 function statusOf(refusal: Refusal): number {
-  return refusal.status === "misconfigured" ||
-    refusal.status === "keys-unavailable"
-    ? 503
-    : 403;
+  return refusal.status === "misconfigured" ? 503 : 401;
 }
 
 /** The refusal for an admin page or API route. */
 export function refuseAdminRequest(refusal: Refusal, isApi: boolean): Response {
   const status = statusOf(refusal);
   const { title, body } = MESSAGES[refusal.status];
-  const email = "email" in refusal ? refusal.email : undefined;
-  const headers =
-    refusal.status === "keys-unavailable"
-      ? { ...ADMIN_HEADERS, "Retry-After": "30" }
+  const headers: Record<string, string> =
+    status === 401
+      ? { ...ADMIN_HEADERS, "WWW-Authenticate": WWW_AUTHENTICATE }
       : ADMIN_HEADERS;
 
   if (isApi) {
-    return Response.json(
-      { error: title, ...(email && { email }) },
-      { status, headers }
-    );
+    return Response.json({ error: title }, { status, headers });
   }
-
-  const signedInAs = email
-    ? `<p>Sesión iniciada como <strong>${escapeHtml(email)}</strong>.</p>`
-    : "";
 
   const html = `<!doctype html>
 <html lang="es">
@@ -85,7 +73,6 @@ a{color:#1d4ed8}
 <main>
 <h1>${escapeHtml(title)}</h1>
 <p>${escapeHtml(body)}</p>
-${signedInAs}
 <p><a href="/">Volver al inicio</a></p>
 </main>
 </body>

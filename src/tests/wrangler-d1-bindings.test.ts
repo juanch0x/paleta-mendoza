@@ -55,28 +55,26 @@ describe("D1 bindings in the Wrangler configs", () => {
   });
 });
 
-describe("Access variables in the Wrangler config", () => {
+describe("Admin login settings in the Wrangler config", () => {
   const main = readWranglerConfig("wrangler.jsonc");
   const scopes = Object.entries({
     production: main.vars,
     previews: main.previews?.vars,
   });
 
-  // Previews do not inherit top-level vars: without their own copy the admin
-  // would answer 503 on every Preview.
+  // A secret in `vars` would be committed in plain text.
   it.each(scopes)(
-    "declares ACCESS_TEAM_DOMAIN and ACCESS_AUD for %s",
+    "never sets ADMIN_PASSWORD as a var for %s",
     (_scope, vars) => {
-      expect(vars).toHaveProperty("ACCESS_TEAM_DOMAIN");
-      expect(vars).toHaveProperty("ACCESS_AUD");
+      expect(vars ?? {}).not.toHaveProperty("ADMIN_PASSWORD");
     }
   );
 
   // The dev-only bypass must never reach a deployed Worker.
   it.each(scopes)(
-    "never sets ACCESS_DEV_BYPASS_EMAIL for %s",
+    "never sets ADMIN_DEV_BYPASS_EMAIL for %s",
     (_scope, vars) => {
-      expect(vars ?? {}).not.toHaveProperty("ACCESS_DEV_BYPASS_EMAIL");
+      expect(vars ?? {}).not.toHaveProperty("ADMIN_DEV_BYPASS_EMAIL");
     }
   );
 });

@@ -2,61 +2,45 @@ import { describe, expect, it } from "vitest";
 
 import { refuseAdminRequest } from "./responses";
 
+const CHALLENGE = 'Basic realm="Paleta Mendoza admin", charset="UTF-8"';
+
 describe("refuseAdminRequest", () => {
-  it("tells a signed-in non-admin which email they used, in a 403 page", async () => {
-    const response = refuseAdminRequest(
-      { status: "not-admin", email: "visitor@example.com" },
-      false
-    );
-    const html = await response.text();
+  it("asks the browser for credentials with a 401 page", async () => {
+    const response = refuseAdminRequest({ status: "unauthenticated" }, false);
 
-    expect(response.status).toBe(403);
-    expect(html).toContain("No tenés permiso para entrar");
-    expect(html).toContain("visitor@example.com");
+    expect(response.status).toBe(401);
+    expect(response.headers.get("WWW-Authenticate")).toBe(CHALLENGE);
+    expect(response.headers.get("Content-Type")).toContain("text/html");
+    await expect(response.text()).resolves.toContain(
+      "Tenés que iniciar sesión"
+    );
   });
 
-  it("escapes the email in the page", async () => {
-    const response = refuseAdminRequest(
-      { status: "not-admin", email: "<script>@example.com" },
-      false
-    );
+  it("answers API routes with a JSON 401 and the same challenge", async () => {
+    const response = refuseAdminRequest({ status: "unauthenticated" }, true);
 
-    const html = await response.text();
-    expect(html).not.toContain("<script>@");
-    expect(html).toContain("&lt;script&gt;@example.com");
-  });
-
-  it("answers API routes with JSON", async () => {
-    const response = refuseAdminRequest(
-      { status: "not-admin", email: "visitor@example.com" },
-      true
-    );
-
-    expect(response.status).toBe(403);
+    expect(response.status).toBe(401);
+    expect(response.headers.get("WWW-Authenticate")).toBe(CHALLENGE);
     await expect(response.json()).resolves.toEqual({
-      error: "No tenés permiso para entrar",
-      email: "visitor@example.com",
+      error: "Tenés que iniciar sesión",
     });
   });
 
   it("is never cached or indexed", () => {
-    const response = refuseAdminRequest({ status: "unauthenticated" }, false);
-
-    expect(response.headers.get("Cache-Control")).toBe("no-store");
-    expect(response.headers.get("X-Robots-Tag")).toBe("noindex");
+    for (const refusal of [
+      { status: "unauthenticated" },
+      { status: "misconfigured" },
+    ] as const) {
+      const response = refuseAdminRequest(refusal, false);
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      expect(response.headers.get("X-Robots-Tag")).toBe("noindex");
+    }
   });
 
-  it("uses a retryable 503 when the Access keys cannot be fetched", async () => {
-    const response = refuseAdminRequest({ status: "keys-unavailable" }, false);
+  it("uses 503 without a login prompt while the login is not configured", () => {
+    const response = refuseAdminRequest({ status: "misconfigured" }, true);
 
     expect(response.status).toBe(503);
-    expect(response.headers.get("Retry-After")).toBe("30");
-    await expect(response.text()).resolves.toContain("Probá de nuevo");
-  });
-
-  it("uses 503 while Access is not configured", () => {
-    expect(refuseAdminRequest({ status: "misconfigured" }, true).status).toBe(
-      503
-    );
+    expect(response.headers.get("WWW-Authenticate")).toBeNull();
   });
 });

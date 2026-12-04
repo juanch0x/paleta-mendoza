@@ -8,9 +8,10 @@ import {
 } from "@/server/access/admin-guard";
 import { refuseAdminRequest } from "@/server/access/responses";
 
-// Guards /admin/* and /api/admin/*: a verified Cloudflare Access email that
-// is in the D1 `admins` table gets through; everything else is refused here,
-// before any admin page or endpoint runs. See src/server/access/.
+// Guards /admin/* and /api/admin/*: a request whose credentials check out
+// (HTTP Basic Auth for now) and whose email is in the D1 `admins` table gets
+// through; everything else is refused here, before any admin page or
+// endpoint runs. See src/server/access/.
 
 export const onRequest = defineMiddleware(async (context, next) => {
   // The matched route decides first, so any URL spelling that Astro routes

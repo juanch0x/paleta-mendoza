@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { parse, type ParseError } from "jsonc-parser";
 import { describe, expect, it } from "vitest";
 
-// Admin requests must always reach the Worker's Access guard
+// Admin requests must always reach the Worker's admin guard
 // (src/middleware.ts), never a static asset.
 
 type AssetsConfig = { run_worker_first?: boolean | string[] };
