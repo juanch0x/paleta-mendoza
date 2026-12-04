@@ -11,7 +11,7 @@
 **Status:** resolved
 
 - [x] The Worker deploys `feat/d1` and serves the site on its `workers.dev` URL
-- [ ] A PR against `feat/d1` gets its own preview URL
+- [x] A PR against `feat/d1` gets its own preview URL
 - [x] Both D1 databases exist (binding them in `wrangler.jsonc` moves to issue 03)
 - [x] The Pages project still deploys `main` as before (untouched)
 
@@ -24,3 +24,4 @@
   - `paleta-mendoza`: `caaf21a2-fab2-4bac-b11f-32cba2c2bd35`
 - Moved to issue 03: binding both databases in `wrangler.jsonc` and proving that a PR preview gets its own URL bound to the preview database.
 - Not copied from Pages on purpose: the Sheets secrets and `PUBLIC_*` variables (all replaced by D1). `PUBLIC_GOOGLE_SITE_VERIFICATION` is a cutover task, or replace it with a DNS TXT record in Search Console.
+- 2026-12-04: PR previews verified in [PR #29](https://github.com/juanch0x/paleta-mendoza/pull/29): its Preview is served at https://feat-d1-clubs-table-paleta-mendoza.thejuasz.workers.dev with `DB` bound to `paleta-mendoza-preview`.

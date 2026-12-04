@@ -36,3 +36,4 @@ Rules: never run `drizzle-kit push` against a remote database; review every gene
     npx wrangler d1 execute paleta-mendoza --remote --file .wrangler/seed/clubs.sql
     npx wrangler d1 execute paleta-mendoza --remote --command "SELECT id, name, logo_path FROM clubs ORDER BY id"
     ```
+- 2026-12-04 (review fixes): Dashboard dependency: the Workers Builds non-production (Preview) command must stay `npx wrangler preview`. `npx wrangler versions upload` ignores the `previews` block and would bind the top-level production `DB` to every branch build. This is noted in `wrangler.jsonc` and the README. `src/tests/wrangler-d1-bindings.test.ts` checks that both config files point the preview binding at the same non-production database, and CI now runs `pnpm test`. `wrangler.preview-db.jsonc` is renamed to `paleta-mendoza-preview-db` so it can never target the real Worker; `db:migrate:preview` and `db:seed:preview` still reach `c528b583-…`.
