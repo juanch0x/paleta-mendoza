@@ -80,9 +80,32 @@ describe("newClubPage", () => {
     expect(db.rows.get("villa-emilia")).toEqual(newClub);
   });
 
-  it("rejects a duplicate id and keeps what was typed", async () => {
+  it("ignores a posted id and derives it from the name", async () => {
     const db = fakeClubs();
-    const typed = { ...newClub, id: "regatas" };
+
+    const result = await newClubPage({
+      request: post("/admin/clubes/nuevo", {
+        id: "otro-id",
+        name: "Club Social Maipú",
+        logoPath: LOGOS[0],
+      }),
+      clubs: db.repository,
+      logoPaths: LOGOS,
+    });
+
+    expect(result).toEqual({
+      kind: "redirect",
+      location: "/admin/clubes?creado=club-social-maipu",
+    });
+    expect([...db.rows.keys()].sort()).toEqual([
+      "club-social-maipu",
+      "regatas",
+    ]);
+  });
+
+  it("rejects a name equivalent to an existing club and keeps what was typed", async () => {
+    const db = fakeClubs();
+    const typed = { name: "  REGATÁS! ", logoPath: LOGOS[1] };
 
     const result = await newClubPage({
       request: post("/admin/clubes/nuevo", typed),
@@ -94,14 +117,15 @@ describe("newClubPage", () => {
       kind: "render",
       status: 422,
       view: {
-        values: typed,
-        errors: [{ field: "id", message: CLUB_MESSAGES.idTaken }],
+        values: { ...typed, id: "regatas" },
+        errors: [{ field: "name", message: CLUB_MESSAGES.nameTaken }],
       },
     });
+    expect(db.writes).toEqual([]);
     expect(db.rows.get("regatas")).toEqual(REGATAS);
   });
 
-  it("rejects a duplicate id that appears between the check and the insert", async () => {
+  it("rejects an equivalent name saved between the check and the insert", async () => {
     const db = fakeClubs();
     const list = db.repository.list;
     // The id is free when checked, then taken by another save.
@@ -120,26 +144,27 @@ describe("newClubPage", () => {
     expect(result).toMatchObject({
       kind: "render",
       status: 422,
-      view: { errors: [{ field: "id", message: CLUB_MESSAGES.idTaken }] },
+      view: {
+        errors: [{ field: "name", message: CLUB_MESSAGES.nameTaken }],
+      },
     });
   });
 
-  it("rejects an invalid slug without writing", async () => {
+  it("rejects a name without letters or digits without writing", async () => {
     const db = fakeClubs();
-    const typed = { ...newClub, id: "Villa Emilia" };
 
     const result = await newClubPage({
-      request: post("/admin/clubes/nuevo", typed),
+      request: post("/admin/clubes/nuevo", { ...newClub, name: "🏓 ¡!" }),
       clubs: db.repository,
       logoPaths: LOGOS,
     });
 
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       kind: "render",
       status: 422,
       view: {
-        values: typed,
-        errors: [{ field: "id", message: CLUB_MESSAGES.idFormat }],
+        values: { id: "", name: "🏓 ¡!" },
+        errors: [{ field: "name", message: CLUB_MESSAGES.nameWithoutLetters }],
       },
     });
     expect(db.writes).toEqual([]);

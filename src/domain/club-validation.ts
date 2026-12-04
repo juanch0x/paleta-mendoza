@@ -1,18 +1,30 @@
+import {
+  CLUB_ID_MAX_LENGTH,
+  codePointLength,
+  slugify,
+  stripInvisible,
+} from "./club-slug";
+
 // Validation for creating and editing a club. Pure functions: the input and
 // the current state (existing ids, allowed logo paths) come in, a cleaned
 // club or a list of field errors comes out. No database access, so the admin
 // pages and a future CLI share the same rules. Messages are UI copy (Spanish).
+//
+// A club's id is never typed: on create it is derived from the name with
+// `slugify`, and it never changes afterwards.
 
-/** A form field of a club. */
-export type ClubField = "id" | "name" | "logoPath";
+export { CLUB_ID_MAX_LENGTH };
+
+/** A form field of a club that the user fills in. */
+export type ClubField = "name" | "logoPath";
 
 export type ClubFieldError = { field: ClubField; message: string };
 
 /** Raw values as typed or chosen in a form. */
-export type ClubInput = { id: string; name: string; logoPath: string };
+export type ClubChangesInput = { name: string; logoPath: string };
 
-/** The fields an edit may change: the id is the primary key and never changes. */
-export type ClubChangesInput = Omit<ClubInput, "id">;
+/** A club as stored: its id, derived from the name, plus the form values. */
+export type ClubValues = ClubChangesInput & { id: string };
 
 export type ClubValidation<T> =
   | { ok: true; value: T }
@@ -20,53 +32,22 @@ export type ClubValidation<T> =
 
 /** Lowercase letters without accents, digits and single hyphens between them. */
 export const CLUB_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-export const CLUB_ID_MAX_LENGTH = 60;
 export const CLUB_NAME_MAX_LENGTH = 80;
 
 export const CLUB_MESSAGES = {
-  idRequired: "Escribí el identificador del club.",
-  idFormat:
-    "El identificador solo puede tener letras minúsculas sin acentos, números y guiones entre palabras. Por ejemplo: villa-emilia.",
-  idTooLong: `El identificador puede tener hasta ${CLUB_ID_MAX_LENGTH} caracteres.`,
-  idTaken: "Ya existe un club con ese identificador. Elegí otro.",
   nameRequired: "Escribí el nombre del club.",
   nameTooLong: `El nombre puede tener hasta ${CLUB_NAME_MAX_LENGTH} caracteres.`,
+  nameWithoutLetters:
+    "El nombre tiene que tener al menos una letra o un número.",
+  nameTaken:
+    "Ya existe un club con un nombre equivalente. Escribí un nombre distinto.",
   logoRequired: "Elegí el logo del club.",
   logoUnknown: "Ese logo no está en la lista. Elegí uno de la lista.",
 } as const;
 
-/**
- * Removes invisible characters: format characters (`\p{Cf}`: zero-width
- * spaces and joiners, soft hyphens, direction marks) are dropped, and control
- * characters (`\p{Cc}`: tabs, newlines, NUL) become a space, so words they
- * separated stay apart. Runs before any trim, empty or length check.
- */
-export function stripInvisible(raw: string): string {
-  return raw.replace(/\p{Cf}/gu, "").replace(/\p{Cc}/gu, " ");
-}
-
-/** Length in Unicode code points, not UTF-16 units ("🏓" counts as 1). */
-export function codePointLength(value: string): number {
-  return [...value].length;
-}
-
-/** Strips invisible characters, trims and lowercases an id, as stored. */
-export function normalizeClubId(raw: string): string {
-  return stripInvisible(raw).trim().toLowerCase();
-}
-
 /** Strips invisible characters, trims and collapses repeated spaces. */
 export function normalizeClubName(raw: string): string {
   return stripInvisible(raw).trim().replace(/\s+/g, " ");
-}
-
-function idErrors(id: string, existingIds: readonly string[]): string[] {
-  if (!id) return [CLUB_MESSAGES.idRequired];
-  if (codePointLength(id) > CLUB_ID_MAX_LENGTH)
-    return [CLUB_MESSAGES.idTooLong];
-  if (!CLUB_ID_PATTERN.test(id)) return [CLUB_MESSAGES.idFormat];
-  if (existingIds.includes(id)) return [CLUB_MESSAGES.idTaken];
-  return [];
 }
 
 function nameErrors(name: string): string[] {
@@ -93,21 +74,26 @@ function result<T>(
 }
 
 /**
- * Validates a new club. `existingIds` are the ids already stored (the id must
- * be unique); `logoPaths` are the logos that may be chosen.
+ * Validates a new club and derives its id from the name. `existingIds` are
+ * the ids already stored (two names with the same id are "equivalent");
+ * `logoPaths` are the logos that may be chosen.
  */
 export function validateNewClub(
-  input: ClubInput,
+  input: ClubChangesInput,
   context: { existingIds: readonly string[]; logoPaths: readonly string[] }
-): ClubValidation<ClubInput> {
-  const value = {
-    id: normalizeClubId(input.id),
-    name: normalizeClubName(input.name),
-    logoPath: input.logoPath.trim(),
-  };
+): ClubValidation<ClubValues> {
+  const name = normalizeClubName(input.name);
+  const value = { id: slugify(name), name, logoPath: input.logoPath.trim() };
+
+  let nameMessages = nameErrors(name);
+  if (!nameMessages.length) {
+    if (!value.id) nameMessages = [CLUB_MESSAGES.nameWithoutLetters];
+    else if (context.existingIds.includes(value.id))
+      nameMessages = [CLUB_MESSAGES.nameTaken];
+  }
+
   return result(value, [
-    ["id", idErrors(value.id, context.existingIds)],
-    ["name", nameErrors(value.name)],
+    ["name", nameMessages],
     ["logoPath", logoErrors(value.logoPath, context.logoPaths)],
   ]);
 }
