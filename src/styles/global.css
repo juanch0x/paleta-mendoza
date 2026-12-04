@@ -10,6 +10,17 @@ html[data-theme="light"] {
   --accent: #006cac;
   --muted: #e6e6e6;
   --border: #ece9e9;
+  /* Status colors (Tailwind red/green/amber values). Text tokens reach WCAG
+     AA (4.5:1) on --background and on their own -subtle background. */
+  --danger: oklch(50.5% 0.213 27.518);
+  --danger-subtle: oklch(97.1% 0.013 17.38);
+  --danger-border: oklch(57.7% 0.245 27.325);
+  --success: oklch(52.7% 0.154 150.069);
+  --success-subtle: oklch(98.2% 0.018 155.826);
+  --success-border: oklch(62.7% 0.194 149.214);
+  --warning: oklch(55.5% 0.163 48.998);
+  --warning-subtle: oklch(98.7% 0.022 95.277);
+  --warning-border: oklch(66.6% 0.179 58.318);
 }
 
 html[data-theme="dark"] {
@@ -18,6 +29,15 @@ html[data-theme="dark"] {
   --accent: #ff6b01;
   --muted: #343f60bf;
   --border: #ab4b08;
+  --danger: oklch(80.8% 0.114 19.571);
+  --danger-subtle: oklch(25.8% 0.092 26.042);
+  --danger-border: oklch(70.4% 0.191 22.216);
+  --success: oklch(87.1% 0.15 154.449);
+  --success-subtle: oklch(26.6% 0.065 152.934);
+  --success-border: oklch(79.2% 0.209 151.711);
+  --warning: oklch(87.9% 0.169 91.605);
+  --warning-subtle: oklch(27.9% 0.077 45.635);
+  --warning-border: oklch(82.8% 0.189 84.429);
 }
 
 @theme inline {
@@ -26,6 +46,15 @@ html[data-theme="dark"] {
   --color-accent: var(--accent);
   --color-muted: var(--muted);
   --color-border: var(--border);
+  --color-danger: var(--danger);
+  --color-danger-subtle: var(--danger-subtle);
+  --color-danger-border: var(--danger-border);
+  --color-success: var(--success);
+  --color-success-subtle: var(--success-subtle);
+  --color-success-border: var(--success-border);
+  --color-warning: var(--warning);
+  --color-warning-subtle: var(--warning-subtle);
+  --color-warning-border: var(--warning-border);
 }
 
 @layer base {
