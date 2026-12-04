@@ -6,7 +6,9 @@
 // https://developers.cloudflare.com/workers/previews/resources/
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "paleta-mendoza",
+  // Not a deployable Worker: the name only differs so a stray `wrangler deploy
+  // --config` with this file cannot target the real Worker.
+  "name": "paleta-mendoza-preview-db",
   "d1_databases": [
     {
       "binding": "DB",

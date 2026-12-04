@@ -177,6 +177,19 @@ The `feat/d1` branch moves the site to a Cloudflare Worker with static assets
 `dist/client` and the Worker to `dist/server`. The Pages settings above apply
 until cutover.
 
+Worker Builds settings that the code depends on:
+
+| Setting                          | Value                  |
+| -------------------------------- | ---------------------- |
+| Production branch                | `feat/d1`              |
+| Deploy command                   | `npx wrangler deploy`  |
+| Non-production (Preview) command | `npx wrangler preview` |
+
+The Preview command must stay `npx wrangler preview`. It reads the `previews`
+block in `wrangler.jsonc`, which binds `DB` to the `paleta-mendoza-preview`
+database. `npx wrangler versions upload` ignores that block and would bind the
+top-level production `DB` to every branch build.
+
 ## Useful commands
 
 | Command                 | Purpose                                   |
