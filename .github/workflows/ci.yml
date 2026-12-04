@@ -49,7 +49,8 @@ jobs:
 
       # The admin dev bypass is safe only if the build compiles
       # `import.meta.env.DEV` to false; this checks dist/server.
+      # It also checks dist/client/sitemap*.xml lists no admin URL.
       - name: "🔒 Check the dev bypass is dead in the build"
-        run: pnpm vitest run src/tests/admin-dev-bypass-build.test.ts
+        run: pnpm vitest run src/tests/admin-dev-bypass-build.test.ts src/tests/sitemap-admin-build.test.ts
         env:
           REQUIRE_BUILD: "1"
