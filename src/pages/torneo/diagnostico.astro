@@ -248,7 +248,11 @@ const pendingLabel = (player: (typeof pendingPlayers)[number]) =>
         cache: "no-store",
         headers: { Authorization: `Bearer ${token}` },
       })
-        .then(response => (response.ok ? response.json() : Promise.reject()))
+        .then(response =>
+          response.ok
+            ? (response.json() as Promise<Diagnostics>)
+            : Promise.reject()
+        )
         .then(render)
         .catch(() => {
           if (result)
