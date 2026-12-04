@@ -8,7 +8,7 @@ Human step: the maintainer creates the Access application in the Cloudflare dash
 
 **Blocked by:** 03
 
-**Status:** ready-for-human
+**Status:** resolved
 
 - [x] `admins` table with a generated, hand-reviewed migration
 - [x] ~~Middleware validates the Access JWT (signature, issuer, audience) on admin and API write routes~~ Replaced by HTTP Basic Auth (interim); Access JWT validation deferred to v2
@@ -103,3 +103,5 @@ Human step: the maintainer creates the Access application in the Cloudflare dash
   npx wrangler preview base-config secret put ADMIN_PASSWORD  # new Previews
   npx wrangler preview secret put ADMIN_PASSWORD --name <preview-name>  # each existing Preview
   ```
+
+- 2026-12-04: PR #31 merged. Production `paleta-mendoza` got migration `0001_create_admins.sql` (backup taken first) and the owner was seeded as admin in production and preview. The owner set `ADMIN_PASSWORD` on the Worker and logged in to `/admin` on workers.dev successfully. Access/Zero Trust and Better Auth (for operators) remain v2.
