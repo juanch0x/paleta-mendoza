@@ -1,0 +1,42 @@
+---
+import Layout from "@/layouts/Layout.astro";
+import Header from "@/components/Header.astro";
+import Footer from "@/components/Footer.astro";
+import { SITE } from "@/config";
+
+// Rendered on demand: src/middleware.ts verifies the Access login and the
+// `admins` table before this page runs, and refuses everyone else.
+export const prerender = false;
+
+const admin = Astro.locals.admin;
+if (!admin) {
+  // Unreachable while the middleware guards /admin; never render without it.
+  return new Response("Forbidden", { status: 403 });
+}
+---
+
+<Layout title={`Administración | ${SITE.title}`}>
+  <Header />
+
+  <main id="main-content" class="mx-auto w-full max-w-3xl px-4 pb-8">
+    <h1 class="mt-8 text-3xl font-semibold">Administración</h1>
+
+    <dl class="mt-6 space-y-4 text-xl">
+      <div>
+        <dt class="font-semibold">Sesión iniciada como</dt>
+        <dd data-testid="admin-email">{admin.email}</dd>
+      </div>
+      <div>
+        <dt class="font-semibold">Administrador</dt>
+        <dd data-testid="admin-status">Sí</dd>
+      </div>
+    </dl>
+
+    <p class="mt-8 text-lg">
+      Todavía no hay pantallas de administración. La de clubes llega en el
+      próximo paso.
+    </p>
+  </main>
+
+  <Footer />
+</Layout>

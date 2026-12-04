@@ -9,8 +9,9 @@ type D1Binding = {
 };
 
 type WranglerConfig = {
+  vars?: Record<string, unknown>;
   d1_databases?: D1Binding[];
-  previews?: { d1_databases?: D1Binding[] };
+  previews?: { vars?: Record<string, unknown>; d1_databases?: D1Binding[] };
 };
 
 function readWranglerConfig(file: string): WranglerConfig {
@@ -52,4 +53,30 @@ describe("D1 bindings in the Wrangler configs", () => {
     expect(previews.database_id).not.toBe(production.database_id);
     expect(previewMigrations.database_id).not.toBe(production.database_id);
   });
+});
+
+describe("Access variables in the Wrangler config", () => {
+  const main = readWranglerConfig("wrangler.jsonc");
+  const scopes = Object.entries({
+    production: main.vars,
+    previews: main.previews?.vars,
+  });
+
+  // Previews do not inherit top-level vars: without their own copy the admin
+  // would answer 503 on every Preview.
+  it.each(scopes)(
+    "declares ACCESS_TEAM_DOMAIN and ACCESS_AUD for %s",
+    (_scope, vars) => {
+      expect(vars).toHaveProperty("ACCESS_TEAM_DOMAIN");
+      expect(vars).toHaveProperty("ACCESS_AUD");
+    }
+  );
+
+  // The dev-only bypass must never reach a deployed Worker.
+  it.each(scopes)(
+    "never sets ACCESS_DEV_BYPASS_EMAIL for %s",
+    (_scope, vars) => {
+      expect(vars ?? {}).not.toHaveProperty("ACCESS_DEV_BYPASS_EMAIL");
+    }
+  );
 });

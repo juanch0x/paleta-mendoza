@@ -8,6 +8,13 @@
       "when": 1796399510564,
       "tag": "0000_create_clubs",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796401477811,
+      "tag": "0001_create_admins",
+      "breakpoints": true
     }
   ]
 }

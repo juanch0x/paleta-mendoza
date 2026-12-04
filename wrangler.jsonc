@@ -11,6 +11,15 @@
   "assets": {
     "binding": "ASSETS",
     "directory": "./dist/client",
+    // Admin paths always reach the Worker (and its Access guard in
+    // src/middleware.ts) before any static asset, so a stray file under
+    // /admin or an unknown /api/admin path can never be served without it.
+    // The bare paths are listed next to their `/*` forms so they are covered
+    // either way. Files that the adapter knows as static assets (public/,
+    // prerendered pages) are still served by the Worker before middleware,
+    // so src/tests/wrangler-d1-bindings.test.ts forbids admin paths there.
+    // https://developers.cloudflare.com/workers/static-assets/binding/#run_worker_first
+    "run_worker_first": ["/admin", "/admin/*", "/api/admin", "/api/admin/*"],
   },
   // Reachable on workers.dev until the custom domain moves at cutover.
   "workers_dev": true,
@@ -18,6 +27,16 @@
   "preview_urls": true,
   "observability": {
     "enabled": true,
+  },
+  // Cloudflare Access settings for the admin (src/server/access/). Not
+  // secrets: the team domain and AUD tags are visible in every Access JWT.
+  // ACCESS_AUD is the AUD tag of the Access application that covers this
+  // deployment's admin paths (several tags may be comma-separated). While
+  // either value is empty, every admin request is refused with a 503.
+  // Never add ACCESS_DEV_BYPASS_EMAIL here: it belongs in .dev.vars only.
+  "vars": {
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": "",
   },
   // Production database, used by `wrangler deploy` (the `feat/d1` branch
   // build) and, locally only, by `astro dev` and `wrangler d1 ... --local`.
@@ -42,6 +61,12 @@
   // must stay `npx wrangler preview`. `npx wrangler versions upload` ignores
   // this block and would bind the top-level production `DB` instead.
   "previews": {
+    // Previews are covered by the Worker's "Previews only" Access
+    // application, which has its own AUD tag.
+    "vars": {
+      "ACCESS_TEAM_DOMAIN": "",
+      "ACCESS_AUD": "",
+    },
     "d1_databases": [
       {
         "binding": "DB",

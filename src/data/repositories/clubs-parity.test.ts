@@ -1,26 +1,10 @@
-import { readdirSync, readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { getPlatformProxy, type PlatformProxy } from "wrangler";
+import type { PlatformProxy } from "wrangler";
 
 import { buildClubSeedSql } from "../../db/seed";
+import { createMigratedLocalD1 } from "../../tests/local-d1";
 import { createD1ClubRepository } from "./d1";
 import { listStaticClubs, staticClubRepository } from "./static";
-
-const migrationsDir = new URL("../../../drizzle/", import.meta.url);
-
-/** Applies every Drizzle migration in order, as `wrangler d1 migrations apply` does. */
-async function applyMigrations(db: D1Database) {
-  const files = readdirSync(migrationsDir)
-    .filter(file => file.endsWith(".sql"))
-    .sort();
-
-  for (const file of files) {
-    const sql = readFileSync(new URL(file, migrationsDir), "utf8");
-    for (const statement of sql.split("--> statement-breakpoint")) {
-      if (statement.trim()) await db.prepare(statement).run();
-    }
-  }
-}
 
 async function countClubs(db: D1Database) {
   const row = await db
@@ -33,13 +17,7 @@ describe("ClubRepository parity", () => {
   let proxy: PlatformProxy<{ DB: D1Database }>;
 
   beforeAll(async () => {
-    // In-memory local D1 (Miniflare). Remote bindings are off, so this test
-    // can never reach the preview or production database.
-    proxy = await getPlatformProxy<{ DB: D1Database }>({
-      persist: false,
-      remoteBindings: false,
-    });
-    await applyMigrations(proxy.env.DB);
+    proxy = await createMigratedLocalD1();
     await proxy.env.DB.prepare(buildClubSeedSql(listStaticClubs())).run();
   }, 30_000);
 
