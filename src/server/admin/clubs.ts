@@ -209,6 +209,27 @@ export async function editClubPage(
 
   const form = await readForm(request);
   const values = { ...form, id };
+  const failedSave = (
+    error: unknown,
+    action: string
+  ): PageResult<ClubFormView> => {
+    logFailure(log, action, error);
+    return {
+      kind: "render",
+      status: 503,
+      view: { values, errors: [], failure: "save" },
+    };
+  };
+
+  // A club that does not exist is a 404, whatever the form holds.
+  let exists: boolean;
+  try {
+    exists = (await clubs.get(id)) !== undefined;
+  } catch (error) {
+    return failedSave(error, "update (loading)");
+  }
+  if (!exists) return { kind: "not-found" };
+
   const validation = validateClubChanges(form, { logoPaths });
   if (!validation.ok) {
     return {
@@ -222,13 +243,9 @@ export async function editClubPage(
   try {
     outcome = await clubs.update({ id, ...validation.value });
   } catch (error) {
-    logFailure(log, "update", error);
-    return {
-      kind: "render",
-      status: 503,
-      view: { values, errors: [], failure: "save" },
-    };
+    return failedSave(error, "update");
   }
+  // Clubs are never deleted, so this should not happen; answer 404 if it does.
   if (outcome === "not-found") return { kind: "not-found" };
   return {
     kind: "redirect",

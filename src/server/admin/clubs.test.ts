@@ -360,6 +360,23 @@ describe("editClubPage", () => {
     expect(db.rows.has("no-existe")).toBe(false);
   });
 
+  it("answers 404 for a club that does not exist before validating the form", async () => {
+    const db = fakeClubs();
+
+    const result = await editClubPage({
+      request: post("/admin/clubes/no-existe/editar", {
+        name: "",
+        logoPath: "/images/otro.png",
+      }),
+      id: "no-existe",
+      clubs: db.repository,
+      logoPaths: LOGOS,
+    });
+
+    expect(result).toEqual({ kind: "not-found" });
+    expect(db.writes).toEqual([]);
+  });
+
   it("fills the form with the stored club on GET", async () => {
     const db = fakeClubs();
 
