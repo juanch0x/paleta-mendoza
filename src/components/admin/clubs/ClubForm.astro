@@ -4,11 +4,7 @@ import Button from "@/components/admin/Button.astro";
 import ErrorSummary from "@/components/admin/ErrorSummary.astro";
 import TextField from "@/components/admin/TextField.astro";
 import type { ClubLogo } from "@/data/club-logos";
-import {
-  CLUB_ID_MAX_LENGTH,
-  CLUB_NAME_MAX_LENGTH,
-  type ClubField,
-} from "@/domain/club-validation";
+import { CLUB_NAME_MAX_LENGTH, type ClubField } from "@/domain/club-validation";
 import {
   CLUB_FAILURES,
   CLUBS_PATH,
@@ -18,6 +14,11 @@ import {
 // The create and edit form for a club. A plain HTML form posted to the page
 // itself, so it works without JavaScript; `data-astro-reload` keeps Astro's
 // client router out of it.
+//
+// The id is shown as a read-only "Slug" field with no `name`, so it is never
+// posted: on create the server derives it from the name, on edit it comes
+// from the URL. On create a small script fills it while the name is typed,
+// with the same `slugify` the server uses.
 
 export interface Props {
   view: ClubFormView;
@@ -29,7 +30,6 @@ const { view, logos, mode } = Astro.props;
 const { values, errors, failure } = view;
 
 const fieldIds: Record<ClubField, string> = {
-  id: "field-id",
   name: "field-name",
   logoPath: "field-logoPath",
 };
@@ -59,22 +59,13 @@ const logoError = errorFor("logoPath");
   }))}
 />
 
-<form method="post" data-astro-reload novalidate class="mt-2">
-  <TextField
-    name="id"
-    label="Identificador"
-    value={values.id}
-    hint={mode === "create"
-      ? "Se usa en las direcciones del sitio y no se puede cambiar después. Solo letras minúsculas sin acentos, números y guiones. Por ejemplo: villa-emilia."
-      : "No se puede cambiar: otros datos del sitio lo usan."}
-    error={errorFor("id")}
-    required
-    readonly={mode === "edit"}
-    maxlength={CLUB_ID_MAX_LENGTH}
-    spellcheck={false}
-    autocapitalize="none"
-  />
-
+<form
+  method="post"
+  data-astro-reload
+  novalidate
+  class="mt-2"
+  data-slug-from-name={mode === "create" ? "" : undefined}
+>
   <TextField
     name="name"
     label="Nombre"
@@ -84,6 +75,14 @@ const logoError = errorFor("logoPath");
     required
     maxlength={CLUB_NAME_MAX_LENGTH}
     autocapitalize="words"
+  />
+
+  <TextField
+    name="slug"
+    label="Slug"
+    value={values.id}
+    readonly
+    spellcheck={false}
   />
 
   <fieldset
@@ -148,3 +147,26 @@ const logoError = errorFor("logoPath");
     <Button variant="secondary" href={CLUBS_PATH}>Cancelar</Button>
   </div>
 </form>
+
+<script>
+  import { slugify } from "@/domain/club-slug";
+
+  // Create only: fills the read-only Slug field with the id the server will
+  // derive from the name. The server stays authoritative: the field has no
+  // `name`, so it is never posted.
+  function previewClubId() {
+    const form = document.querySelector("form[data-slug-from-name]");
+    const name = form?.querySelector<HTMLInputElement>("#field-name");
+    const slug = form?.querySelector<HTMLInputElement>("#field-slug");
+    if (!name || !slug) return;
+
+    const update = () => {
+      slug.value = slugify(name.value);
+    };
+    name.addEventListener("input", update);
+    update();
+  }
+
+  // Runs on the first load and after Astro client-router navigations.
+  document.addEventListener("astro:page-load", previewClubId);
+</script>

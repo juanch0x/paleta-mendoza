@@ -1,9 +1,10 @@
+import { slugify } from "../../domain/club-slug";
 import {
   validateClubChanges,
   validateNewClub,
   CLUB_MESSAGES,
   type ClubFieldError,
-  type ClubInput,
+  type ClubValues,
 } from "../../domain/club-validation";
 import type { Club, ClubAdminRepository } from "../../data/repositories/types";
 
@@ -23,9 +24,12 @@ export const CLUB_FAILURES = {
   save: "No pudimos guardar. Lo que escribiste sigue en el formulario: revisá tu conexión y volvé a tocar el botón para guardar.",
 } as const;
 
-/** What a club form shows: the values to fill in, errors, and a failure. */
+/**
+ * What a club form shows: the values to fill in, errors, and a failure. On
+ * create, `values.id` is the id derived from the typed name (a preview).
+ */
 export type ClubFormView = {
-  values: ClubInput;
+  values: ClubValues;
   errors: ClubFieldError[];
   /**
    * Set when the database failed. `"save"`: the form keeps the values and
@@ -58,9 +62,15 @@ type Deps = {
   log?: Logger;
 };
 
-const EMPTY: ClubInput = { id: "", name: "", logoPath: "" };
+const EMPTY: ClubValues = { id: "", name: "", logoPath: "" };
 
-async function readForm(request: Request): Promise<ClubInput> {
+/**
+ * The name and logo posted by a club form. Any posted `id` is ignored: on
+ * create the id is derived from the name, on edit it comes from the URL.
+ */
+async function readForm(
+  request: Request
+): Promise<Pick<ClubValues, "name" | "logoPath">> {
   let form: FormData;
   try {
     form = await request.formData();
@@ -72,7 +82,7 @@ async function readForm(request: Request): Promise<ClubInput> {
     const value = form.get(name);
     return typeof value === "string" ? value : "";
   };
-  return { id: text("id"), name: text("name"), logoPath: text("logoPath") };
+  return { name: text("name"), logoPath: text("logoPath") };
 }
 
 const isPost = (request: Request) => request.method.toUpperCase() === "POST";
@@ -118,7 +128,10 @@ export async function clubListPage(options: {
 
 // ---------------------------------------------------------------- create
 
-/** The new-club form; on POST, validates and creates the club. */
+/**
+ * The new-club form; on POST, validates and creates the club, with the id
+ * derived from its name.
+ */
 export async function newClubPage(
   options: Deps & { request: Request }
 ): Promise<PageResult<ClubFormView>> {
@@ -127,7 +140,8 @@ export async function newClubPage(
     return { kind: "render", status: 200, view: { values: EMPTY, errors: [] } };
   }
 
-  const values = await readForm(request);
+  const form = await readForm(request);
+  const values = { ...form, id: slugify(form.name) };
   const failed = (error: unknown, action: string): PageResult<ClubFormView> => {
     logFailure(log, action, error);
     return {
@@ -144,7 +158,7 @@ export async function newClubPage(
     return failed(error, "create (reading ids)");
   }
 
-  const validation = validateNewClub(values, { existingIds, logoPaths });
+  const validation = validateNewClub(form, { existingIds, logoPaths });
   if (!validation.ok) {
     return {
       kind: "render",
@@ -166,7 +180,7 @@ export async function newClubPage(
       status: 422,
       view: {
         values,
-        errors: [{ field: "id", message: CLUB_MESSAGES.idTaken }],
+        errors: [{ field: "name", message: CLUB_MESSAGES.nameTaken }],
       },
     };
   }

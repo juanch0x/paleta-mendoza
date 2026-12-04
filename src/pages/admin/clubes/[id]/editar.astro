@@ -41,8 +41,8 @@ Astro.response.status = result.kind === "not-found" ? 404 : result.status;
       backLabel="Clubes"
     >
       <p class="mt-6">
-        No hay ningún club con el identificador «{id}». Volvé a la lista y
-        elegilo desde ahí.
+        No hay ningún club con el slug «{id}». Volvé a la lista y elegilo desde
+        ahí.
       </p>
     </AdminLayout>
   ) : result.view.failure === "load" ? (
