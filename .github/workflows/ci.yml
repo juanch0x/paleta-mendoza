@@ -39,5 +39,10 @@ jobs:
       - name: "📝 Checking code format"
         run: pnpm run format:check
 
+      # Tests run locally only: D1 tests use an in-memory Miniflare database
+      # with remote bindings off, so no Cloudflare credentials are needed.
+      - name: "🧪 Run tests"
+        run: pnpm test
+
       - name: "🚀 Build the project"
         run: pnpm run build

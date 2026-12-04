@@ -1,4 +1,4 @@
-import { clubs, type ClubId } from "@/data/clubs";
+import { clubMarkClassName, clubs, type ClubId } from "@/data/clubs";
 
 type Props = {
   clubId: ClubId;
@@ -9,7 +9,7 @@ export default function ClubMark({ clubId }: Props) {
 
   return (
     <span
-      className={`inline-flex size-18 shrink-0 items-center justify-center rounded-full border ${club.markClassName}`}
+      className={`inline-flex size-18 shrink-0 items-center justify-center rounded-full border ${clubMarkClassName(clubId)}`}
     >
       <img
         src={club.logo}
