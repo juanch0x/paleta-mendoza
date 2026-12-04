@@ -190,6 +190,38 @@ block in `wrangler.jsonc`, which binds `DB` to the `paleta-mendoza-preview`
 database. `npx wrangler versions upload` ignores that block and would bind the
 top-level production `DB` to every branch build.
 
+### Admin login (Cloudflare Access)
+
+On the `feat/d1` Worker, `/admin/*` and `/api/admin/*` render on demand behind
+Cloudflare Access (email one-time PIN). Access only proves who is signing in.
+`src/middleware.ts` then checks the Access JWT (signature, issuer, audience,
+expiry) and the D1 `admins` table on every admin request, on every hostname.
+A request without a valid token gets a 403, and a signed-in email that is not
+an admin gets a "no tenés permiso" page.
+
+`ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` in `wrangler.jsonc` (top level for
+production, `previews.vars` for Previews) must match the Access applications.
+While either is empty, every admin request answers 503.
+
+Add an admin (the email is never committed; it goes in an environment
+variable and the generated SQL lands in the gitignored `.wrangler/seed/`):
+
+```sh
+ADMIN_EMAIL=someone@example.com pnpm db:admin:local    # local D1
+ADMIN_EMAIL=someone@example.com pnpm db:admin:preview  # paleta-mendoza-preview
+# Production: generate the SQL, then run it against paleta-mendoza
+ADMIN_EMAIL=someone@example.com pnpm db:admin:sql
+npx wrangler d1 execute paleta-mendoza --remote --file .wrangler/seed/admin.sql
+```
+
+Local development has no Access in front of `astro dev`. To sign in locally,
+create `.dev.vars` (gitignored) with `ACCESS_DEV_BYPASS_EMAIL=<an admin email>`
+and add that email with `pnpm db:admin:local`. The bypass only works in the
+Vite dev server (`import.meta.env.DEV`, which `astro build` sets to `false`)
+and only for `localhost`, `127.0.0.1` or `[::1]`, so a deployed Worker ignores
+it. Never add `ACCESS_DEV_BYPASS_EMAIL` to `wrangler.jsonc`; a test fails if
+you do.
+
 ## Useful commands
 
 | Command                 | Purpose                                   |
