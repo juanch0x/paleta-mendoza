@@ -33,3 +33,9 @@ export interface PlayerRepository {
 export interface ArchivedTournamentRepository {
   list(): Promise<ArchiveRecord[]>;
 }
+
+/** Who may use the admin. Cloudflare Access authenticates; this authorizes. */
+export interface AdminRepository {
+  /** Whether the email is an admin. Case and surrounding spaces are ignored. */
+  isAdmin(email: string): Promise<boolean>;
+}
