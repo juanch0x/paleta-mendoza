@@ -4,11 +4,7 @@ import Button from "@/components/admin/Button.astro";
 import ErrorSummary from "@/components/admin/ErrorSummary.astro";
 import TextField from "@/components/admin/TextField.astro";
 import type { ClubLogo } from "@/data/club-logos";
-import {
-  CLUB_ID_MAX_LENGTH,
-  CLUB_NAME_MAX_LENGTH,
-  type ClubField,
-} from "@/domain/club-validation";
+import { CLUB_NAME_MAX_LENGTH, type ClubField } from "@/domain/club-validation";
 import {
   CLUB_FAILURES,
   CLUBS_PATH,
@@ -18,6 +14,11 @@ import {
 // The create and edit form for a club. A plain HTML form posted to the page
 // itself, so it works without JavaScript; `data-astro-reload` keeps Astro's
 // client router out of it.
+//
+// On create there is no id field: the server derives the id from the name.
+// A small script previews it while the name is typed, with the same
+// `slugify` the server uses; without JavaScript a note says it is generated
+// on save.
 
 export interface Props {
   view: ClubFormView;
@@ -29,7 +30,6 @@ const { view, logos, mode } = Astro.props;
 const { values, errors, failure } = view;
 
 const fieldIds: Record<ClubField, string> = {
-  id: "field-id",
   name: "field-name",
   logoPath: "field-logoPath",
 };
@@ -60,20 +60,17 @@ const logoError = errorFor("logoPath");
 />
 
 <form method="post" data-astro-reload novalidate class="mt-2">
-  <TextField
-    name="id"
-    label="Identificador"
-    value={values.id}
-    hint={mode === "create"
-      ? "Se usa en las direcciones del sitio y no se puede cambiar después. Solo letras minúsculas sin acentos, números y guiones. Por ejemplo: villa-emilia."
-      : "No se puede cambiar: otros datos del sitio lo usan."}
-    error={errorFor("id")}
-    required
-    readonly={mode === "edit"}
-    maxlength={CLUB_ID_MAX_LENGTH}
-    spellcheck={false}
-    autocapitalize="none"
-  />
+  {
+    mode === "edit" && (
+      <TextField
+        name="id"
+        label="Identificador"
+        value={values.id}
+        hint="No se puede cambiar: otros datos del sitio lo usan."
+        readonly
+      />
+    )
+  }
 
   <TextField
     name="name"
@@ -85,6 +82,24 @@ const logoError = errorFor("logoPath");
     maxlength={CLUB_NAME_MAX_LENGTH}
     autocapitalize="words"
   />
+
+  {
+    mode === "create" && (
+      <div class="mt-4" data-club-id-preview>
+        <p data-club-id-line hidden={!values.id}>
+          <span class="font-semibold">Identificador:</span>{" "}
+          <code data-club-id-value class="break-all">
+            {values.id}
+          </code>{" "}
+          — no se puede cambiar después.
+        </p>
+        <p class="text-foreground/75 mt-1 text-base">
+          El identificador se arma solo a partir del nombre cuando guardás. Se
+          usa en las direcciones del sitio y no se puede cambiar después.
+        </p>
+      </div>
+    )
+  }
 
   <fieldset
     id={fieldIds.logoPath}
@@ -148,3 +163,28 @@ const logoError = errorFor("logoPath");
     <Button variant="secondary" href={CLUBS_PATH}>Cancelar</Button>
   </div>
 </form>
+
+<script>
+  import { slugify } from "@/domain/club-slug";
+
+  // Live preview of the id the server will derive from the name. The
+  // server stays authoritative: it ignores any posted id.
+  function previewClubId() {
+    const preview = document.querySelector("[data-club-id-preview]");
+    const name = document.querySelector<HTMLInputElement>("#field-name");
+    const line = preview?.querySelector<HTMLElement>("[data-club-id-line]");
+    const value = preview?.querySelector<HTMLElement>("[data-club-id-value]");
+    if (!preview || !name || !line || !value) return;
+
+    const update = () => {
+      const id = slugify(name.value);
+      value.textContent = id;
+      line.hidden = !id;
+    };
+    name.addEventListener("input", update);
+    update();
+  }
+
+  // Runs on the first load and after Astro client-router navigations.
+  document.addEventListener("astro:page-load", previewClubId);
+</script>
