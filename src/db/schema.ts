@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { check, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 // D1 schema, see docs/adr/0001-replace-sheets-with-d1.md ("Data model").
 // Every foreign key must use `onDelete: "restrict"`, never "cascade", and
@@ -13,6 +13,20 @@ export const clubs = sqliteTable("clubs", {
 });
 
 export type ClubRow = typeof clubs.$inferSelect;
+
+/**
+ * An official federation category. A lower `sort_order` is a higher
+ * category. Orders leave gaps (10, 20, 30, 40) so a new category (Elite 0,
+ * Quinta 50) is one `INSERT` in a migration and nothing is renumbered. Rows
+ * are inserted by migrations, not by a seed script or the admin.
+ */
+export const categories = sqliteTable("categories", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull().unique(),
+  sortOrder: integer("sort_order").notNull().unique(),
+});
+
+export type CategoryRow = typeof categories.$inferSelect;
 
 /**
  * People allowed into the admin. The login only authenticates; a

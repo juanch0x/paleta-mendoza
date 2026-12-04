@@ -2,9 +2,10 @@ import { asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { normalizeEmail } from "../../db/email.js";
-import { admins, clubs } from "../../db/schema.js";
+import { admins, categories, clubs } from "../../db/schema.js";
 import type {
   AdminRepository,
+  CategoryRepository,
   ClubAdminRepository,
   ClubRepository,
 } from "./types.js";
@@ -16,6 +17,19 @@ export function createD1ClubRepository(database: D1Database): ClubRepository {
   return {
     async list() {
       return db.select().from(clubs).orderBy(asc(clubs.id));
+    },
+  };
+}
+
+/** Official categories backed by the D1 `categories` table, highest first. */
+export function createD1CategoryRepository(
+  database: D1Database
+): CategoryRepository {
+  const db = drizzle(database);
+
+  return {
+    async list() {
+      return db.select().from(categories).orderBy(asc(categories.sortOrder));
     },
   };
 }
