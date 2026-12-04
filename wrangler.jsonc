@@ -14,10 +14,8 @@
   },
   // Reachable on workers.dev until the custom domain moves at cutover.
   "workers_dev": true,
-  // One preview URL per branch and version upload.
+  // Enable workers.dev Preview URLs for uploaded versions.
   "preview_urls": true,
-  // Preview-only overrides. Issue 03 adds a separate D1 database here.
-  "previews": {},
   "observability": {
     "enabled": true,
   },
