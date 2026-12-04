@@ -26,15 +26,35 @@ describe("refuseAdminRequest", () => {
     });
   });
 
-  it("is never cached or indexed", () => {
-    for (const refusal of [
-      { status: "unauthenticated" },
-      { status: "misconfigured" },
-    ] as const) {
-      const response = refuseAdminRequest(refusal, false);
-      expect(response.headers.get("Cache-Control")).toBe("no-store");
-      expect(response.headers.get("X-Robots-Tag")).toBe("noindex");
+  it.each(["unauthenticated", "misconfigured", "cross-site", "error"] as const)(
+    "sends the security headers on a %s refusal",
+    status => {
+      for (const isApi of [false, true]) {
+        const response = refuseAdminRequest({ status }, isApi);
+        expect(response.headers.get("Cache-Control")).toBe("no-store");
+        expect(response.headers.get("X-Robots-Tag")).toBe("noindex");
+        expect(response.headers.get("X-Frame-Options")).toBe("DENY");
+        expect(response.headers.get("Content-Security-Policy")).toBe(
+          "frame-ancestors 'none'"
+        );
+        expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+        expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
+      }
     }
+  );
+
+  it("refuses a cross-site write with a 403 and no login prompt", () => {
+    const response = refuseAdminRequest({ status: "cross-site" }, true);
+
+    expect(response.status).toBe(403);
+    expect(response.headers.get("WWW-Authenticate")).toBeNull();
+  });
+
+  it("uses 503 without a login prompt when checking access failed", () => {
+    const response = refuseAdminRequest({ status: "error" }, false);
+
+    expect(response.status).toBe(503);
+    expect(response.headers.get("WWW-Authenticate")).toBeNull();
   });
 
   it("uses 503 without a login prompt while the login is not configured", () => {

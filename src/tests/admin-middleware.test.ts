@@ -1,10 +1,13 @@
 import type { APIContext, MiddlewareHandler } from "astro";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The Worker env, filled per test, and an in-memory `admins` table in place
-// of D1.
+// of D1 (which can be told to fail, as D1 does when it is unreachable).
 const env = vi.hoisted(() => ({}) as Record<string, unknown>);
-const adminEmails = vi.hoisted(() => new Set<string>());
+const adminsTable = vi.hoisted(() => ({
+  emails: new Set<string>(),
+  fails: false,
+}));
 
 vi.mock("cloudflare:workers", () => ({ env }));
 vi.mock("astro:middleware", () => ({
@@ -12,14 +15,27 @@ vi.mock("astro:middleware", () => ({
 }));
 vi.mock("@/data/repositories/d1", () => ({
   createD1AdminRepository: () => ({
-    isAdmin: async (email: string) => adminEmails.has(email),
+    isAdmin: async (email: string) => {
+      if (adminsTable.fails) {
+        throw new Error("D1_ERROR: internal detail that must not leak");
+      }
+      return adminsTable.emails.has(email);
+    },
   }),
 }));
 
 const { onRequest } = await import("../middleware");
 
+const ORIGIN = "https://paleta-mendoza.thejuasz.workers.dev";
 const PASSWORD = "correct-horse-battery-staple";
 const CHALLENGE = 'Basic realm="Paleta Mendoza admin", charset="UTF-8"';
+const SECURITY_HEADERS = {
+  "Cache-Control": "no-store",
+  "X-Frame-Options": "DENY",
+  "Content-Security-Policy": "frame-ancestors 'none'",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+};
 
 const basic = (user: string, password: string) =>
   `Basic ${Buffer.from(`${user}:${password}`, "utf8").toString("base64")}`;
@@ -29,6 +45,8 @@ type Options = {
   routePattern?: string;
   isPrerendered?: boolean;
   authorization?: string;
+  method?: string;
+  headers?: Record<string, string>;
 };
 
 const call = async ({
@@ -36,12 +54,18 @@ const call = async ({
   routePattern,
   isPrerendered,
   authorization,
+  method,
+  headers,
 }: Options) => {
   const next = vi.fn(async () => new Response("page"));
   const context = {
     url: new URL(url),
     request: new Request(url, {
-      headers: authorization ? { Authorization: authorization } : {},
+      method: method ?? "GET",
+      headers: {
+        ...headers,
+        ...(authorization ? { Authorization: authorization } : {}),
+      },
     }),
     routePattern: routePattern ?? new URL(url).pathname,
     isPrerendered: isPrerendered ?? false,
@@ -51,18 +75,29 @@ const call = async ({
   return { response, next, locals: context.locals };
 };
 
+const expectSecurityHeaders = (response: Response) => {
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+    expect(response.headers.get(name), name).toBe(value);
+  }
+};
+
 const expectChallenge = (response: Response) => {
   expect(response.status).toBe(401);
   expect(response.headers.get("WWW-Authenticate")).toBe(CHALLENGE);
-  expect(response.headers.get("Cache-Control")).toBe("no-store");
+  expectSecurityHeaders(response);
 };
 
 describe("admin middleware", () => {
   beforeEach(() => {
     for (const key of Object.keys(env)) delete env[key];
     env.ADMIN_PASSWORD = PASSWORD;
-    adminEmails.clear();
-    adminEmails.add("owner@example.com");
+    adminsTable.emails.clear();
+    adminsTable.emails.add("owner@example.com");
+    adminsTable.fails = false;
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it("passes public routes through untouched", async () => {
@@ -74,7 +109,7 @@ describe("admin middleware", () => {
     await expect(response.text()).resolves.toBe("page");
   });
 
-  it("lets an admin with the right password in, uncached", async () => {
+  it("lets an admin with the right password in, with the security headers", async () => {
     const { response, next, locals } = await call({
       url: "https://paleta-mendoza.thejuasz.workers.dev/admin",
       authorization: basic("owner@example.com", PASSWORD),
@@ -82,7 +117,8 @@ describe("admin middleware", () => {
 
     expect(next).toHaveBeenCalledOnce();
     expect(response.status).toBe(200);
-    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expectSecurityHeaders(response);
+    expect(response.headers.get("X-Robots-Tag")).toBe("noindex");
     expect(locals.admin).toEqual({ email: "owner@example.com" });
   });
 
@@ -211,10 +247,150 @@ describe("admin middleware", () => {
 
       expect(next).not.toHaveBeenCalled();
       expect(response.status).toBe(503);
-      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      expectSecurityHeaders(response);
       expect(response.headers.get("WWW-Authenticate")).toBeNull();
     }
   );
+
+  describe("CSRF", () => {
+    const write = (headers: Record<string, string>, method = "POST") =>
+      call({
+        url: `${ORIGIN}/api/admin/clubs`,
+        method,
+        headers,
+        authorization: basic("owner@example.com", PASSWORD),
+      });
+
+    it("refuses a cross-site POST with a 403, before the login is checked", async () => {
+      const { response, next } = await write({
+        "Sec-Fetch-Site": "cross-site",
+      });
+
+      expect(next).not.toHaveBeenCalled();
+      expect(response.status).toBe(403);
+      expect(response.headers.get("WWW-Authenticate")).toBeNull();
+      expectSecurityHeaders(response);
+    });
+
+    it("refuses a same-site but cross-origin POST", async () => {
+      const { response, next } = await write({ "Sec-Fetch-Site": "same-site" });
+
+      expect(next).not.toHaveBeenCalled();
+      expect(response.status).toBe(403);
+    });
+
+    it("refuses a cross-site POST before credentials, even without them", async () => {
+      const { response } = await call({
+        url: `${ORIGIN}/api/admin/clubs`,
+        method: "POST",
+        headers: { "Sec-Fetch-Site": "cross-site" },
+      });
+
+      expect(response.status).toBe(403);
+    });
+
+    it("passes a same-origin POST on to the login check", async () => {
+      const { response, next } = await write({
+        "Sec-Fetch-Site": "same-origin",
+      });
+
+      expect(next).toHaveBeenCalledOnce();
+      expect(response.status).toBe(200);
+    });
+
+    it("still asks for credentials on a same-origin POST without them", async () => {
+      const { response, next } = await call({
+        url: `${ORIGIN}/api/admin/clubs`,
+        method: "POST",
+        headers: { "Sec-Fetch-Site": "same-origin" },
+      });
+
+      expect(next).not.toHaveBeenCalled();
+      expectChallenge(response);
+    });
+
+    it("accepts a matching Origin when Sec-Fetch-Site is absent", async () => {
+      const { response, next } = await write({ Origin: ORIGIN });
+
+      expect(next).toHaveBeenCalledOnce();
+      expect(response.status).toBe(200);
+    });
+
+    it("refuses a foreign Origin when Sec-Fetch-Site is absent", async () => {
+      const { response, next } = await write({
+        Origin: "https://attacker.example.com",
+      });
+
+      expect(next).not.toHaveBeenCalled();
+      expect(response.status).toBe(403);
+    });
+
+    it("refuses a POST with neither Sec-Fetch-Site nor Origin", async () => {
+      const { response, next } = await write({});
+
+      expect(next).not.toHaveBeenCalled();
+      expect(response.status).toBe(403);
+      expectSecurityHeaders(response);
+    });
+
+    it.each(["PUT", "PATCH", "DELETE"])("checks %s like POST", async method => {
+      const { response } = await write(
+        { "Sec-Fetch-Site": "cross-site" },
+        method
+      );
+      expect(response.status).toBe(403);
+    });
+
+    it.each(["GET", "HEAD", "OPTIONS"])("does not check %s", async method => {
+      const { response, next } = await write(
+        { "Sec-Fetch-Site": "cross-site" },
+        method
+      );
+
+      expect(next).toHaveBeenCalledOnce();
+      expect(response.status).toBe(200);
+    });
+  });
+
+  describe("when checking access throws", () => {
+    it("refuses with a 503 that hides the error and never calls the page", async () => {
+      adminsTable.fails = true;
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const { response, next } = await call({
+        url: `${ORIGIN}/api/admin/clubs`,
+        authorization: basic("owner@example.com", PASSWORD),
+      });
+
+      expect(next).not.toHaveBeenCalled();
+      expect(response.status).toBe(503);
+      expect(response.headers.get("WWW-Authenticate")).toBeNull();
+      expectSecurityHeaders(response);
+      const body = await response.text();
+      expect(body).not.toContain("D1_ERROR");
+      expect(body).not.toContain("internal detail");
+
+      expect(log).toHaveBeenCalledOnce();
+      const logged = log.mock.calls.flat().map(String).join(" ");
+      expect(logged).not.toContain("internal detail");
+      expect(logged).not.toContain("owner@example.com");
+      expect(logged).not.toContain(PASSWORD);
+      expect(logged).not.toContain("Basic ");
+    });
+
+    it("answers a page with the HTML 503", async () => {
+      adminsTable.fails = true;
+      vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const { response } = await call({
+        url: `${ORIGIN}/admin`,
+        authorization: basic("owner@example.com", PASSWORD),
+      });
+
+      expect(response.status).toBe(503);
+      expect(response.headers.get("Content-Type")).toContain("text/html");
+    });
+  });
 
   it("fails the build if an admin route is prerendered", async () => {
     await expect(

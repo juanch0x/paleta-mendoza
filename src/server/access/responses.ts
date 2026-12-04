@@ -5,11 +5,27 @@ import { BASIC_AUTH_REALM } from "./basic-auth";
 // (the admin is used from phones by older people, so the text is large and
 // plain); API routes get JSON. Nothing here is ever cached.
 
-type Refusal = Exclude<AdminAccess, { status: "admin" }>;
+/**
+ * Why an admin request was refused: the guard's own outcomes, plus a
+ * cross-site write (CSRF) and an unexpected error while checking access.
+ */
+export type Refusal =
+  | Exclude<AdminAccess, { status: "admin" }>
+  | { status: "cross-site" }
+  | { status: "error" };
 
-const ADMIN_HEADERS = {
+/**
+ * Headers on every admin response, admitted or refused: never cached or
+ * indexed, never framed (clickjacking), no MIME sniffing, and no Referer
+ * leaking admin URLs to other sites.
+ */
+export const ADMIN_HEADERS: Readonly<Record<string, string>> = {
   "Cache-Control": "no-store",
   "X-Robots-Tag": "noindex",
+  "X-Frame-Options": "DENY",
+  "Content-Security-Policy": "frame-ancestors 'none'",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
 };
 
 /**
@@ -27,6 +43,14 @@ const MESSAGES: Record<Refusal["status"], { title: string; body: string }> = {
     title: "El panel no está disponible",
     body: "El inicio de sesión del panel todavía no está configurado.",
   },
+  "cross-site": {
+    title: "Pedido rechazado",
+    body: "Este pedido no salió del panel de administración. Volvé a abrir el panel y probá de nuevo.",
+  },
+  error: {
+    title: "El panel no está disponible",
+    body: "No pudimos verificar tu acceso. Probá de nuevo en unos minutos.",
+  },
 };
 
 function escapeHtml(value: string): string {
@@ -38,14 +62,17 @@ function escapeHtml(value: string): string {
     .replaceAll("'", "&#39;");
 }
 
-/** 503 while the login is not set up (fail closed); 401 otherwise. */
-function statusOf(refusal: Refusal): number {
-  return refusal.status === "misconfigured" ? 503 : 401;
-}
+const STATUS: Record<Refusal["status"], number> = {
+  unauthenticated: 401,
+  "cross-site": 403,
+  // Fail closed: the login is not set up, or checking it failed.
+  misconfigured: 503,
+  error: 503,
+};
 
 /** The refusal for an admin page or API route. */
 export function refuseAdminRequest(refusal: Refusal, isApi: boolean): Response {
-  const status = statusOf(refusal);
+  const status = STATUS[refusal.status];
   const { title, body } = MESSAGES[refusal.status];
   const headers: Record<string, string> =
     status === 401
