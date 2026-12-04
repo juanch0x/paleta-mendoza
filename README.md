@@ -290,6 +290,16 @@ yet. To try it locally: `pnpm db:migrate:local`, `pnpm db:seed:local`,
 `ADMIN_EMAIL=admin@example.com pnpm db:admin:local`, then
 `ADMIN_DEV_BYPASS_EMAIL=admin@example.com` in `.dev.vars`.
 
+**Categories (D1 `categories`).** The official categories (Primera 10, Segunda
+20, Tercera 30, Cuarta 40) are inserted by a migration
+(`drizzle/0003_seed_categories.sql`), not by a seed script or the admin, so
+`pnpm db:migrate:local` and `pnpm db:migrate:preview` are enough. A lower
+`sort_order` is a higher category. To add one (Elite 0, Quinta 50), generate a
+custom migration with `pnpm db:generate --custom --name <name>`, write one
+`INSERT`, and add the same row to `listStaticCategories()` in
+`src/data/repositories/static.ts`; the parity test fails until both match.
+Never renumber existing orders.
+
 **Never combine the bypass with `astro dev --host`** (or any other way of
 exposing the dev server on the network). The loopback check reads the
 hostname from the request's `Host` header, which anyone who can reach the dev
