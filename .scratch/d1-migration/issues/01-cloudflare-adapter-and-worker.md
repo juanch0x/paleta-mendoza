@@ -6,7 +6,7 @@ Verify the current `@astrojs/cloudflare` and Wrangler docs (Context7) before imp
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [ ] `@astrojs/cloudflare` is installed and configured; all existing pages are still prerendered
 - [ ] `wrangler.jsonc` exists with the server entrypoint, `ASSETS` binding, `nodejs_compat` and preview URLs
@@ -17,3 +17,5 @@ Verify the current `@astrojs/cloudflare` and Wrangler docs (Context7) before imp
 - [ ] The Pages project and its deploy of `main` are untouched
 
 ## Comments
+
+- 2026-12-04: Implemented in [PR #28](https://github.com/juanch0x/paleta-mendoza/pull/28), which targets `feat/d1`. Build, `astro check`, lint and tests pass. All 312 HTML pages match `main` byte for byte. The one exception is the `/mundial/2026` redirect, which is now a 301 in `_redirects` instead of a meta-refresh page. `wrangler dev` was smoke-tested. The PR is waiting for human review and merge. Not verified: the authorized success path of `/api/torneo-diagnostico`, which needs real Sheets credentials.
