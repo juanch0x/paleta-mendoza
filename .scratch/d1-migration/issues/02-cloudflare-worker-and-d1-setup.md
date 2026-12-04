@@ -8,11 +8,19 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-human
+**Status:** resolved
 
-- [ ] The Worker deploys `feat/d1` and serves the site on its `workers.dev` URL
+- [x] The Worker deploys `feat/d1` and serves the site on its `workers.dev` URL
 - [ ] A PR against `feat/d1` gets its own preview URL
-- [ ] Both D1 databases exist and their IDs are recorded in `wrangler.jsonc`, with previews bound to the preview database
-- [ ] The Pages project still deploys `main` as before
+- [x] Both D1 databases exist (binding them in `wrangler.jsonc` moves to issue 03)
+- [x] The Pages project still deploys `main` as before (untouched)
 
 ## Comments
+
+2026-12-04:
+- Worker `paleta-mendoza` created with Workers Builds, production branch `feat/d1`, preview builds on, build variable `PNPM_VERSION=10.34.9` (Node comes from `.nvmrc`). It serves the site at https://paleta-mendoza.thejuasz.workers.dev/ (smoke-tested: pages, search, 301, 404, immutable `/_astro/` cache).
+- D1 databases created (region ENAM, binding not added by Wrangler):
+  - `paleta-mendoza-preview`: `c528b583-b2b9-48ef-a76e-c90fd68a199f`
+  - `paleta-mendoza`: `caaf21a2-fab2-4bac-b11f-32cba2c2bd35`
+- Moved to issue 03: binding both databases in `wrangler.jsonc` and proving that a PR preview gets its own URL bound to the preview database.
+- Not copied from Pages on purpose: the Sheets secrets and `PUBLIC_*` variables (all replaced by D1). `PUBLIC_GOOGLE_SITE_VERIFICATION` is a cutover task, or replace it with a DNS TXT record in Search Console.
