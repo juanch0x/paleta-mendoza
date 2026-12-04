@@ -3,7 +3,7 @@ import AdminLayout from "@/components/admin/AdminLayout.astro";
 import Alert from "@/components/admin/Alert.astro";
 import Button from "@/components/admin/Button.astro";
 import ClubForm from "@/components/admin/clubs/ClubForm.astro";
-import { CLUB_LOGO_PATHS } from "@/data/club-logos";
+import { CLUB_LOGO_PATHS, CLUB_LOGOS } from "@/data/club-logos";
 import {
   CLUB_FAILURES,
   CLUBS_PATH,
@@ -47,7 +47,13 @@ Astro.response.status = result.kind === "not-found" ? 404 : result.status;
     </AdminLayout>
   ) : result.view.failure === "load" ? (
     <AdminLayout title="Editar club" backHref={CLUBS_PATH} backLabel="Clubes">
-      <Alert tone="danger" title="No se pudo cargar" class="mt-6">
+      <Alert
+        tone="danger"
+        id="load-failure"
+        title="No se pudo cargar"
+        autofocus
+        class="mt-6"
+      >
         <p>{CLUB_FAILURES.load}</p>
         <Button href={editClubPath(id)} class="mt-3">
           Volver a intentar
@@ -56,7 +62,7 @@ Astro.response.status = result.kind === "not-found" ? 404 : result.status;
     </AdminLayout>
   ) : (
     <AdminLayout title="Editar club" backHref={CLUBS_PATH} backLabel="Clubes">
-      <ClubForm view={result.view} logoPaths={CLUB_LOGO_PATHS} mode="edit" />
+      <ClubForm view={result.view} logos={CLUB_LOGOS} mode="edit" />
     </AdminLayout>
   )
 }

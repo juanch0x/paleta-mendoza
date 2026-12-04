@@ -1,7 +1,7 @@
 ---
 import AdminLayout from "@/components/admin/AdminLayout.astro";
 import ClubForm from "@/components/admin/clubs/ClubForm.astro";
-import { CLUB_LOGO_PATHS } from "@/data/club-logos";
+import { CLUB_LOGO_PATHS, CLUB_LOGOS } from "@/data/club-logos";
 import { CLUBS_PATH, newClubPage } from "@/server/admin/clubs";
 import { clubAdminRepository } from "@/server/admin/database";
 
@@ -25,5 +25,5 @@ Astro.response.status = result.status;
 ---
 
 <AdminLayout title="Agregar un club" backHref={CLUBS_PATH} backLabel="Clubes">
-  <ClubForm view={result.view} logoPaths={CLUB_LOGO_PATHS} mode="create" />
+  <ClubForm view={result.view} logos={CLUB_LOGOS} mode="create" />
 </AdminLayout>

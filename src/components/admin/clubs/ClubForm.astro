@@ -3,6 +3,7 @@ import Alert from "@/components/admin/Alert.astro";
 import Button from "@/components/admin/Button.astro";
 import ErrorSummary from "@/components/admin/ErrorSummary.astro";
 import TextField from "@/components/admin/TextField.astro";
+import type { ClubLogo } from "@/data/club-logos";
 import {
   CLUB_ID_MAX_LENGTH,
   CLUB_NAME_MAX_LENGTH,
@@ -20,11 +21,11 @@ import {
 
 export interface Props {
   view: ClubFormView;
-  logoPaths: readonly string[];
+  logos: readonly ClubLogo[];
   mode: "create" | "edit";
 }
 
-const { view, logoPaths, mode } = Astro.props;
+const { view, logos, mode } = Astro.props;
 const { values, errors, failure } = view;
 
 const fieldIds: Record<ClubField, string> = {
@@ -35,16 +36,17 @@ const fieldIds: Record<ClubField, string> = {
 const errorFor = (field: ClubField) =>
   errors.find(error => error.field === field)?.message;
 const logoError = errorFor("logoPath");
-const logoName = (path: string) =>
-  path
-    .split("/")
-    .pop()
-    ?.replace(/\.[a-z]+$/i, "") ?? path;
 ---
 
 {
   failure === "save" && (
-    <Alert tone="danger" title="No se guardó" class="mt-6">
+    <Alert
+      tone="danger"
+      id="save-failure"
+      title="No se guardó"
+      autofocus
+      class="mt-6"
+    >
       <p>{CLUB_FAILURES.save}</p>
     </Alert>
   )
@@ -109,7 +111,7 @@ const logoName = (path: string) =>
     }
     <div class="mt-3 grid gap-3 sm:grid-cols-2">
       {
-        logoPaths.map(path => (
+        logos.map(logo => (
           <label
             class:list={[
               "has-checked:border-accent has-checked:bg-muted/60 flex min-h-16 cursor-pointer items-center gap-4 rounded-lg border-2 px-4 py-2",
@@ -119,20 +121,20 @@ const logoName = (path: string) =>
             <input
               type="radio"
               name="logoPath"
-              value={path}
-              checked={values.logoPath === path}
+              value={logo.path}
+              checked={values.logoPath === logo.path}
               required
               class="accent-accent size-6 shrink-0"
             />
             <img
-              src={path}
+              src={logo.path}
               alt=""
               width="48"
               height="48"
               loading="lazy"
               class="size-12 shrink-0 rounded-full bg-white object-contain p-1"
             />
-            <span class="min-w-0 text-base break-words">{logoName(path)}</span>
+            <span class="min-w-0 text-base break-words">{logo.label}</span>
           </label>
         ))
       }
