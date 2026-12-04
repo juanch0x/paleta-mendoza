@@ -206,7 +206,7 @@ it later without touching the `admins` check.
 | ----------------------------------------------- | ------------------------------------ |
 | No credentials, wrong password or unknown email | 401 with a `WWW-Authenticate` prompt |
 | Right password and an email in `admins`         | The admin page                       |
-| `ADMIN_PASSWORD` unset or shorter than 16 chars | 503 (fail closed)                    |
+| `ADMIN_PASSWORD` unset or shorter than 24 chars | 503 (fail closed)                    |
 
 A wrong password and an email that is not an admin get the same 401, so the
 answer never says which part was wrong. Basic Auth sends the password on every
@@ -228,9 +228,10 @@ never change data on `GET`** (or `HEAD`/`OPTIONS`); use `POST`, `PUT`, `PATCH`
 or `DELETE` for anything that writes.
 
 **The password must be random and at least 24 characters.** The Worker
-refuses anything shorter than 16 as unset (503), but that is only a floor.
-There is no rate limiting on login attempts yet (deferred to the Better Auth
-login), so the password's length is the only protection against guessing.
+treats anything shorter as unset and answers 503, but it cannot check that
+the value is random. There is no rate limiting on login attempts yet
+(deferred to the Better Auth login), so the password's length and randomness
+are the only protection against guessing.
 Generate one with:
 
 ```sh

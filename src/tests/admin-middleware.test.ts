@@ -233,7 +233,7 @@ describe("admin middleware", () => {
   it.each([
     ["unset", undefined],
     ["empty", ""],
-    ["shorter than 16 characters", "short-secret"],
+    ["shorter than 24 characters", "x".repeat(23)],
   ])(
     "refuses with a 503 while ADMIN_PASSWORD is %s",
     async (_case, password) => {

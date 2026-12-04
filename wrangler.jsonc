@@ -31,7 +31,7 @@
   // Admin login (src/server/access/): HTTP Basic Auth against the Worker
   // secret ADMIN_PASSWORD, set with `wrangler secret put` for production and
   // `wrangler preview base-config secret put` for Previews (see README).
-  // While it is unset or shorter than 16 characters, every admin request is
+  // While it is unset or shorter than 24 characters, every admin request is
   // refused with a 503. Never add ADMIN_PASSWORD or ADMIN_DEV_BYPASS_EMAIL
   // to `vars`: the first is a secret, the second belongs in .dev.vars only.
   // Production database, used by `wrangler deploy` (the `feat/d1` branch

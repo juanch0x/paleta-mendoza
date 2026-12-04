@@ -11,7 +11,7 @@ import { normalizeEmail } from "../../db/email";
 export const BASIC_AUTH_REALM = "Paleta Mendoza admin";
 
 /** Shorter secrets are treated as unset, so a placeholder never opens the admin. */
-export const MIN_ADMIN_PASSWORD_LENGTH = 16;
+export const MIN_ADMIN_PASSWORD_LENGTH = 24;
 
 /** The Worker bindings this resolver reads. */
 export type BasicAuthEnv = {

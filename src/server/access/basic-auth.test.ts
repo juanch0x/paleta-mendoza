@@ -20,16 +20,16 @@ const request = (authorization?: string) =>
   });
 
 describe("readAdminPassword", () => {
-  it("returns a secret of at least 16 characters", () => {
-    expect(readAdminPassword({ ADMIN_PASSWORD: "x".repeat(16) })).toBe(
-      "x".repeat(16)
+  it("returns a secret of at least 24 characters", () => {
+    expect(readAdminPassword({ ADMIN_PASSWORD: "x".repeat(24) })).toBe(
+      "x".repeat(24)
     );
   });
 
   it.each([
     ["missing", undefined],
     ["empty", ""],
-    ["shorter than 16 characters", "x".repeat(15)],
+    ["shorter than 24 characters", "x".repeat(23)],
     ["not a string", 1234567890123456],
   ])("treats a %s secret as unset", (_case, value) => {
     expect(readAdminPassword({ ADMIN_PASSWORD: value })).toBeUndefined();
