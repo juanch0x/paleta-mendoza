@@ -35,6 +35,21 @@ export interface ClubAdminRepository extends ClubRepository {
   update(club: Club): Promise<"updated" | "not-found">;
 }
 
+/** An official federation category as stored data. */
+export type Category = {
+  /** Slug, equal to `categorySlug(name)`, such as `primera`. */
+  id: string;
+  /** The text the archives store, such as `Primera`. */
+  name: string;
+  /** A lower value is a higher category. Orders leave gaps (10, 20, ...). */
+  sortOrder: number;
+};
+
+/** All official categories, highest first (ordered by `sortOrder`). */
+export interface CategoryRepository {
+  list(): Promise<Category[]>;
+}
+
 export interface PlayerRepository {
   list(): Promise<Player[]>;
 }

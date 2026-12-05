@@ -23,3 +23,16 @@ No admin screen for categories in this tramo (see the spec). The ADR permission 
 - [ ] Owner commands for production (backup, `migrations list`, `migrations apply`, a `SELECT` to check) are written in a comment here, not run by the agent
 
 ## Comments
+
+- 2026-12-04: Implemented in [PR #34](https://github.com/juanch0x/paleta-mendoza/pull/34), which targets `feat/d1`. Waiting for human review and merge.
+  - `drizzle/0002_create_categories.sql` (generated, reviewed: `CREATE TABLE` plus two `CREATE UNIQUE INDEX`, no FKs, no CASCADE) and `drizzle/0003_seed_categories.sql` (`--custom`, one `INSERT` of Primera 10 to Cuarta 40). The issue and the ADR agree; nothing deviated.
+  - `CategoryRepository` in `src/data/repositories/types.ts`; `staticCategoryRepository` / `listStaticCategories()` in `static.ts`; `createD1CategoryRepository` in `d1.ts`. Both list by `sort_order`. Tests in `src/data/repositories/categories-parity.test.ts` (parity, `id === categorySlug(name)`, ordering by `sort_order`, UNIQUE `name` and `sort_order`).
+  - `CATEGORY_ORDER` in `src/domain/categories.ts` is untouched: issue 07 removes it together with its callers.
+  - Applied to local D1 and to `paleta-mendoza-preview` only; the preview `SELECT` returns the four rows.
+  - Owner commands for production (not run):
+    ```sh
+    npx wrangler d1 export paleta-mendoza --remote --output ./backup-paleta-mendoza-$(date +%Y%m%d).sql
+    npx wrangler d1 migrations list paleta-mendoza --remote
+    npx wrangler d1 migrations apply paleta-mendoza --remote
+    npx wrangler d1 execute paleta-mendoza --remote --command "SELECT id, name, sort_order FROM categories ORDER BY sort_order"
+    ```
