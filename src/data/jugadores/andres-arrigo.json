@@ -1,10 +1,6 @@
 {
   "id": "andres-arrigo",
   "nombreOficial": "Andrés Arrigo",
-  "categorias": [
-    { "desde": "2026-01-01", "categoria": "Cuarta", "origen": "federacion" }
-  ],
-  "posiciones": [
-    { "anio": 2026, "posicion": "zaguero", "origen": "provisoria" }
-  ]
+  "categorias": [{ "desde": "2026-01-01", "categoria": "Cuarta" }],
+  "posiciones": [{ "anio": 2026, "posicion": "zaguero" }]
 }

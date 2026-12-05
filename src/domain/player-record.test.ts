@@ -57,7 +57,17 @@ const statsOf = (
   id: string,
   tournaments: ArchivedTournament[],
   registry = players
-) => buildPlayerStats(registry, tournaments).find(s => s.player.id === id);
+) =>
+  buildPlayerStats(registry, tournaments, categories).find(
+    s => s.player.id === id
+  );
+
+const categories = [
+  { name: "Primera", sortOrder: 10 },
+  { name: "Segunda", sortOrder: 20 },
+  { name: "Tercera", sortOrder: 30 },
+  { name: "Cuarta", sortOrder: 40 },
+];
 
 describe("buildPlayerStats", () => {
   const ab = pareja("3A-1", ["ana-alfa", "beto-beta"]);
@@ -163,7 +173,7 @@ describe("buildPlayerStats", () => {
     const registry = [...players, player("eli-epsilon", "Eli Epsilon")];
 
     expect(
-      buildPlayerStats(registry, []).map(s => [
+      buildPlayerStats(registry, [], categories).map(s => [
         s.player.id,
         s.titulos,
         s.subcampeonatos,

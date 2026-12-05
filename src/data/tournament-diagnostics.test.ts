@@ -413,14 +413,12 @@ describe("diagnosePlayerRegistry", () => {
           {
             desde: "2026-01-01",
             categoria: "Tercera",
-            origen: "federacion" as const,
           },
         ],
         posiciones: [
           {
             anio: 2026,
             posicion: "delantero" as const,
-            origen: "provisoria" as const,
           },
         ],
       },
@@ -431,14 +429,12 @@ describe("diagnosePlayerRegistry", () => {
           {
             desde: "2026-12-01",
             categoria: "Tercera",
-            origen: "federacion" as const,
           },
         ],
         posiciones: [
           {
             anio: 2026,
             posicion: "zaguero" as const,
-            origen: "federacion" as const,
           },
         ],
       },
@@ -449,14 +445,12 @@ describe("diagnosePlayerRegistry", () => {
           {
             desde: "2025-01-01",
             categoria: "Segunda",
-            origen: "federacion" as const,
           },
         ],
         posiciones: [
           {
             anio: 2025,
             posicion: "zaguero" as const,
-            origen: "federacion" as const,
           },
         ],
       },
@@ -487,6 +481,13 @@ describe("diagnosePlayerRegistry", () => {
 });
 
 describe("diagnoseLikelyPromotions", () => {
+  const categories = [
+    { name: "Primera", sortOrder: 10 },
+    { name: "Segunda", sortOrder: 20 },
+    { name: "Tercera", sortOrder: 30 },
+    { name: "Cuarta", sortOrder: 40 },
+  ];
+
   const ana: Player = { id: "ana-alfa", nombreOficial: "Ana Alfa" };
   const beto: Player = { id: "beto-beta", nombreOficial: "Beto Beta" };
   const caro: Player = { id: "caro-gama", nombreOficial: "Caro Gama" };
@@ -546,7 +547,7 @@ describe("diagnoseLikelyPromotions", () => {
     ];
 
     expect(
-      diagnoseLikelyPromotions([ana, beto, caro, dani], tournaments)
+      diagnoseLikelyPromotions([ana, beto, caro, dani], tournaments, categories)
     ).toEqual([
       {
         id: "ana-alfa",
@@ -572,9 +573,30 @@ describe("diagnoseLikelyPromotions", () => {
   });
 
   const promotedOn = (desde: string): CategoriaOficial[] => [
-    { desde: "2026-01-01", categoria: "Tercera", origen: "federacion" },
-    { desde, categoria: "Segunda", origen: "ascenso" },
+    { desde: "2026-01-01", categoria: "Tercera" },
+    { desde, categoria: "Segunda" },
   ];
+
+  it("still warns when the entry after the third title is a demotion, not a promotion", () => {
+    const tournaments = [
+      torneo("uno", "2026-03-10", ab, cd),
+      torneo("dos", "2026-05-10", ab, cd),
+      torneo("tres", "2026-07-10", ab, cd),
+    ];
+    const demoted = {
+      ...ana,
+      categorias: [
+        { desde: "2026-01-01", categoria: "Tercera" },
+        { desde: "2026-07-20", categoria: "Cuarta" },
+      ],
+    };
+
+    expect(
+      diagnoseLikelyPromotions([demoted], tournaments, categories).map(
+        w => w.id
+      )
+    ).toEqual(["ana-alfa"]);
+  });
 
   it("does not warn when a promotion entry exists after the third title", () => {
     const tournaments = [
@@ -587,7 +609,9 @@ describe("diagnoseLikelyPromotions", () => {
       categorias: promotedOn("2026-07-20"),
     }));
 
-    expect(diagnoseLikelyPromotions(promoted, tournaments)).toEqual([]);
+    expect(diagnoseLikelyPromotions(promoted, tournaments, categories)).toEqual(
+      []
+    );
   });
 
   it("still warns when the only promotion entry predates the third title", () => {
@@ -599,7 +623,9 @@ describe("diagnoseLikelyPromotions", () => {
     const promotedEarly = { ...ana, categorias: promotedOn("2026-04-01") };
 
     expect(
-      diagnoseLikelyPromotions([promotedEarly], tournaments).map(w => w.id)
+      diagnoseLikelyPromotions([promotedEarly], tournaments, categories).map(
+        w => w.id
+      )
     ).toEqual(["ana-alfa"]);
   });
 
@@ -628,7 +654,8 @@ describe("diagnoseLikelyPromotions", () => {
     expect(
       diagnoseLikelyPromotions(
         [promotedMidTournament, promotedOnFinalDay],
-        tournaments
+        tournaments,
+        categories
       ).map(w => w.id)
     ).toEqual(["ana-alfa"]);
   });
@@ -641,7 +668,9 @@ describe("diagnoseLikelyPromotions", () => {
       torneo("cuatro", "2026-09-10", ab, cd),
     ];
 
-    expect(diagnoseLikelyPromotions([ana, caro], tournaments)).toEqual([]);
+    expect(
+      diagnoseLikelyPromotions([ana, caro], tournaments, categories)
+    ).toEqual([]);
   });
 
   it("orders tournaments by match date, not by archive order or month label", () => {
@@ -655,7 +684,7 @@ describe("diagnoseLikelyPromotions", () => {
     ];
 
     expect(
-      diagnoseLikelyPromotions([ana], tournaments).map(w =>
+      diagnoseLikelyPromotions([ana], tournaments, categories).map(w =>
         w.torneos.map(t => t.slug)
       )
     ).toEqual([["uno", "dos", "tres"]]);
@@ -669,7 +698,7 @@ describe("diagnoseLikelyPromotions", () => {
     ];
 
     expect(
-      diagnoseLikelyPromotions([ana], tournaments).map(w =>
+      diagnoseLikelyPromotions([ana], tournaments, categories).map(w =>
         w.torneos.map(t => t.slug)
       )
     ).toEqual([["a", "b", "c"]]);
@@ -684,7 +713,7 @@ describe("diagnoseLikelyPromotions", () => {
     ];
 
     expect(
-      diagnoseLikelyPromotions([ana], tournaments).map(w => [
+      diagnoseLikelyPromotions([ana], tournaments, categories).map(w => [
         w.categoria,
         w.torneos.map(t => t.slug),
       ])

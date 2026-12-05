@@ -61,17 +61,15 @@ const jugadores = defineCollection({
         z.strictObject({
           desde: isoDate,
           categoria: z.string().trim().min(1),
-          origen: z.enum(["federacion", "ascenso"]),
         })
       )
       .optional(),
-    // One position per year; provisional until the federation list arrives.
+    // One position per year.
     posiciones: z
       .array(
         z.strictObject({
           anio: z.number().int().min(2000).max(2100),
           posicion: z.enum(["delantero", "zaguero"]),
-          origen: z.enum(["provisoria", "federacion"]),
         })
       )
       .refine(
