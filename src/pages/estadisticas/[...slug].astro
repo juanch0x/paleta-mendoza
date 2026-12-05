@@ -7,13 +7,14 @@ import {
   jsonArchivedTournamentRepository,
   jsonPlayerRepository,
 } from "@/data/repositories/json";
+import { staticCategoryRepository } from "@/data/repositories/static";
 import CategoryTabs from "@/components/players/CategoryTabs.astro";
 import PeriodFilters from "@/components/players/PeriodFilters.astro";
 import ScrollTable from "@/components/players/ScrollTable.astro";
 import type { ArchiveRecord } from "@/data/repositories/types";
 import { buildPeriodViews, type PeriodView } from "@/domain/period-filters";
 import { buildAnnualTables, type AnnualTable } from "@/domain/annual-table";
-import { categorySlug, compareCategories } from "@/domain/categories";
+import { byCategoryOrder, categorySlug } from "@/domain/categories";
 
 // One pre-rendered route per category and period, at
 // /estadisticas/<categoria>[/<periodo>]. /estadisticas shows the highest
@@ -22,17 +23,18 @@ import { categorySlug, compareCategories } from "@/domain/categories";
 // built while STATISTICS_PAGE_PUBLISHED is off.
 export async function getStaticPaths() {
   if (!STATISTICS_PAGE_PUBLISHED) return [];
-  const [archives, players] = await Promise.all([
+  const [archives, players, categories] = await Promise.all([
     jsonArchivedTournamentRepository.list(),
     jsonPlayerRepository.list(),
+    staticCategoryRepository.list(),
   ]);
   const views = buildPeriodViews(archives).map(view => ({
     view,
-    tables: buildAnnualTables(players, view.torneos),
+    tables: buildAnnualTables(players, view.torneos, categories),
   }));
   const categorias = [
     ...new Set(views.flatMap(v => v.tables.map(t => t.categoria))),
-  ].sort(compareCategories);
+  ].sort(byCategoryOrder(categories));
 
   return views.flatMap(({ view, tables }) => {
     const page = (categoria: string | undefined) => ({

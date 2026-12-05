@@ -8,6 +8,13 @@ import type {
 import type { Player } from "./player.js";
 import type { PartidoResuelto } from "./types.js";
 
+const categories = [
+  { name: "Primera", sortOrder: 10 },
+  { name: "Segunda", sortOrder: 20 },
+  { name: "Tercera", sortOrder: 30 },
+  { name: "Cuarta", sortOrder: 40 },
+];
+
 const enTercera = [
   { desde: "2026-01-01", categoria: "Tercera", origen: "federacion" },
 ] as const;
@@ -97,9 +104,11 @@ describe("buildAnnualTables", () => {
     const ab = pareja("3A-1", ["ana", "beto"]);
     const cd = pareja("3A-2", ["caro", "dani"]);
 
-    const tables = buildAnnualTables(players, [
-      tournament("t1", "2026-08-01", ab, cd),
-    ]);
+    const tables = buildAnnualTables(
+      players,
+      [tournament("t1", "2026-08-01", ab, cd)],
+      categories
+    );
 
     expect(tables.map(t => [t.categoria, t.posicion])).toEqual([
       ["Tercera", "delantero"],
@@ -136,10 +145,14 @@ describe("buildAnnualTables", () => {
     const enSegunda = pareja("2A-1", ["ana", "beto"], "Segunda");
     const rivalSegunda = pareja("2A-2", ["caro", "beto"], "Segunda");
 
-    const tables = buildAnnualTables(players, [
-      tournament("agosto", "2026-08-01", enTerceraAntes, rival),
-      tournament("octubre", "2026-10-01", enSegunda, rivalSegunda),
-    ]);
+    const tables = buildAnnualTables(
+      players,
+      [
+        tournament("agosto", "2026-08-01", enTerceraAntes, rival),
+        tournament("octubre", "2026-10-01", enSegunda, rivalSegunda),
+      ],
+      categories
+    );
 
     expect(rows(tables, "Tercera")?.find(r => r.id === "ana")).toMatchObject({
       titulos: 1,
@@ -179,7 +192,7 @@ describe("buildAnnualTables", () => {
       ],
     };
 
-    const zagueros = buildAnnualTables(players, [septiembre]).find(
+    const zagueros = buildAnnualTables(players, [septiembre], categories).find(
       t => t.categoria === "Cuarta" && t.posicion === "zaguero"
     );
 
@@ -212,7 +225,7 @@ describe("buildAnnualTables", () => {
       pareja("4A-2", ["caro", "beto"], "Cuarta")
     );
 
-    const zagueros = buildAnnualTables(players, [t]).find(
+    const zagueros = buildAnnualTables(players, [t], categories).find(
       t => t.categoria === "Cuarta" && t.posicion === "zaguero"
     );
 
@@ -241,7 +254,9 @@ describe("buildAnnualTables", () => {
     const local = pareja("2A-2", ["ana", "dani"], "Segunda");
     const t = tournament("t1", "2026-08-01", invitada, local);
 
-    expect(rows(buildAnnualTables(players, [t]), "Segunda")).toEqual([
+    expect(
+      rows(buildAnnualTables(players, [t], categories), "Segunda")
+    ).toEqual([
       expect.objectContaining({ id: "beto", puesto: 1, titulos: 1 }),
       expect.objectContaining({
         id: "caro",
@@ -270,7 +285,9 @@ describe("buildAnnualTables", () => {
     );
 
     expect(
-      rows(buildAnnualTables(players, [t]), "Tercera")?.map(r => r.id)
+      rows(buildAnnualTables(players, [t], categories), "Tercera")?.map(
+        r => r.id
+      )
     ).toEqual(["ana", "dani"]);
   });
 
@@ -295,7 +312,9 @@ describe("buildAnnualTables", () => {
 
     // caro: 1 title; ana: 1 final, 0 wins; eli: 0 finals, 2 wins.
     expect(
-      rows(buildAnnualTables(players, [t]), "Tercera")?.map(r => r.id)
+      rows(buildAnnualTables(players, [t], categories), "Tercera")?.map(
+        r => r.id
+      )
     ).toEqual(["caro", "dani", "ana", "beto", "eli", "fede"]);
   });
 });

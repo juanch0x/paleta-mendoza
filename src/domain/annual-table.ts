@@ -5,7 +5,11 @@ import {
   type ArchivedPareja,
   type ArchivedTournament,
 } from "./archived-tournament.js";
-import { compareCategories, isLowerCategory } from "./categories.js";
+import {
+  compareCategories,
+  isLowerCategory,
+  type OrderedCategory,
+} from "./categories.js";
 import { matchResult } from "./match-result.js";
 import type { Player, Posicion } from "./player.js";
 import { categoryOn, positionIn } from "./player-official.js";
@@ -79,11 +83,13 @@ const addTableFigures = (into: TableFigures, from: TableFigures) => {
  * promotion), in which case only those count. A player whose official
  * category at the end of the period (the last match date) is higher than the
  * table's was promoted out of it: their row stays, unranked. Players without
- * an official category or a position for the year are left out.
+ * an official category or a position for the year are left out. Categories
+ * are ordered by `categories`.
  */
 export function buildAnnualTables(
   players: readonly Player[],
-  tournaments: readonly ArchivedTournament[]
+  tournaments: readonly ArchivedTournament[],
+  categories: readonly OrderedCategory[]
 ): AnnualTable[] {
   type Entry = {
     player: Player;
@@ -107,7 +113,8 @@ export function buildAnnualTables(
         const posicion = player && positionIn(player, isoYear(fecha));
         if (!player || !official || !posicion) continue;
         const counts = official === pareja.categoria;
-        if (!counts && !isLowerCategory(official, pareja.categoria)) continue;
+        if (!counts && !isLowerCategory(official, pareja.categoria, categories))
+          continue;
 
         const key = `${pareja.categoria}|${posicion.posicion}|${id}`;
         const entry = entries.get(key) ?? {
@@ -143,7 +150,7 @@ export function buildAnnualTables(
       ascendio:
         !!entry.oficial &&
         !!finalCategory &&
-        isLowerCategory(entry.categoria, finalCategory),
+        isLowerCategory(entry.categoria, finalCategory, categories),
     });
   }
 
@@ -151,7 +158,7 @@ export function buildAnnualTables(
 
   return [...tables.values()].sort(
     (a, b) =>
-      compareCategories(a.categoria, b.categoria) ||
+      compareCategories(a.categoria, b.categoria, categories) ||
       POSITION_ORDER.indexOf(a.posicion) - POSITION_ORDER.indexOf(b.posicion)
   );
 }

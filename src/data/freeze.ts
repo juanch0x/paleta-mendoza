@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { validateArchive } from "./archive-validation.js";
 import type { ClubId } from "./clubs.js";
+import { listStaticCategories } from "./repositories/static.js";
 import { construirPartidos } from "../domain/resolver.js";
 import type { ScoringRule } from "../domain/parse-sets.js";
 import { createPlayerMatcher } from "../domain/player-names.js";
@@ -116,7 +117,11 @@ export function freezeTournament(
     );
   }
 
-  validateArchive({ ...metadata, parejas, partidos }, { players }, scoringRule);
+  validateArchive(
+    { ...metadata, parejas, partidos },
+    { players, categories: listStaticCategories() },
+    scoringRule
+  );
 
   const unresolved = partidos.filter(
     partido => partido.a.tipo !== "pareja" || partido.b.tipo !== "pareja"

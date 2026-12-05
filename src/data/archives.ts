@@ -1,4 +1,5 @@
 import { validateArchive } from "./archive-validation.js";
+import { listStaticCategories } from "./repositories/static.js";
 import type { FrozenTournament } from "./freeze.js";
 import registry from "./torneos/registro.json";
 import type { Player } from "../domain/player.js";
@@ -22,13 +23,18 @@ const playerFiles = import.meta.glob<Player>("./jugadores/*.json", {
  */
 export function loadRegisteredArchives(): FrozenTournament[] {
   const players = Object.values(playerFiles);
+  const categories = listStaticCategories();
   return registry.map(entry => {
     const tournament =
       archiveFiles[`./torneos/archivos/${entry.slug}/torneo.json`] ??
       archiveFiles[`./torneos/archivos/${entry.slug}.json`];
     if (!tournament)
       throw new Error(`No se encontró el histórico ${entry.slug}.`);
-    validateArchive(tournament, { players }, FEDERATION_SCORING_RULE);
+    validateArchive(
+      tournament,
+      { players, categories },
+      FEDERATION_SCORING_RULE
+    );
     return tournament;
   });
 }

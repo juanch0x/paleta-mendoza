@@ -8,6 +8,7 @@ import {
   jsonArchivedTournamentRepository,
   jsonPlayerRepository,
 } from "@/data/repositories/json";
+import { staticCategoryRepository } from "@/data/repositories/static";
 import type { ArchiveRecord } from "@/data/repositories/types";
 import { buildPeriodViews, type PeriodView } from "@/domain/period-filters";
 import { isoYear } from "@/domain/archived-tournament";
@@ -40,7 +41,8 @@ const { player, view } = Astro.props as {
   player: Player;
   view: PeriodView<ArchiveRecord>;
 };
-const [stats] = buildPlayerStats([player], view.torneos);
+const categories = await staticCategoryRepository.list();
+const [stats] = buildPlayerStats([player], view.torneos, categories);
 const { historial } = stats;
 
 // Official category and position as of the build date in Mendoza.
