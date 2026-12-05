@@ -15,7 +15,12 @@ import {
   type ArchivedTournament,
 } from "../domain/archived-tournament.js";
 import type { Player } from "../domain/player.js";
-import { categoryOn, positionIn } from "../domain/player-official.js";
+import type { OrderedCategory } from "../domain/categories.js";
+import {
+  categoryHistory,
+  categoryOn,
+  positionIn,
+} from "../domain/player-official.js";
 
 export const DIAGNOSTIC_SHEETS = [
   "parejas",
@@ -516,7 +521,8 @@ export type LikelyPromotion = {
 
 /**
  * Players who won three consecutive archived tournaments of a category with
- * no promotion (`origen: "ascenso"`) recorded on or after the last match date
+ * no promotion (an ascenso derived from the category history by the order of
+ * `categories`) starting on or after the last match date
  * of the third of those tournaments (its final). Consecutive means consecutive among the archived tournaments
  * that decided that category's final, ordered by their earliest match date
  * (ties broken by slug). Results are in registry order, then category, then
@@ -525,7 +531,8 @@ export type LikelyPromotion = {
  */
 export function diagnoseLikelyPromotions(
   players: readonly Player[],
-  tournaments: readonly ArchivedTournament[]
+  tournaments: readonly ArchivedTournament[],
+  categories: readonly OrderedCategory[]
 ): LikelyPromotion[] {
   const chronological = tournaments
     .map(tournament => ({ tournament, date: tournamentDate(tournament) }))
@@ -543,12 +550,12 @@ export function diagnoseLikelyPromotions(
       finalsByCategory.set(final.categoria, list);
     }
   }
-  const categories = [...finalsByCategory.keys()].sort((a, b) =>
+  const finalCategories = [...finalsByCategory.keys()].sort((a, b) =>
     a.localeCompare(b, "es")
   );
 
   return players.flatMap(player =>
-    categories.flatMap(categoria => {
+    finalCategories.flatMap(categoria => {
       const found: LikelyPromotion[] = [];
       let streak: CategoryFinal[] = [];
       for (const final of finalsByCategory.get(categoria) ?? []) {
@@ -558,7 +565,13 @@ export function diagnoseLikelyPromotions(
         }
         streak.push(final);
         if (streak.length < TITLES_FOR_PROMOTION) continue;
-        if (!hasPromotionSince(player, tournamentEndDate(final.tournament))) {
+        if (
+          !hasPromotionSince(
+            player,
+            tournamentEndDate(final.tournament),
+            categories
+          )
+        ) {
           found.push({
             id: player.id,
             nombreOficial: player.nombreOficial,
@@ -601,9 +614,13 @@ function decidedFinals(
   }));
 }
 
-function hasPromotionSince(player: Player, date: string | undefined) {
-  return (player.categorias ?? []).some(
-    entry => entry.origen === "ascenso" && (!date || entry.desde >= date)
+function hasPromotionSince(
+  player: Player,
+  date: string | undefined,
+  categories: readonly OrderedCategory[]
+) {
+  return categoryHistory(player, categories).some(
+    entry => entry.cambio === "ascenso" && (!date || entry.desde >= date)
   );
 }
 

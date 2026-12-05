@@ -15,20 +15,17 @@ const categories = [
   { name: "Cuarta", sortOrder: 40 },
 ];
 
-const enTercera = [
-  { desde: "2026-01-01", categoria: "Tercera", origen: "federacion" },
-] as const;
+const enTercera = [{ desde: "2026-01-01", categoria: "Tercera" }] as const;
 
 const player = (
   id: string,
   posicion: "delantero" | "zaguero" = "delantero",
-  categorias: Player["categorias"] = enTercera,
-  origen: "provisoria" | "federacion" = "federacion"
+  categorias: Player["categorias"] = enTercera
 ): Player => ({
   id,
   nombreOficial: id,
   categorias,
-  posiciones: [{ anio: 2026, posicion, origen }],
+  posiciones: [{ anio: 2026, posicion }],
 });
 
 const pareja = (
@@ -136,8 +133,8 @@ describe("buildAnnualTables", () => {
 
   it("splits a mid-year promotion at the promotion date", () => {
     const promovida = player("ana", "delantero", [
-      { desde: "2026-01-01", categoria: "Tercera", origen: "federacion" },
-      { desde: "2026-09-15", categoria: "Segunda", origen: "ascenso" },
+      { desde: "2026-01-01", categoria: "Tercera" },
+      { desde: "2026-09-15", categoria: "Segunda" },
     ]);
     const players = [promovida, player("beto"), player("caro")];
     const enTerceraAntes = pareja("3A-1", ["ana", "beto"]);
@@ -167,12 +164,10 @@ describe("buildAnnualTables", () => {
 
   it("greys out players promoted out of the table by the end of the period and skips them when ranking", () => {
     const promovido = player("gabi", "zaguero", [
-      { desde: "2026-01-01", categoria: "Cuarta", origen: "federacion" },
-      { desde: "2026-10-30", categoria: "Tercera", origen: "ascenso" },
+      { desde: "2026-01-01", categoria: "Cuarta" },
+      { desde: "2026-10-30", categoria: "Tercera" },
     ]);
-    const enCuarta = [
-      { desde: "2026-01-01", categoria: "Cuarta", origen: "federacion" },
-    ] as const;
+    const enCuarta = [{ desde: "2026-01-01", categoria: "Cuarta" }] as const;
     const players = [
       promovido,
       player("ana", "delantero", enCuarta),
@@ -206,12 +201,10 @@ describe("buildAnnualTables", () => {
 
   it("shows a promoted player normally when the period ends before the promotion", () => {
     const promovido = player("gabi", "zaguero", [
-      { desde: "2026-01-01", categoria: "Cuarta", origen: "federacion" },
-      { desde: "2026-10-30", categoria: "Tercera", origen: "ascenso" },
+      { desde: "2026-01-01", categoria: "Cuarta" },
+      { desde: "2026-10-30", categoria: "Tercera" },
     ]);
-    const enCuarta = [
-      { desde: "2026-01-01", categoria: "Cuarta", origen: "federacion" },
-    ] as const;
+    const enCuarta = [{ desde: "2026-01-01", categoria: "Cuarta" }] as const;
     const players = [
       promovido,
       player("ana", "delantero", enCuarta),
@@ -240,14 +233,14 @@ describe("buildAnnualTables", () => {
   it("shows lower-category players unranked and skips them when ranking", () => {
     const players = [
       player("ana", "delantero", [
-        { desde: "2026-01-01", categoria: "Segunda", origen: "federacion" },
+        { desde: "2026-01-01", categoria: "Segunda" },
       ]),
       player("beto", "delantero", [
-        { desde: "2026-01-01", categoria: "Segunda", origen: "federacion" },
+        { desde: "2026-01-01", categoria: "Segunda" },
       ]),
       player("caro"),
       player("dani", "delantero", [
-        { desde: "2026-01-01", categoria: "Segunda", origen: "federacion" },
+        { desde: "2026-01-01", categoria: "Segunda" },
       ]),
     ];
     const invitada = pareja("2A-1", ["caro", "beto"], "Segunda");

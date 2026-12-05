@@ -13,7 +13,10 @@ import type { ArchiveRecord } from "@/data/repositories/types";
 import { buildPeriodViews, type PeriodView } from "@/domain/period-filters";
 import { isoYear } from "@/domain/archived-tournament";
 import type { Player } from "@/domain/player";
-import { buildOfficialProfile } from "@/domain/player-official";
+import {
+  buildOfficialProfile,
+  describeCategoryChange,
+} from "@/domain/player-official";
 import { buildPlayerStats } from "@/domain/player-record";
 
 // One pre-rendered route per player and period of the tournaments they played;
@@ -50,10 +53,8 @@ const hoy = new Intl.DateTimeFormat("en-CA", {
   timeZone: "America/Argentina/Mendoza",
 }).format(new Date());
 const anioActual = isoYear(hoy);
-const official = buildOfficialProfile(player, hoy);
+const official = buildOfficialProfile(player, hoy, categories);
 const POSICION_LABEL = { delantero: "Delantero", zaguero: "Zaguero" } as const;
-const ORIGEN_LABEL = { federacion: "federación", ascenso: "ascenso" } as const;
-const formatDate = (iso: string) => iso.split("-").reverse().join("/");
 const pendiente = "Sin cargar";
 const resumen = [
   { label: "Títulos", value: stats.titulos },
@@ -149,10 +150,7 @@ const columnas = unicoRecorte
           official.cambios.length > 0 && (
             <ul class="border-border mt-5 space-y-1 border-t pt-4 text-base">
               {official.cambios.map(cambio => (
-                <li>
-                  Desde el {formatDate(cambio.desde)}: de {cambio.anterior} a{" "}
-                  {cambio.categoria} (por {ORIGEN_LABEL[cambio.origen]})
-                </li>
+                <li>{describeCategoryChange(cambio)}</li>
               ))}
             </ul>
           )

@@ -203,7 +203,6 @@ describe("freezeTournament", () => {
               {
                 desde: "2026-01-01",
                 categoria: "Primera",
-                origen: "federacion",
               },
             ] as const,
           }
@@ -246,9 +245,8 @@ describe("freezeTournament", () => {
               {
                 desde: "2026-01-01",
                 categoria: "Segunda",
-                origen: "federacion",
               },
-              { desde: "2026-09-10", categoria: "Primera", origen: "ascenso" },
+              { desde: "2026-09-10", categoria: "Primera" },
             ] as const,
           }
         : player
