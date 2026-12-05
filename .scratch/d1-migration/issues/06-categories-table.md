@@ -12,7 +12,7 @@ No admin screen for categories in this tramo (see the spec). The ADR permission 
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Drizzle schema for `categories` with `name` and `sort_order` UNIQUE; generated, hand-reviewed migration
 - [ ] A custom migration inserts the four categories with `sort_order` 10, 20, 30, 40
@@ -36,3 +36,7 @@ No admin screen for categories in this tramo (see the spec). The ADR permission 
     npx wrangler d1 migrations apply paleta-mendoza --remote
     npx wrangler d1 execute paleta-mendoza --remote --command "SELECT id, name, sort_order FROM categories ORDER BY sort_order"
     ```
+
+## Production migration (2026-12-05)
+
+PR #34 merged into `feat/d1`. Production backup exported first, then `0002_create_categories` and `0003_seed_categories` applied to `paleta-mendoza`. Both `paleta-mendoza` and `paleta-mendoza-preview` return Primera 10, Segunda 20, Tercera 30, Cuarta 40.
