@@ -51,9 +51,12 @@ export type EventConfig = z.infer<typeof eventSchema>;
 /**
  * CSV URL of one tab of a Google Sheet shared as "anyone with the link can
  * view". Same format as the federation tournament sheets.
+ *
+ * `headers=1` is required: without it Google guesses how many rows are the
+ * header, and can fold every data row into the header, returning one line.
  */
 const sheetCsvUrl = (spreadsheetId: string, tab: string) =>
-  `https://docs.google.com/spreadsheets/d/${spreadsheetId}/gviz/tq?tqx=out:csv&sheet=${tab}`;
+  `https://docs.google.com/spreadsheets/d/${spreadsheetId}/gviz/tq?tqx=out:csv&headers=1&sheet=${tab}`;
 
 const NUCLEO_GYE_SHEET_ID = "1j63ZQq5ECdVP3TyLNAaDUl6tiKLXeGzmKciQkhiUGZ4";
 
