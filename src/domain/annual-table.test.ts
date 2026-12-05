@@ -87,7 +87,7 @@ const rows = (tables: Tables, categoria: string, posicion?: "zaguero") =>
     titulos: fila.titulos,
     finales: fila.finales,
     partidosGanados: fila.partidosGanados,
-    categoriaInferior: fila.categoriaInferior,
+    ascendio: fila.ascendio,
   }));
 
 describe("buildAnnualTables", () => {
@@ -118,7 +118,7 @@ describe("buildAnnualTables", () => {
         titulos: 1,
         finales: 1,
         partidosGanados: 1,
-        categoriaInferior: false,
+        ascendio: false,
       },
       {
         id: "caro",
@@ -126,12 +126,12 @@ describe("buildAnnualTables", () => {
         titulos: 0,
         finales: 1,
         partidosGanados: 0,
-        categoriaInferior: false,
+        ascendio: false,
       },
     ]);
   });
 
-  it("splits a mid-year promotion at the promotion date", () => {
+  it("keeps an unranked promoted row in the old category and a ranked row in the new one for a player promoted mid-period", () => {
     const promovida = player("ana", "delantero", [
       { desde: "2026-01-01", categoria: "Tercera" },
       { desde: "2026-09-15", categoria: "Segunda" },
@@ -152,13 +152,14 @@ describe("buildAnnualTables", () => {
     );
 
     expect(rows(tables, "Tercera")?.find(r => r.id === "ana")).toMatchObject({
+      puesto: undefined,
       titulos: 1,
-      categoriaInferior: false,
+      ascendio: true,
     });
     expect(rows(tables, "Segunda")?.find(r => r.id === "ana")).toMatchObject({
       puesto: 1,
       titulos: 1,
-      categoriaInferior: false,
+      ascendio: false,
     });
   });
 
@@ -230,7 +231,7 @@ describe("buildAnnualTables", () => {
     ]);
   });
 
-  it("shows lower-category players unranked and skips them when ranking", () => {
+  it("lists a player who plays up in no table for that tournament", () => {
     const players = [
       player("ana", "delantero", [
         { desde: "2026-01-01", categoria: "Segunda" },
@@ -247,16 +248,13 @@ describe("buildAnnualTables", () => {
     const local = pareja("2A-2", ["ana", "dani"], "Segunda");
     const t = tournament("t1", "2026-08-01", invitada, local);
 
-    expect(
-      rows(buildAnnualTables(players, [t], categories), "Segunda")
-    ).toEqual([
+    const tables = buildAnnualTables(players, [t], categories);
+
+    expect(tables.map(t => [t.categoria, t.posicion])).toEqual([
+      ["Segunda", "delantero"],
+    ]);
+    expect(rows(tables, "Segunda")).toEqual([
       expect.objectContaining({ id: "beto", puesto: 1, titulos: 1 }),
-      expect.objectContaining({
-        id: "caro",
-        puesto: undefined,
-        titulos: 1,
-        categoriaInferior: true,
-      }),
       expect.objectContaining({ id: "ana", puesto: 2, finales: 1 }),
       expect.objectContaining({ id: "dani", puesto: 2, finales: 1 }),
     ]);

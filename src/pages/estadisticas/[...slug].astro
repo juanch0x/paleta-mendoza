@@ -162,7 +162,7 @@ const POSICION_LABEL = {
                       </th>
                     </tr>
                     {table.filas.map(fila => {
-                      const gris = fila.ascendio || fila.categoriaInferior;
+                      const gris = fila.ascendio;
                       return (
                         <tr
                           class:list={[
@@ -189,11 +189,6 @@ const POSICION_LABEL = {
                             </a>
                             {fila.ascendio && (
                               <span class="block text-sm">(ascendió)</span>
-                            )}
-                            {fila.categoriaInferior && (
-                              <span class="block text-sm">
-                                (categoría inferior)
-                              </span>
                             )}
                           </td>
                           <td class="px-4 py-3 text-center whitespace-nowrap tabular-nums">
