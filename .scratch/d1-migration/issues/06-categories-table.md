@@ -31,7 +31,7 @@ No admin screen for categories in this tramo (see the spec). The ADR permission 
   - Applied to local D1 and to `paleta-mendoza-preview` only; the preview `SELECT` returns the four rows.
   - Owner commands for production (not run):
     ```sh
-    npx wrangler d1 export paleta-mendoza --remote --output ./backup-paleta-mendoza-$(date +%Y%m%d).sql
+    mkdir -p .wrangler/backups && npx wrangler d1 export paleta-mendoza --remote --output .wrangler/backups/backup-paleta-mendoza-$(date +%Y%m%d).sql
     npx wrangler d1 migrations list paleta-mendoza --remote
     npx wrangler d1 migrations apply paleta-mendoza --remote
     npx wrangler d1 execute paleta-mendoza --remote --command "SELECT id, name, sort_order FROM categories ORDER BY sort_order"

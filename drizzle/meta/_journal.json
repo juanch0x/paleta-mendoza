@@ -29,6 +29,13 @@
       "when": 1796418327067,
       "tag": "0003_seed_categories",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796670627142,
+      "tag": "0004_create_players",
+      "breakpoints": true
     }
   ]
 }

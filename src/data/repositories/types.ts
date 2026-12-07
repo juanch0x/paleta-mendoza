@@ -50,6 +50,10 @@ export interface CategoryRepository {
   list(): Promise<Category[]>;
 }
 
+/**
+ * Every registry player, ordered by `nombreOficial` (Spanish collation).
+ * `id` is the slug. Category history is ordered by `desde`, positions by year.
+ */
 export interface PlayerRepository {
   list(): Promise<Player[]>;
 }

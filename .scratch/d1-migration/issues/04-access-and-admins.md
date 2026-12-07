@@ -77,7 +77,7 @@ Human step: the maintainer creates the Access application in the Cloudflare dash
   I did not run these. They run against production `paleta-mendoza`. Run them after this PR is merged into `feat/d1`.
   ```sh
   nvm use
-  npx wrangler d1 export paleta-mendoza --remote --output ./backup-paleta-mendoza-$(date +%Y%m%d).sql
+  mkdir -p .wrangler/backups && npx wrangler d1 export paleta-mendoza --remote --output .wrangler/backups/backup-paleta-mendoza-$(date +%Y%m%d).sql
   npx wrangler d1 migrations list paleta-mendoza --remote      # expect: 0001_create_admins.sql
   npx wrangler d1 migrations apply paleta-mendoza --remote
   ADMIN_EMAIL='<your email>' pnpm db:admin:sql                 # writes .wrangler/seed/admin.sql (gitignored)

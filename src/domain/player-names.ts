@@ -30,3 +30,8 @@ export function createPlayerMatcher(
   );
   return name => byName.get(normalizePlayerName(name));
 }
+
+/** Registry order for player lists: by official name, Spanish collation. */
+export function byNombreOficial(a: Player, b: Player): number {
+  return a.nombreOficial.localeCompare(b.nombreOficial, "es");
+}
