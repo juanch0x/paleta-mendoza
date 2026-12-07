@@ -30,14 +30,14 @@ Integer ids are assigned by each database and may differ between local, preview 
 
 **Status:** ready-for-agent
 
-- [ ] `erik-castro` merged into `eric-castro` (JSON file deleted, archive references and pair names fixed, 301 added); build and archive validation pass
-- [ ] Drizzle schema for `players`, `player_categories`, `player_positions`; generated, hand-reviewed migration with `RESTRICT` FKs and the `CHECK`s above
-- [ ] Migration applies cleanly to local D1 and to the preview database
-- [ ] `buildPlayerSeedSql` is pure and unit-tested: idempotent, does not overwrite an edited player, fails on an unknown category name
-- [ ] The import fails when an archived pair references a player missing from the registry
-- [ ] Import loaded into local D1 and the preview database: 84 players, 87 category rows, 84 position rows (check the counts against the JSON at the time)
-- [ ] D1 `PlayerRepository` and the parity test above pass
-- [ ] Owner commands for production (backup, migration, import, count check) are written in a comment here, not run by the agent
+- [x] `erik-castro` merged into `eric-castro` (JSON file deleted, archive references and pair names fixed, 301 added); build and archive validation pass
+- [x] Drizzle schema for `players`, `player_categories`, `player_positions`; generated, hand-reviewed migration with `RESTRICT` FKs and the `CHECK`s above
+- [x] Migration applies cleanly to local D1 and to the preview database
+- [x] `buildPlayerSeedSql` is pure and unit-tested: idempotent, does not overwrite an edited player, fails on an unknown category name
+- [x] The import fails when an archived pair references a player missing from the registry
+- [x] Import loaded into local D1 and the preview database: 84 players, 87 category rows, 84 position rows (check the counts against the JSON at the time)
+- [x] D1 `PlayerRepository` and the parity test above pass
+- [x] Owner commands for production (backup, migration, import, count check) are written in a comment here, not run by the agent
 
 ## Comments
 
@@ -46,11 +46,13 @@ Integer ids are assigned by each database and may differ between local, preview 
   - `drizzle/0004_create_players.sql` generated and reviewed: RESTRICT on every FK, both CHECKs expressed by drizzle-kit. The `since` CHECK also requires a real date (`date(since) IS since`), like the JSON schema's `isoDate`.
   - Counts recomputed from the JSON: 84 players, 87 category rows, 84 position rows (as expected).
   - Applied to local D1 and to `paleta-mendoza-preview` only: 84 / 87 / 84 rows; a second import wrote 0 rows.
-  - Owner commands for production (not run):
+  - **The player import is one-time per database** (owner decision after review). Conflicts are detected on keys only, so a re-run after admin edits re-inserts stale rows: a renamed slug comes back as a duplicate player, a changed `since` or a deleted category or position row comes back. `pnpm db:players:local|preview` count `players` first and refuse to run when it has rows unless `--allow-existing` is passed (`playerImportRefusal` in `src/db/seed.ts`). A parity test pins the renamed-slug duplicate.
+  - Owner commands for production (not run). Check that `players` is empty before the import:
     ```sh
     mkdir -p .wrangler/backups && npx wrangler d1 export paleta-mendoza --remote --output .wrangler/backups/backup-paleta-mendoza-$(date +%Y%m%d).sql
     npx wrangler d1 migrations list paleta-mendoza --remote      # expect only 0004_create_players.sql pending
     npx wrangler d1 migrations apply paleta-mendoza --remote
+    npx wrangler d1 execute paleta-mendoza --remote --command "SELECT count(*) AS n FROM players"   # must be 0; otherwise stop
     pnpm db:players:sql
     npx wrangler d1 execute paleta-mendoza --remote --file .wrangler/seed/players.sql
     npx wrangler d1 execute paleta-mendoza --remote --command "SELECT (SELECT count(*) FROM players) AS players, (SELECT count(*) FROM player_categories) AS categories, (SELECT count(*) FROM player_positions) AS positions"

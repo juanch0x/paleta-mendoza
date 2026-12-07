@@ -307,10 +307,18 @@ player registry is imported from the JSON files in `src/data/jugadores/`
 `src/db/seed.ts`; `pnpm db:players:local` and `pnpm db:players:preview` also
 run it. It fails, naming the file, when a category has no `categories` row or
 when an archived pair references a player missing from the registry, and it
-prints the aliases it drops (the schema has no alias column). Every insert
-does nothing on conflict, so running it again never overwrites a row edited
-later. Integer player ids differ between databases; the slug is the stable
-key. `src/data/repositories/players-parity.test.ts` checks that D1 returns the
+prints the aliases it drops (the schema has no alias column).
+
+**The player import is one-time per database.** Every insert does nothing on
+conflict, so it never overwrites a row edited later, but conflicts are only
+detected on keys: after admin edits, a re-run re-inserts stale rows (a
+renamed slug comes back as a second player; a changed `since` or a deleted
+category or position row comes back). So `pnpm db:players:local` and
+`pnpm db:players:preview` count `players` first and refuse to run when it has
+rows; pass `--allow-existing` (`pnpm db:players:local --allow-existing`) only
+when you know nothing was edited. For production, check that the count is 0
+before executing the generated file by hand. Integer player ids differ between
+databases; the slug is the stable key. `src/data/repositories/players-parity.test.ts` checks that D1 returns the
 same players and the same derived output as the JSON files.
 
 **Never combine the bypass with `astro dev --host`** (or any other way of
