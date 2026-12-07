@@ -5,7 +5,11 @@ import {
   type ArchivedPareja,
   type ArchivedTournament,
 } from "./archived-tournament.js";
-import { compareCategories, isLowerCategory } from "./categories.js";
+import {
+  compareCategories,
+  isLowerCategory,
+  type OrderedCategory,
+} from "./categories.js";
 import { matchResult } from "./match-result.js";
 import type { Player, Posicion } from "./player.js";
 import { categoryOn, positionIn } from "./player-official.js";
@@ -20,13 +24,8 @@ export type TableFigures = {
 
 export type AnnualTableRow = TableFigures & {
   player: Player;
-  /**
-   * Rank among regular rows (ties share it); undefined for lower-category
-   * and promoted rows.
-   */
+  /** Rank among regular rows (ties share it); undefined for promoted rows. */
   puesto: number | undefined;
-  /** True when the player's official category is lower than the table's. */
-  categoriaInferior: boolean;
   /**
    * True when the player was promoted out of the table's category: their
    * official category at the end of the period is higher than the table's.
@@ -73,24 +72,24 @@ const addTableFigures = (into: TableFigures, from: TableFigures) => {
  * caller picks the set (a year, an edition, a single tournament).
  *
  * A tournament counts for a player only in the official category held on the
- * tournament date (`tournamentDate`), under the position of that year. A
- * player whose official category is lower than the one played appears in
- * that table unranked, unless they also have results counting there (after a
- * promotion), in which case only those count. A player whose official
- * category at the end of the period (the last match date) is higher than the
- * table's was promoted out of it: their row stays, unranked. Players without
- * an official category or a position for the year are left out.
+ * tournament date (`tournamentDate`), under the position of that year.
+ * Matches played in another category (playing up) count in no table. A
+ * player whose official category at the end of the period (the last match
+ * date) is higher than the table's, by the order of `categories`, was
+ * promoted out of it: their row stays, unranked. Players without
+ * an official category or a position for the year are left out. Categories
+ * are ordered by `categories`.
  */
 export function buildAnnualTables(
   players: readonly Player[],
-  tournaments: readonly ArchivedTournament[]
+  tournaments: readonly ArchivedTournament[],
+  categories: readonly OrderedCategory[]
 ): AnnualTable[] {
   type Entry = {
     player: Player;
     categoria: string;
     posicion: Posicion;
-    oficial: TableFigures | undefined;
-    inferior: TableFigures;
+    figures: TableFigures;
   };
   const entries = new Map<string, Entry>();
   const byId = new Map(players.map(p => [p.id, p]));
@@ -105,21 +104,17 @@ export function buildAnnualTables(
         const player = byId.get(id);
         const official = player && categoryOn(player, fecha)?.categoria;
         const posicion = player && positionIn(player, isoYear(fecha));
-        if (!player || !official || !posicion) continue;
-        const counts = official === pareja.categoria;
-        if (!counts && !isLowerCategory(official, pareja.categoria)) continue;
+        if (!player || !posicion || official !== pareja.categoria) continue;
 
         const key = `${pareja.categoria}|${posicion.posicion}|${id}`;
         const entry = entries.get(key) ?? {
           player,
           categoria: pareja.categoria,
           posicion: posicion.posicion,
-          oficial: undefined,
-          inferior: emptyTableFigures(),
+          figures: emptyTableFigures(),
         };
         entries.set(key, entry);
-        if (counts) entry.oficial ??= emptyTableFigures();
-        addTableFigures(entry.oficial ?? entry.inferior, figures);
+        addTableFigures(entry.figures, figures);
       }
     }
   }
@@ -137,13 +132,11 @@ export function buildAnnualTables(
       periodEnd && categoryOn(entry.player, periodEnd)?.categoria;
     table.filas.push({
       player: entry.player,
-      ...(entry.oficial ?? entry.inferior),
+      ...entry.figures,
       puesto: undefined,
-      categoriaInferior: !entry.oficial,
       ascendio:
-        !!entry.oficial &&
         !!finalCategory &&
-        isLowerCategory(entry.categoria, finalCategory),
+        isLowerCategory(entry.categoria, finalCategory, categories),
     });
   }
 
@@ -151,14 +144,14 @@ export function buildAnnualTables(
 
   return [...tables.values()].sort(
     (a, b) =>
-      compareCategories(a.categoria, b.categoria) ||
+      compareCategories(a.categoria, b.categoria, categories) ||
       POSITION_ORDER.indexOf(a.posicion) - POSITION_ORDER.indexOf(b.posicion)
   );
 }
 
 /**
  * Sorts rows by the table criterion and ranks regular rows; ties share a rank.
- * Lower-category and promoted rows keep their place but take no rank.
+ * Promoted rows keep their place but take no rank.
  */
 function rankRows(filas: AnnualTableRow[]): void {
   filas.sort(
@@ -169,7 +162,7 @@ function rankRows(filas: AnnualTableRow[]): void {
   let ranked = 0;
   let previous: AnnualTableRow | undefined;
   for (const fila of filas) {
-    if (fila.categoriaInferior || fila.ascendio) continue;
+    if (fila.ascendio) continue;
     ranked += 1;
     fila.puesto =
       previous && compareTableFigures(previous, fila) === 0

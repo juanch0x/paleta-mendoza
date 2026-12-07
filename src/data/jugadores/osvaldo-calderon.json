@@ -1,10 +1,6 @@
 {
   "id": "osvaldo-calderon",
   "nombreOficial": "Osvaldo Calderón",
-  "categorias": [
-    { "desde": "2026-01-01", "categoria": "Tercera", "origen": "federacion" }
-  ],
-  "posiciones": [
-    { "anio": 2026, "posicion": "zaguero", "origen": "provisoria" }
-  ]
+  "categorias": [{ "desde": "2026-01-01", "categoria": "Tercera" }],
+  "posiciones": [{ "anio": 2026, "posicion": "zaguero" }]
 }

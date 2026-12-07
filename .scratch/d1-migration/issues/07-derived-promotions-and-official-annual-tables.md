@@ -24,3 +24,5 @@ Demotions in annual tables keep today's behavior (a demoted player's earlier row
 - [ ] `/estadisticas` no longer renders "(categoría inferior)"; the build passes and the other pages render the same as before
 
 ## Comments
+
+- Implemented in [PR #38](https://github.com/juanch0x/paleta-mendoza/pull/38), which targets `feat/d1`.

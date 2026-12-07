@@ -8,20 +8,24 @@ import type {
 import type { Player } from "./player.js";
 import type { PartidoResuelto } from "./types.js";
 
-const enTercera = [
-  { desde: "2026-01-01", categoria: "Tercera", origen: "federacion" },
-] as const;
+const categories = [
+  { name: "Primera", sortOrder: 10 },
+  { name: "Segunda", sortOrder: 20 },
+  { name: "Tercera", sortOrder: 30 },
+  { name: "Cuarta", sortOrder: 40 },
+];
+
+const enTercera = [{ desde: "2026-01-01", categoria: "Tercera" }] as const;
 
 const player = (
   id: string,
   posicion: "delantero" | "zaguero" = "delantero",
-  categorias: Player["categorias"] = enTercera,
-  origen: "provisoria" | "federacion" = "federacion"
+  categorias: Player["categorias"] = enTercera
 ): Player => ({
   id,
   nombreOficial: id,
   categorias,
-  posiciones: [{ anio: 2026, posicion, origen }],
+  posiciones: [{ anio: 2026, posicion }],
 });
 
 const pareja = (
@@ -83,7 +87,7 @@ const rows = (tables: Tables, categoria: string, posicion?: "zaguero") =>
     titulos: fila.titulos,
     finales: fila.finales,
     partidosGanados: fila.partidosGanados,
-    categoriaInferior: fila.categoriaInferior,
+    ascendio: fila.ascendio,
   }));
 
 describe("buildAnnualTables", () => {
@@ -97,9 +101,11 @@ describe("buildAnnualTables", () => {
     const ab = pareja("3A-1", ["ana", "beto"]);
     const cd = pareja("3A-2", ["caro", "dani"]);
 
-    const tables = buildAnnualTables(players, [
-      tournament("t1", "2026-08-01", ab, cd),
-    ]);
+    const tables = buildAnnualTables(
+      players,
+      [tournament("t1", "2026-08-01", ab, cd)],
+      categories
+    );
 
     expect(tables.map(t => [t.categoria, t.posicion])).toEqual([
       ["Tercera", "delantero"],
@@ -112,7 +118,7 @@ describe("buildAnnualTables", () => {
         titulos: 1,
         finales: 1,
         partidosGanados: 1,
-        categoriaInferior: false,
+        ascendio: false,
       },
       {
         id: "caro",
@@ -120,15 +126,15 @@ describe("buildAnnualTables", () => {
         titulos: 0,
         finales: 1,
         partidosGanados: 0,
-        categoriaInferior: false,
+        ascendio: false,
       },
     ]);
   });
 
-  it("splits a mid-year promotion at the promotion date", () => {
+  it("keeps an unranked promoted row in the old category and a ranked row in the new one for a player promoted mid-period", () => {
     const promovida = player("ana", "delantero", [
-      { desde: "2026-01-01", categoria: "Tercera", origen: "federacion" },
-      { desde: "2026-09-15", categoria: "Segunda", origen: "ascenso" },
+      { desde: "2026-01-01", categoria: "Tercera" },
+      { desde: "2026-09-15", categoria: "Segunda" },
     ]);
     const players = [promovida, player("beto"), player("caro")];
     const enTerceraAntes = pareja("3A-1", ["ana", "beto"]);
@@ -136,30 +142,33 @@ describe("buildAnnualTables", () => {
     const enSegunda = pareja("2A-1", ["ana", "beto"], "Segunda");
     const rivalSegunda = pareja("2A-2", ["caro", "beto"], "Segunda");
 
-    const tables = buildAnnualTables(players, [
-      tournament("agosto", "2026-08-01", enTerceraAntes, rival),
-      tournament("octubre", "2026-10-01", enSegunda, rivalSegunda),
-    ]);
+    const tables = buildAnnualTables(
+      players,
+      [
+        tournament("agosto", "2026-08-01", enTerceraAntes, rival),
+        tournament("octubre", "2026-10-01", enSegunda, rivalSegunda),
+      ],
+      categories
+    );
 
     expect(rows(tables, "Tercera")?.find(r => r.id === "ana")).toMatchObject({
+      puesto: undefined,
       titulos: 1,
-      categoriaInferior: false,
+      ascendio: true,
     });
     expect(rows(tables, "Segunda")?.find(r => r.id === "ana")).toMatchObject({
       puesto: 1,
       titulos: 1,
-      categoriaInferior: false,
+      ascendio: false,
     });
   });
 
   it("greys out players promoted out of the table by the end of the period and skips them when ranking", () => {
     const promovido = player("gabi", "zaguero", [
-      { desde: "2026-01-01", categoria: "Cuarta", origen: "federacion" },
-      { desde: "2026-10-30", categoria: "Tercera", origen: "ascenso" },
+      { desde: "2026-01-01", categoria: "Cuarta" },
+      { desde: "2026-10-30", categoria: "Tercera" },
     ]);
-    const enCuarta = [
-      { desde: "2026-01-01", categoria: "Cuarta", origen: "federacion" },
-    ] as const;
+    const enCuarta = [{ desde: "2026-01-01", categoria: "Cuarta" }] as const;
     const players = [
       promovido,
       player("ana", "delantero", enCuarta),
@@ -179,7 +188,7 @@ describe("buildAnnualTables", () => {
       ],
     };
 
-    const zagueros = buildAnnualTables(players, [septiembre]).find(
+    const zagueros = buildAnnualTables(players, [septiembre], categories).find(
       t => t.categoria === "Cuarta" && t.posicion === "zaguero"
     );
 
@@ -193,12 +202,10 @@ describe("buildAnnualTables", () => {
 
   it("shows a promoted player normally when the period ends before the promotion", () => {
     const promovido = player("gabi", "zaguero", [
-      { desde: "2026-01-01", categoria: "Cuarta", origen: "federacion" },
-      { desde: "2026-10-30", categoria: "Tercera", origen: "ascenso" },
+      { desde: "2026-01-01", categoria: "Cuarta" },
+      { desde: "2026-10-30", categoria: "Tercera" },
     ]);
-    const enCuarta = [
-      { desde: "2026-01-01", categoria: "Cuarta", origen: "federacion" },
-    ] as const;
+    const enCuarta = [{ desde: "2026-01-01", categoria: "Cuarta" }] as const;
     const players = [
       promovido,
       player("ana", "delantero", enCuarta),
@@ -212,7 +219,7 @@ describe("buildAnnualTables", () => {
       pareja("4A-2", ["caro", "beto"], "Cuarta")
     );
 
-    const zagueros = buildAnnualTables(players, [t]).find(
+    const zagueros = buildAnnualTables(players, [t], categories).find(
       t => t.categoria === "Cuarta" && t.posicion === "zaguero"
     );
 
@@ -224,31 +231,30 @@ describe("buildAnnualTables", () => {
     ]);
   });
 
-  it("shows lower-category players unranked and skips them when ranking", () => {
+  it("lists a player who plays up in no table for that tournament", () => {
     const players = [
       player("ana", "delantero", [
-        { desde: "2026-01-01", categoria: "Segunda", origen: "federacion" },
+        { desde: "2026-01-01", categoria: "Segunda" },
       ]),
       player("beto", "delantero", [
-        { desde: "2026-01-01", categoria: "Segunda", origen: "federacion" },
+        { desde: "2026-01-01", categoria: "Segunda" },
       ]),
       player("caro"),
       player("dani", "delantero", [
-        { desde: "2026-01-01", categoria: "Segunda", origen: "federacion" },
+        { desde: "2026-01-01", categoria: "Segunda" },
       ]),
     ];
     const invitada = pareja("2A-1", ["caro", "beto"], "Segunda");
     const local = pareja("2A-2", ["ana", "dani"], "Segunda");
     const t = tournament("t1", "2026-08-01", invitada, local);
 
-    expect(rows(buildAnnualTables(players, [t]), "Segunda")).toEqual([
+    const tables = buildAnnualTables(players, [t], categories);
+
+    expect(tables.map(t => [t.categoria, t.posicion])).toEqual([
+      ["Segunda", "delantero"],
+    ]);
+    expect(rows(tables, "Segunda")).toEqual([
       expect.objectContaining({ id: "beto", puesto: 1, titulos: 1 }),
-      expect.objectContaining({
-        id: "caro",
-        puesto: undefined,
-        titulos: 1,
-        categoriaInferior: true,
-      }),
       expect.objectContaining({ id: "ana", puesto: 2, finales: 1 }),
       expect.objectContaining({ id: "dani", puesto: 2, finales: 1 }),
     ]);
@@ -270,7 +276,9 @@ describe("buildAnnualTables", () => {
     );
 
     expect(
-      rows(buildAnnualTables(players, [t]), "Tercera")?.map(r => r.id)
+      rows(buildAnnualTables(players, [t], categories), "Tercera")?.map(
+        r => r.id
+      )
     ).toEqual(["ana", "dani"]);
   });
 
@@ -295,7 +303,9 @@ describe("buildAnnualTables", () => {
 
     // caro: 1 title; ana: 1 final, 0 wins; eli: 0 finals, 2 wins.
     expect(
-      rows(buildAnnualTables(players, [t]), "Tercera")?.map(r => r.id)
+      rows(buildAnnualTables(players, [t], categories), "Tercera")?.map(
+        r => r.id
+      )
     ).toEqual(["caro", "dani", "ana", "beto", "eli", "fede"]);
   });
 });

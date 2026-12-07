@@ -1,10 +1,6 @@
 {
   "id": "daniel-noe",
   "nombreOficial": "Daniel Noe",
-  "categorias": [
-    { "desde": "2026-01-01", "categoria": "Tercera", "origen": "federacion" }
-  ],
-  "posiciones": [
-    { "anio": 2026, "posicion": "delantero", "origen": "provisoria" }
-  ]
+  "categorias": [{ "desde": "2026-01-01", "categoria": "Tercera" }],
+  "posiciones": [{ "anio": 2026, "posicion": "delantero" }]
 }

@@ -2,7 +2,7 @@ import {
   tournamentYear,
   type ArchivedTournament,
 } from "./archived-tournament.js";
-import { compareCategories } from "./categories.js";
+import { compareCategories, type OrderedCategory } from "./categories.js";
 import { matchResult, setsWon } from "./match-result.js";
 import type { Player } from "./player.js";
 
@@ -15,11 +15,13 @@ export type PlayerStats = {
 
 /**
  * Pure player statistics over archived tournaments. Returns one entry per
- * registry player, in registry order.
+ * registry player, in registry order. Categories are listed in the order of
+ * `categories`.
  */
 export function buildPlayerStats(
   players: readonly Player[],
-  tournaments: readonly ArchivedTournament[]
+  tournaments: readonly ArchivedTournament[],
+  categories: readonly OrderedCategory[]
 ): PlayerStats[] {
   const stats = new Map<string, PlayerStats>(
     players.map(player => [
@@ -28,7 +30,7 @@ export function buildPlayerStats(
         player,
         titulos: 0,
         subcampeonatos: 0,
-        historial: buildHistorial(player.id, tournaments),
+        historial: buildHistorial(player.id, tournaments, categories),
       },
     ])
   );
@@ -88,9 +90,6 @@ export type PlayerHistorial = {
   porCategoria: CategoryRecord[];
 };
 
-const byCategory = (a: CategoryRecord, b: CategoryRecord) =>
-  compareCategories(a.categoria, b.categoria);
-
 type Tally = Omit<RecordFigures, "companerosCampeones"> & {
   companeros: Set<string>;
 };
@@ -125,7 +124,10 @@ const mergeTallies = (tallies: readonly Tally[]): Tally => {
 /** A year and category of the record; `anio` is undefined for undated tournaments. */
 type Slice = { anio: number | undefined; categoria: string; tally: Tally };
 
-const categoryRecords = (slices: readonly Slice[]): CategoryRecord[] =>
+const categoryRecords = (
+  slices: readonly Slice[],
+  categories: readonly OrderedCategory[]
+): CategoryRecord[] =>
   [...new Set(slices.map(s => s.categoria))]
     .map(categoria => ({
       categoria,
@@ -135,11 +137,12 @@ const categoryRecords = (slices: readonly Slice[]): CategoryRecord[] =>
         )
       ),
     }))
-    .sort(byCategory);
+    .sort((a, b) => compareCategories(a.categoria, b.categoria, categories));
 
 function buildHistorial(
   playerId: string,
-  tournaments: readonly ArchivedTournament[]
+  tournaments: readonly ArchivedTournament[],
+  categories: readonly OrderedCategory[]
 ): PlayerHistorial {
   const slices: Slice[] = [];
   const sliceFor = (anio: number | undefined, categoria: string) => {
@@ -205,9 +208,9 @@ function buildHistorial(
       return {
         anio,
         total: toFigures(mergeTallies(ofYear.map(s => s.tally))),
-        porCategoria: categoryRecords(ofYear),
+        porCategoria: categoryRecords(ofYear, categories),
       };
     }),
-    porCategoria: categoryRecords(slices),
+    porCategoria: categoryRecords(slices, categories),
   };
 }

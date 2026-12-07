@@ -14,6 +14,7 @@ import {
   jsonArchivedTournamentRepository,
   jsonPlayerRepository,
 } from "@/data/repositories/json";
+import { staticCategoryRepository } from "@/data/repositories/static";
 import { hasActiveTournament } from "@/data/tournament-availability";
 import { isoYear } from "@/domain/archived-tournament";
 
@@ -53,7 +54,8 @@ const pendingPlayers = diagnosePlayerRegistry(registryPlayers, registryDate);
 // Three consecutive titles in a category with no promotion recorded after them.
 const likelyPromotions = diagnoseLikelyPromotions(
   registryPlayers,
-  await jsonArchivedTournamentRepository.list()
+  await jsonArchivedTournamentRepository.list(),
+  await staticCategoryRepository.list()
 );
 const pendingLabel = (player: (typeof pendingPlayers)[number]) =>
   [
