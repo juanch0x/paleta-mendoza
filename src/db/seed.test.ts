@@ -7,6 +7,7 @@ import {
   buildPlayerSeedSql,
   buildPlayerSeedStatements,
   PLAYER_SEED_ROWS_PER_STATEMENT,
+  playerImportRefusal,
 } from "./seed";
 
 describe("buildAdminSeedSql", () => {
@@ -147,6 +148,24 @@ describe("buildPlayerSeedSql", () => {
 
   it("returns no SQL when there are no players", () => {
     expect(buildPlayerSeedSql([], CATEGORIES)).toBe("");
+  });
+});
+
+describe("playerImportRefusal", () => {
+  it("allows the import into an empty players table", () => {
+    expect(playerImportRefusal(0, false)).toBeUndefined();
+  });
+
+  it("refuses the import when players already has rows, explaining why", () => {
+    const refusal = playerImportRefusal(84, false);
+
+    expect(refusal).toContain("players already has 84 rows");
+    expect(refusal).toContain("one-time");
+    expect(refusal).toContain("--allow-existing");
+  });
+
+  it("allows a re-run over existing rows only with --allow-existing", () => {
+    expect(playerImportRefusal(84, true)).toBeUndefined();
   });
 });
 

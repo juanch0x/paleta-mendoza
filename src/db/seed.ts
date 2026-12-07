@@ -166,3 +166,27 @@ export function assertArchivedPlayersInRegistry(
     );
   }
 }
+
+/**
+ * Whether the one-time player import may run against a database that
+ * already has `existingPlayers` rows in `players`.
+ *
+ * The import only skips rows whose keys still match the JSON. Once the admin
+ * edits a player, a re-run inserts stale rows: a changed slug comes back as
+ * a second player, a changed `since` or a deleted category or position row
+ * comes back too. So it runs only on an empty `players` table, unless the
+ * caller passes `allowExisting` on purpose.
+ */
+export function playerImportRefusal(
+  existingPlayers: number,
+  allowExisting: boolean
+): string | undefined {
+  if (existingPlayers === 0 || allowExisting) return undefined;
+  return (
+    `Refusing to import: players already has ${existingPlayers} rows. ` +
+    "The player import is one-time: after admin edits, a re-run re-inserts " +
+    "stale rows (a renamed slug becomes a duplicate player; a changed or " +
+    "deleted category or position row comes back). Pass --allow-existing " +
+    "only if you know no row was edited."
+  );
+}

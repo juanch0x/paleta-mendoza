@@ -189,4 +189,25 @@ describe("PlayerRepository parity", () => {
 
     expect(await read()).toEqual(edited);
   });
+
+  // Known limitation, why the import is one-time (`playerImportRefusal`):
+  // conflicts are detected on key columns only, so an edited key brings the
+  // old row back on a re-run.
+  it("re-inserts a player whose slug was edited, as a duplicate, when re-run over existing rows", async () => {
+    const player = fromJson[fromJson.length - 1];
+    await proxy.env.DB.prepare(
+      `UPDATE players SET slug = '${player.id}-renamed' WHERE slug = '${player.id}'`
+    ).run();
+    const before = await counts(proxy.env.DB);
+
+    await runSeed(proxy.env.DB, fromJson);
+
+    const after = await counts(proxy.env.DB);
+    expect(after?.players).toBe(before!.players + 1);
+    const names = (await createD1PlayerRepository(proxy.env.DB).list())
+      .filter(p => p.nombreOficial === player.nombreOficial)
+      .map(p => p.id)
+      .sort();
+    expect(names).toEqual([player.id, `${player.id}-renamed`].sort());
+  });
 });
