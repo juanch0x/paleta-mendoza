@@ -1,4 +1,4 @@
-import { slugify } from "../../domain/club-slug";
+import { slugify } from "../../domain/slug";
 import {
   validateClubChanges,
   validateNewClub,

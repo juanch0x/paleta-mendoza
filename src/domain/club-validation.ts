@@ -1,9 +1,9 @@
 import {
-  CLUB_ID_MAX_LENGTH,
   codePointLength,
   slugify,
+  SLUG_MAX_LENGTH,
   stripInvisible,
-} from "./club-slug";
+} from "./slug";
 
 // Validation for creating and editing a club. Pure functions: the input and
 // the current state (existing ids, allowed logo paths) come in, a cleaned
@@ -13,7 +13,8 @@ import {
 // A club's id is never typed: on create it is derived from the name with
 // `slugify`, and it never changes afterwards.
 
-export { CLUB_ID_MAX_LENGTH };
+/** Most code points a club id may have (the shared slug cap). */
+export const CLUB_ID_MAX_LENGTH = SLUG_MAX_LENGTH;
 
 /** A form field of a club that the user fills in. */
 export type ClubField = "name" | "logoPath";
