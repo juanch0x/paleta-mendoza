@@ -29,7 +29,7 @@ Rules: never run `drizzle-kit push` against a remote database; review every gene
   - `0000_create_clubs.sql` and the seed were applied to local D1 and to `paleta-mendoza-preview` only. The seed is `ON CONFLICT (id) DO NOTHING`, so it never overwrites an admin edit.
   - Owner commands for production (not run):
     ```sh
-    npx wrangler d1 export paleta-mendoza --remote --output ./backup-paleta-mendoza-$(date +%Y%m%d).sql
+    mkdir -p .wrangler/backups && npx wrangler d1 export paleta-mendoza --remote --output .wrangler/backups/backup-paleta-mendoza-$(date +%Y%m%d).sql
     npx wrangler d1 migrations list paleta-mendoza --remote
     npx wrangler d1 migrations apply paleta-mendoza --remote
     pnpm db:seed:sql

@@ -48,7 +48,7 @@ Integer ids are assigned by each database and may differ between local, preview 
   - Applied to local D1 and to `paleta-mendoza-preview` only: 84 / 87 / 84 rows; a second import wrote 0 rows.
   - Owner commands for production (not run):
     ```sh
-    npx wrangler d1 export paleta-mendoza --remote --output ./backup-paleta-mendoza-$(date +%Y%m%d).sql
+    mkdir -p .wrangler/backups && npx wrangler d1 export paleta-mendoza --remote --output .wrangler/backups/backup-paleta-mendoza-$(date +%Y%m%d).sql
     npx wrangler d1 migrations list paleta-mendoza --remote      # expect only 0004_create_players.sql pending
     npx wrangler d1 migrations apply paleta-mendoza --remote
     pnpm db:players:sql
