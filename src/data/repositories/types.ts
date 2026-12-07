@@ -1,6 +1,6 @@
 import type { ClubId } from "../clubs.js";
 import type { ArchivedTournament } from "../../domain/archived-tournament.js";
-import type { Player } from "../../domain/player.js";
+import type { CategoriaOficial, Player } from "../../domain/player.js";
 
 /** A frozen tournament as stored in the archive, with its display metadata. */
 export type ArchiveRecord = ArchivedTournament & {
@@ -56,6 +56,32 @@ export interface CategoryRepository {
  */
 export interface PlayerRepository {
   list(): Promise<Player[]>;
+}
+
+/** A player as the admin edits them. */
+export type PlayerRecord = {
+  /** Stable key of URLs and archives; never changes after creation. */
+  slug: string;
+  name: string;
+  /** The player's club, or `null` for none. */
+  clubId: string | null;
+};
+
+/** A player in the admin list, with their category history (by `desde`). */
+export type PlayerListEntry = PlayerRecord & {
+  categorias: CategoriaOficial[];
+};
+
+/** Players as the admin edits them. Players are never deleted (FKs restrict it). */
+export interface PlayerAdminRepository {
+  /** Every player, ordered by name (Spanish collation). */
+  list(): Promise<PlayerListEntry[]>;
+  /** The player with this slug, or `undefined`. */
+  get(slug: string): Promise<PlayerRecord | undefined>;
+  /** Inserts a player; `"duplicate"` when the slug is already taken. */
+  create(player: PlayerRecord): Promise<"created" | "duplicate">;
+  /** Changes a player's name and club; the slug never changes. */
+  update(player: PlayerRecord): Promise<"updated" | "not-found">;
 }
 
 /** Only finished tournaments listed in the archive registry; never the active one. */

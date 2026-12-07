@@ -17,6 +17,7 @@ import type {
   CategoryRepository,
   ClubAdminRepository,
   ClubRepository,
+  PlayerAdminRepository,
   PlayerRepository,
 } from "./types.js";
 
@@ -137,6 +138,79 @@ export function createD1ClubAdminRepository(
         .set({ name: club.name, logoPath: club.logoPath })
         .where(eq(clubs.id, club.id))
         .returning({ id: clubs.id });
+      return updated.length ? "updated" : "not-found";
+    },
+  };
+}
+
+/**
+ * Players as the admin reads and writes them in the D1 `players` table. The
+ * list carries each player's category history, so the admin can show the
+ * category in effect today; editing that history is not done here.
+ */
+export function createD1PlayerAdminRepository(
+  database: D1Database
+): PlayerAdminRepository {
+  const db = drizzle(database);
+  const record = {
+    slug: players.slug,
+    name: players.name,
+    clubId: players.clubId,
+  };
+
+  return {
+    async list() {
+      const [playerRows, categoryRows] = await db.batch([
+        db.select({ id: players.id, ...record }).from(players),
+        db
+          .select({
+            playerId: playerCategories.playerId,
+            desde: playerCategories.since,
+            categoria: categories.name,
+          })
+          .from(playerCategories)
+          .innerJoin(categories, eq(categories.id, playerCategories.categoryId))
+          .orderBy(asc(playerCategories.playerId), asc(playerCategories.since)),
+      ]);
+
+      const categoriasBy = new Map<number, CategoriaOficial[]>();
+      for (const { playerId, desde, categoria } of categoryRows) {
+        const list = categoriasBy.get(playerId) ?? [];
+        list.push({ desde, categoria });
+        categoriasBy.set(playerId, list);
+      }
+
+      return playerRows
+        .map(({ id, ...player }) => ({
+          ...player,
+          categorias: categoriasBy.get(id) ?? [],
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name, "es"));
+    },
+    async get(slug) {
+      const rows = await db
+        .select(record)
+        .from(players)
+        .where(eq(players.slug, slug))
+        .limit(1);
+      return rows[0];
+    },
+    async create(player) {
+      // The UNIQUE slug decides, so two saves racing for the same name cannot
+      // both win.
+      const inserted = await db
+        .insert(players)
+        .values(player)
+        .onConflictDoNothing({ target: players.slug })
+        .returning({ id: players.id });
+      return inserted.length ? "created" : "duplicate";
+    },
+    async update(player) {
+      const updated = await db
+        .update(players)
+        .set({ name: player.name, clubId: player.clubId })
+        .where(eq(players.slug, player.slug))
+        .returning({ id: players.id });
       return updated.length ? "updated" : "not-found";
     },
   };
