@@ -131,8 +131,8 @@
       "id": "3A-3",
       "categoria": "Tercera",
       "zona": "A",
-      "nombre": "Erik Castro / Osvaldo Calderón",
-      "jugadores": ["erik-castro", "osvaldo-calderon"]
+      "nombre": "Eric Castro / Osvaldo Calderón",
+      "jugadores": ["eric-castro", "osvaldo-calderon"]
     },
     {
       "id": "3A-4",
@@ -573,7 +573,7 @@
           "id": "3A-3",
           "categoria": "Tercera",
           "zona": "A",
-          "nombre": "Erik Castro / Osvaldo Calderón"
+          "nombre": "Eric Castro / Osvaldo Calderón"
         }
       },
       "b": {
@@ -1010,7 +1010,7 @@
           "id": "3A-3",
           "categoria": "Tercera",
           "zona": "A",
-          "nombre": "Erik Castro / Osvaldo Calderón"
+          "nombre": "Eric Castro / Osvaldo Calderón"
         }
       },
       "sets": [
@@ -1185,7 +1185,7 @@
           "id": "3A-3",
           "categoria": "Tercera",
           "zona": "A",
-          "nombre": "Erik Castro / Osvaldo Calderón"
+          "nombre": "Eric Castro / Osvaldo Calderón"
         }
       },
       "b": {
@@ -1879,7 +1879,7 @@
           "id": "3A-3",
           "categoria": "Tercera",
           "zona": "A",
-          "nombre": "Erik Castro / Osvaldo Calderón"
+          "nombre": "Eric Castro / Osvaldo Calderón"
         }
       },
       "b": {
