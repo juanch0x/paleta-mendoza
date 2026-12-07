@@ -1,5 +1,11 @@
 import { sql } from "drizzle-orm";
-import { check, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import {
+  check,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+} from "drizzle-orm/sqlite-core";
 
 // D1 schema, see docs/adr/0001-replace-sheets-with-d1.md ("Data model").
 // Every foreign key must use `onDelete: "restrict"`, never "cascade", and
@@ -27,6 +33,74 @@ export const categories = sqliteTable("categories", {
 });
 
 export type CategoryRow = typeof categories.$inferSelect;
+
+/**
+ * A registry player. The integer id is assigned by each database and may
+ * differ between local, preview and production; the slug is the stable key
+ * that archives and URLs use. Players are never deleted.
+ */
+export const players = sqliteTable("players", {
+  id: integer("id").primaryKey(),
+  slug: text("slug").notNull().unique(),
+  /** One composed full name. */
+  name: text("name").notNull(),
+  clubId: text("club_id").references(() => clubs.id, { onDelete: "restrict" }),
+});
+
+export type PlayerRow = typeof players.$inferSelect;
+
+/**
+ * A player's official category history. The category in effect on a date is
+ * the latest row whose `since` is on or before it; promotions and demotions
+ * are derived by comparing `sort_order` with the previous row.
+ *
+ * `since` is a `YYYY-MM-DD` date compared as text, so the CHECK requires the
+ * pattern and a real calendar date: SQLite's `date()` turns an impossible
+ * day such as 2026-02-30 into another date and an impossible month into
+ * NULL. `IS`, not `=`, because a CHECK that evaluates to NULL passes.
+ */
+export const playerCategories = sqliteTable(
+  "player_categories",
+  {
+    playerId: integer("player_id")
+      .notNull()
+      .references(() => players.id, { onDelete: "restrict" }),
+    since: text("since").notNull(),
+    categoryId: text("category_id")
+      .notNull()
+      .references(() => categories.id, { onDelete: "restrict" }),
+  },
+  table => [
+    primaryKey({ columns: [table.playerId, table.since] }),
+    check(
+      "player_categories_since_date",
+      sql`${table.since} GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date(${table.since}) IS ${table.since}`
+    ),
+  ]
+);
+
+export type PlayerCategoryRow = typeof playerCategories.$inferSelect;
+
+/** A player's position per season: one per player per year. */
+export const playerPositions = sqliteTable(
+  "player_positions",
+  {
+    playerId: integer("player_id")
+      .notNull()
+      .references(() => players.id, { onDelete: "restrict" }),
+    year: integer("year").notNull(),
+    position: text("position", { enum: ["delantero", "zaguero"] }).notNull(),
+  },
+  table => [
+    primaryKey({ columns: [table.playerId, table.year] }),
+    check(
+      "player_positions_position",
+      sql`${table.position} IN ('delantero', 'zaguero')`
+    ),
+  ]
+);
+
+export type PlayerPositionRow = typeof playerPositions.$inferSelect;
 
 /**
  * People allowed into the admin. The login only authenticates; a
