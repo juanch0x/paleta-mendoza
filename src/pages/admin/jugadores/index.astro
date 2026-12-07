@@ -1,0 +1,175 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import {
+  clubAdminRepository,
+  playerAdminRepository,
+} from "@/server/admin/database";
+import {
+  editPlayerPath,
+  NEW_PLAYER_PATH,
+  PLAYER_FAILURES,
+  PLAYERS_PATH,
+  playerListPage,
+} from "@/server/admin/players";
+
+// Rendered on demand behind src/middleware.ts (admin login + `admins`).
+// Only reads: a GET must never change data. The name filter runs in the
+// browser with `filterPlayers`; without JavaScript the full list shows.
+export const prerender = false;
+
+if (!Astro.locals.admin) {
+  // Unreachable while the middleware guards /admin; never render without it.
+  return new Response("Forbidden", { status: 403 });
+}
+
+const result = await playerListPage({
+  url: Astro.url,
+  players: await playerAdminRepository(),
+  clubs: await clubAdminRepository(),
+});
+if (result.kind !== "render") return new Response(null, { status: 500 });
+Astro.response.status = result.status;
+const view = result.view;
+const nameOf = (slug: string | undefined) =>
+  "players" in view
+    ? view.players.find(player => player.slug === slug)?.nombreOficial
+    : undefined;
+const countLabel = (count: number) =>
+  count === 1 ? "1 jugador" : `${count} jugadores`;
+---
+
+<AdminLayout title="Jugadores" backHref="/admin" backLabel="Administración">
+  {
+    "failure" in view ? (
+      <Alert
+        tone="danger"
+        id="load-failure"
+        title="No se pudo cargar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{PLAYER_FAILURES.load}</p>
+        <Button href={PLAYERS_PATH} class="mt-3">
+          Volver a intentar
+        </Button>
+      </Alert>
+    ) : (
+      <>
+        {view.createdSlug && (
+          <Alert
+            tone="success"
+            title={`Se creó el jugador ${nameOf(view.createdSlug)}`}
+            class="mt-6"
+          />
+        )}
+        {view.savedSlug && (
+          <Alert
+            tone="success"
+            title={`Se guardaron los cambios de ${nameOf(view.savedSlug)}`}
+            class="mt-6"
+          />
+        )}
+
+        <Alert
+          tone="warning"
+          title="Todavía no se ven en el sitio"
+          class="mt-6"
+        >
+          <p>
+            Por ahora, los cambios que hagas acá no aparecen en las páginas
+            públicas del sitio.
+          </p>
+        </Alert>
+
+        <Button href={NEW_PLAYER_PATH} class="mt-6 w-full sm:w-auto">
+          <span aria-hidden="true">+</span> Agregar un jugador
+        </Button>
+
+        {view.players.length === 0 ? (
+          <p class="mt-6">Todavía no hay jugadores cargados.</p>
+        ) : (
+          <>
+            <label for="player-filter" class="mt-8 block text-lg font-semibold">
+              Buscar por nombre
+            </label>
+            <input
+              id="player-filter"
+              type="search"
+              autocomplete="off"
+              spellcheck="false"
+              class="bg-background text-foreground border-foreground/40 mt-2 block min-h-12 w-full rounded-lg border-2 px-4 py-2 text-lg"
+            />
+
+            <p id="player-count" class="mt-4 text-base" aria-live="polite">
+              {countLabel(view.players.length)}
+            </p>
+
+            <ul id="player-list" class="mt-3 space-y-3" aria-label="Jugadores">
+              {view.players.map(player => (
+                <li
+                  data-name={player.nombreOficial}
+                  class="border-border flex flex-col gap-3 rounded-lg border-2 p-4 sm:flex-row sm:items-center"
+                >
+                  <div class="min-w-0 flex-1">
+                    <p class="text-xl font-semibold break-words">
+                      {player.nombreOficial}
+                    </p>
+                    <p class="text-foreground/75 text-base break-words">
+                      Categoría: {player.categoria ?? "Sin cargar"} · Club:{" "}
+                      {player.clubName ?? "Sin club"}
+                    </p>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    href={editPlayerPath(player.slug)}
+                    class="w-full sm:w-auto"
+                  >
+                    Editar
+                    <span class="sr-only"> {player.nombreOficial}</span>
+                  </Button>
+                </li>
+              ))}
+            </ul>
+
+            <p id="player-empty" class="mt-4 hidden text-lg">
+              No hay ningún jugador con ese nombre.
+            </p>
+          </>
+        )}
+      </>
+    )
+  }
+</AdminLayout>
+
+<script>
+  import { filterPlayers } from "@/domain/player-search";
+
+  // Filters the list by name as the user types, with the same rules as the
+  // public players page (accents and case ignored).
+  function setUpPlayerFilter() {
+    const input = document.querySelector<HTMLInputElement>("#player-filter");
+    const count = document.querySelector<HTMLElement>("#player-count");
+    const empty = document.querySelector<HTMLElement>("#player-empty");
+    if (!input) return;
+    const items = [
+      ...document.querySelectorAll<HTMLLIElement>("#player-list > li"),
+    ].map(element => ({ element, nombreOficial: element.dataset.name ?? "" }));
+
+    const apply = () => {
+      const visible = new Set(filterPlayers(items, input.value));
+      for (const item of items) item.element.hidden = !visible.has(item);
+      if (count) {
+        count.textContent =
+          visible.size === 1 ? "1 jugador" : `${visible.size} jugadores`;
+      }
+      empty?.classList.toggle("hidden", visible.size > 0);
+    };
+    input.addEventListener("input", apply);
+    apply();
+  }
+
+  // Runs on the first load and after Astro client-router navigations.
+  document.addEventListener("astro:page-load", setUpPlayerFilter);
+</script>

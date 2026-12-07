@@ -5,6 +5,7 @@ import Footer from "@/components/Footer.astro";
 import { SITE } from "@/config";
 import Button from "@/components/admin/Button.astro";
 import { CLUBS_PATH } from "@/server/admin/clubs";
+import { PLAYERS_PATH } from "@/server/admin/players";
 
 // Rendered on demand: src/middleware.ts verifies the admin login and the
 // `admins` table before this page runs, and refuses everyone else.
@@ -38,6 +39,9 @@ if (!admin) {
     <ul class="mt-4 space-y-3">
       <li>
         <Button href={CLUBS_PATH} class="w-full sm:w-auto">Clubes</Button>
+      </li>
+      <li>
+        <Button href={PLAYERS_PATH} class="w-full sm:w-auto">Jugadores</Button>
       </li>
     </ul>
   </main>

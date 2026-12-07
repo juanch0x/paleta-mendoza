@@ -1,6 +1,8 @@
 ---
 // A labeled text input with an optional hint and error, wired together for
 // screen readers. The label is always visible (no placeholder-only fields).
+// The `error-detail` slot adds content after the error message, such as a
+// link to the record the error is about.
 
 export interface Props {
   name: string;
@@ -52,6 +54,7 @@ const describedBy = [errorId, hintId].filter(Boolean).join(" ") || undefined;
     error && (
       <p id={errorId} class="text-danger mt-1 text-base font-semibold">
         {error}
+        <slot name="error-detail" />
       </p>
     )
   }

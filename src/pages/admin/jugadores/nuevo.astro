@@ -1,0 +1,59 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import PlayerForm from "@/components/admin/players/PlayerForm.astro";
+import {
+  clubAdminRepository,
+  playerAdminRepository,
+} from "@/server/admin/database";
+import {
+  NEW_PLAYER_PATH,
+  newPlayerPage,
+  PLAYER_FAILURES,
+  PLAYERS_PATH,
+} from "@/server/admin/players";
+
+// Rendered on demand behind src/middleware.ts (admin login + `admins`, and
+// the same-origin rule for POST). GET shows the form; only POST writes, then
+// redirects to the list (POST, redirect, GET).
+export const prerender = false;
+
+if (!Astro.locals.admin) {
+  return new Response("Forbidden", { status: 403 });
+}
+
+const result = await newPlayerPage({
+  request: Astro.request,
+  players: await playerAdminRepository(),
+  clubs: await clubAdminRepository(),
+});
+if (result.kind === "redirect") return Astro.redirect(result.location, 303);
+if (result.kind !== "render") return new Response(null, { status: 500 });
+Astro.response.status = result.status;
+---
+
+<AdminLayout
+  title="Agregar un jugador"
+  backHref={PLAYERS_PATH}
+  backLabel="Jugadores"
+>
+  {
+    result.view.failure === "load" ? (
+      <Alert
+        tone="danger"
+        id="load-failure"
+        title="No se pudo cargar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{PLAYER_FAILURES.load}</p>
+        <Button href={NEW_PLAYER_PATH} class="mt-3">
+          Volver a intentar
+        </Button>
+      </Alert>
+    ) : (
+      <PlayerForm view={result.view} mode="create" />
+    )
+  }
+</AdminLayout>

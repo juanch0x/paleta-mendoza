@@ -1,0 +1,183 @@
+---
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import ErrorSummary from "@/components/admin/ErrorSummary.astro";
+import TextField from "@/components/admin/TextField.astro";
+import {
+  PLAYER_NAME_MAX_LENGTH,
+  type PlayerField,
+} from "@/domain/player-validation";
+import {
+  editPlayerPath,
+  PLAYER_FAILURES,
+  PLAYERS_PATH,
+  type PlayerFormView,
+} from "@/server/admin/players";
+
+// The create and edit form for a player. A plain HTML form posted to the
+// page itself, so it works without JavaScript; `data-astro-reload` keeps
+// Astro's client router out of it.
+//
+// The slug is shown as a read-only "Slug" field with no `name`, so it is
+// never posted: on create the server derives it from the name, on edit it
+// comes from the URL and never changes. On create a small script fills it
+// while the name is typed, with the same `slugify` the server uses.
+
+export interface Props {
+  view: PlayerFormView;
+  mode: "create" | "edit";
+}
+
+const { view, mode } = Astro.props;
+const { values, clubs, errors, failure } = view;
+
+const fieldIds: Record<PlayerField, string> = {
+  name: "field-name",
+  clubId: "field-clubId",
+};
+const errorFor = (field: PlayerField) =>
+  errors.find(error => error.field === field);
+const nameError = errorFor("name");
+const clubError = errorFor("clubId")?.message;
+// A club that is not among the options (unknown, or the clubs could not be
+// read) is still offered, so a failed save never loses the choice.
+const missingClub =
+  values.clubId && !clubs.some(club => club.id === values.clubId)
+    ? values.clubId
+    : undefined;
+---
+
+{
+  failure === "save" && (
+    <Alert
+      tone="danger"
+      id="save-failure"
+      title="No se guardó"
+      autofocus
+      class="mt-6"
+    >
+      <p>{PLAYER_FAILURES.save}</p>
+    </Alert>
+  )
+}
+
+<ErrorSummary
+  errors={errors.map(error => ({
+    fieldId: fieldIds[error.field],
+    message: error.message,
+  }))}
+/>
+
+<form
+  method="post"
+  data-astro-reload
+  novalidate
+  class="mt-2"
+  data-slug-from-name={mode === "create" ? "" : undefined}
+>
+  <TextField
+    name="name"
+    label="Nombre"
+    value={values.name}
+    hint="Nombre y apellido, como se muestra en el sitio. Si ya hay otra persona con el mismo nombre, agregá algo que los distinga, por ejemplo: Juan Pérez (Regatas)."
+    error={nameError?.message}
+    required
+    maxlength={PLAYER_NAME_MAX_LENGTH}
+    autocapitalize="words"
+  >
+    {
+      nameError?.existing && (
+        <a
+          slot="error-detail"
+          href={editPlayerPath(nameError.existing.slug)}
+          class="text-foreground mt-1 block font-normal underline underline-offset-4"
+        >
+          Ver la ficha de {nameError.existing.name}
+        </a>
+      )
+    }
+  </TextField>
+
+  <TextField
+    name="slug"
+    label="Slug"
+    value={values.slug}
+    hint={mode === "create"
+      ? "Se arma solo a partir del nombre cuando guardás, y después no cambia."
+      : "No cambia aunque cambies el nombre, así los enlaces que ya se compartieron siguen funcionando."}
+    readonly
+    spellcheck={false}
+  />
+
+  <div class="mt-6">
+    <label for={fieldIds.clubId} class="block text-lg font-semibold">
+      Club <span class="font-normal">(opcional)</span>
+    </label>
+    {
+      clubError && (
+        <p
+          id="field-clubId-error"
+          class="text-danger mt-1 text-base font-semibold"
+        >
+          {clubError}
+        </p>
+      )
+    }
+    <select
+      id={fieldIds.clubId}
+      name="clubId"
+      aria-invalid={clubError ? "true" : undefined}
+      aria-describedby={clubError ? "field-clubId-error" : undefined}
+      class:list={[
+        "bg-background text-foreground mt-2 block min-h-12 w-full rounded-lg border-2 px-4 py-2 text-lg",
+        clubError ? "border-danger-border" : "border-foreground/40",
+      ]}
+    >
+      <option value="" selected={!values.clubId}>Sin club</option>
+      {
+        clubs.map(club => (
+          <option value={club.id} selected={values.clubId === club.id}>
+            {club.name}
+          </option>
+        ))
+      }
+      {
+        missingClub && (
+          <option value={missingClub} selected>
+            {missingClub}
+          </option>
+        )
+      }
+    </select>
+  </div>
+
+  <div class="mt-8 flex flex-col gap-3 sm:flex-row">
+    <Button type="submit">
+      {mode === "create" ? "Crear jugador" : "Guardar cambios"}
+    </Button>
+    <Button variant="secondary" href={PLAYERS_PATH}>Cancelar</Button>
+  </div>
+</form>
+
+<script>
+  import { slugify } from "@/domain/slug";
+
+  // Create only: fills the read-only Slug field with the slug the server
+  // will derive from the name. The server stays authoritative: the field has
+  // no `name`, so it is never posted.
+  function previewPlayerSlug() {
+    const form = document.querySelector("form[data-slug-from-name]");
+    const name = form?.querySelector<HTMLInputElement>("#field-name");
+    const slug = form?.querySelector<HTMLInputElement>("#field-slug");
+    if (!name || !slug) return;
+
+    const update = () => {
+      slug.value = slugify(name.value);
+    };
+    name.addEventListener("input", update);
+    update();
+  }
+
+  // Runs on the first load and after Astro client-router navigations.
+  document.addEventListener("astro:page-load", previewPlayerSlug);
+</script>
