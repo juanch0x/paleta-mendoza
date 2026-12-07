@@ -7,7 +7,11 @@
  */
 
 import { tournamentDate } from "../domain/archived-tournament.js";
-import { isLowerCategory, type OrderedCategory } from "../domain/categories.js";
+import {
+  isLowerCategory,
+  isOfficialCategory,
+  type OrderedCategory,
+} from "../domain/categories.js";
 import type { Player } from "../domain/player.js";
 import { categoryOn } from "../domain/player-official.js";
 import { parseSets, type ScoringRule } from "../domain/parse-sets.js";
@@ -70,6 +74,38 @@ const categoriesHaveFinal: ArchiveRule = tournament => {
     .map(categoria => `la categoría ${categoria} no tiene final.`);
 };
 
+const categoriesAreOfficial: ArchiveRule = (tournament, context) => {
+  const categorias = new Set([
+    ...(tournament.parejas ?? []).map(pareja => pareja.categoria),
+    ...tournament.partidos.map(partido => partido.categoria),
+  ]);
+  return [...categorias]
+    .filter(categoria => !isOfficialCategory(categoria, context.categories))
+    .map(categoria => `la categoría ${categoria} no es una categoría oficial.`);
+};
+
+/** Players of the tournament whose category history names an unknown category. */
+const playerHistoriesUseOfficialCategories: ArchiveRule = (
+  tournament,
+  context
+) => {
+  const ids = new Set(
+    (tournament.parejas ?? []).flatMap(pareja => pareja.jugadores ?? [])
+  );
+  return context.players
+    .filter(player => ids.has(player.id))
+    .flatMap(player =>
+      (player.categorias ?? [])
+        .filter(
+          entry => !isOfficialCategory(entry.categoria, context.categories)
+        )
+        .map(
+          entry =>
+            `el jugador ${player.id} tiene la categoría ${entry.categoria} desde el ${entry.desde}, que no es una categoría oficial.`
+        )
+    );
+};
+
 const pairsReferenceKnownPlayers: ArchiveRule = (tournament, context) => {
   const known = new Set(context.players.map(player => player.id));
   return (tournament.parejas ?? []).flatMap(pareja => {
@@ -106,7 +142,9 @@ const playersNotBelowOfficialCategory: ArchiveRule = (tournament, context) => {
 export const archiveRules: readonly ArchiveRule[] = [
   matchesHaveScore,
   categoriesHaveFinal,
+  categoriesAreOfficial,
   pairsReferenceKnownPlayers,
+  playerHistoriesUseOfficialCategories,
   playersNotBelowOfficialCategory,
 ];
 

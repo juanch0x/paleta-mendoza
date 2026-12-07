@@ -22,7 +22,10 @@ export const staticClubRepository: ClubRepository = {
 
 /**
  * The official categories as code, in the shape of the D1 `categories` table.
- * Keep it in step with the migrations that insert categories into `drizzle/`.
+ * Keep it in step with the migrations that insert categories into `drizzle/`:
+ * a new category needs a migration with its `INSERT` plus an entry here.
+ * Player histories and archives that name a category missing here fail
+ * validation.
  */
 const STATIC_CATEGORIES: readonly Category[] = [
   { id: "primera", name: "Primera", sortOrder: 10 },
