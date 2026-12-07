@@ -300,6 +300,19 @@ custom migration with `pnpm db:generate --custom --name <name>`, write one
 `src/data/repositories/static.ts`; the parity test fails until both match.
 Never renumber existing orders.
 
+**Players (D1 `players`, `player_categories`, `player_positions`).** The
+player registry is imported from the JSON files in `src/data/jugadores/`
+(public pages still read the JSON). `pnpm db:players:sql` writes
+`.wrangler/seed/players.sql` (gitignored) with `buildPlayerSeedSql` in
+`src/db/seed.ts`; `pnpm db:players:local` and `pnpm db:players:preview` also
+run it. It fails, naming the file, when a category has no `categories` row or
+when an archived pair references a player missing from the registry, and it
+prints the aliases it drops (the schema has no alias column). Every insert
+does nothing on conflict, so running it again never overwrites a row edited
+later. Integer player ids differ between databases; the slug is the stable
+key. `src/data/repositories/players-parity.test.ts` checks that D1 returns the
+same players and the same derived output as the JSON files.
+
 **Never combine the bypass with `astro dev --host`** (or any other way of
 exposing the dev server on the network). The loopback check reads the
 hostname from the request's `Host` header, which anyone who can reach the dev

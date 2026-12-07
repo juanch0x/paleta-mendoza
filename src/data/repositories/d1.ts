@@ -2,12 +2,22 @@ import { asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { normalizeEmail } from "../../db/email.js";
-import { admins, categories, clubs } from "../../db/schema.js";
+import {
+  admins,
+  categories,
+  clubs,
+  playerCategories,
+  playerPositions,
+  players,
+} from "../../db/schema.js";
+import type { CategoriaOficial, PosicionAnual } from "../../domain/player.js";
+import { byNombreOficial } from "../../domain/player-names.js";
 import type {
   AdminRepository,
   CategoryRepository,
   ClubAdminRepository,
   ClubRepository,
+  PlayerRepository,
 } from "./types.js";
 
 /** Clubs backed by the D1 `clubs` table, read through the `DB` binding. */
@@ -30,6 +40,67 @@ export function createD1CategoryRepository(
   return {
     async list() {
       return db.select().from(categories).orderBy(asc(categories.sortOrder));
+    },
+  };
+}
+
+/**
+ * Players backed by the D1 `players`, `player_categories` and
+ * `player_positions` tables, in the domain `Player` shape: `id` holds the
+ * slug and `nombreOficial` the name. Category history is ordered by date and
+ * positions by year; a player with no rows has no `categorias` or
+ * `posiciones`, like a JSON file without them. Players are ordered by name,
+ * as the JSON repository orders them.
+ */
+export function createD1PlayerRepository(
+  database: D1Database
+): PlayerRepository {
+  const db = drizzle(database);
+
+  return {
+    async list() {
+      const [playerRows, categoryRows, positionRows] = await db.batch([
+        db.select().from(players),
+        db
+          .select({
+            playerId: playerCategories.playerId,
+            desde: playerCategories.since,
+            categoria: categories.name,
+          })
+          .from(playerCategories)
+          .innerJoin(categories, eq(categories.id, playerCategories.categoryId))
+          .orderBy(asc(playerCategories.playerId), asc(playerCategories.since)),
+        db
+          .select()
+          .from(playerPositions)
+          .orderBy(asc(playerPositions.playerId), asc(playerPositions.year)),
+      ]);
+
+      const categoriasBy = new Map<number, CategoriaOficial[]>();
+      for (const { playerId, desde, categoria } of categoryRows) {
+        const list = categoriasBy.get(playerId) ?? [];
+        list.push({ desde, categoria });
+        categoriasBy.set(playerId, list);
+      }
+      const posicionesBy = new Map<number, PosicionAnual[]>();
+      for (const { playerId, year, position } of positionRows) {
+        const list = posicionesBy.get(playerId) ?? [];
+        list.push({ anio: year, posicion: position });
+        posicionesBy.set(playerId, list);
+      }
+
+      return playerRows
+        .map(row => {
+          const categorias = categoriasBy.get(row.id);
+          const posiciones = posicionesBy.get(row.id);
+          return {
+            id: row.slug,
+            nombreOficial: row.name,
+            ...(categorias && { categorias }),
+            ...(posiciones && { posiciones }),
+          };
+        })
+        .sort(byNombreOficial);
     },
   };
 }

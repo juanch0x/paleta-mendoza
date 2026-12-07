@@ -1,6 +1,7 @@
 import { getCollection } from "astro:content";
 
 import { loadRegisteredArchives } from "../archives.js";
+import { byNombreOficial } from "../../domain/player-names.js";
 import type {
   ArchivedTournamentRepository,
   ArchiveRecord,
@@ -11,9 +12,7 @@ import type {
 export const jsonPlayerRepository: PlayerRepository = {
   async list() {
     const entries = await getCollection("jugadores");
-    return entries
-      .map(entry => entry.data)
-      .sort((a, b) => a.nombreOficial.localeCompare(b.nombreOficial, "es"));
+    return entries.map(entry => entry.data).sort(byNombreOficial);
   },
 };
 
