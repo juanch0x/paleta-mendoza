@@ -290,6 +290,21 @@ yet. To try it locally: `pnpm db:migrate:local`, `pnpm db:seed:local`,
 `ADMIN_EMAIL=admin@example.com pnpm db:admin:local`, then
 `ADMIN_DEV_BYPASS_EMAIL=admin@example.com` in `.dev.vars`.
 
+**Players admin (`/admin/jugadores`).** Lists players by name with their club
+and the category in effect today (Mendoza), filters by name in the browser
+(without JavaScript the full list shows), and creates and edits a player's
+name and club in D1, like the clubs admin (no delete). The slug is derived
+from the name with `slugify` (`src/domain/slug.ts`, shared with clubs) on
+create and never changes afterwards, so a rename keeps shared profile links
+working. Duplicate names are refused for now: a name whose slug matches
+another player's slug or current name answers "Ya existe un jugador con ese
+nombre" with a link to that player; tell real homonyms apart in the name,
+such as "Juan Pérez (Regatas)". The rules live in
+`src/domain/player-validation.ts` and the request handling in
+`src/server/admin/players.ts`. Category history and positions are not edited
+here yet. Public pages still read the JSON files. To try it locally, also run
+`pnpm db:players:local`.
+
 **Categories (D1 `categories`).** The official categories (Primera 10, Segunda
 20, Tercera 30, Cuarta 40) are inserted by a migration
 (`drizzle/0003_seed_categories.sql`), not by a seed script or the admin, so
