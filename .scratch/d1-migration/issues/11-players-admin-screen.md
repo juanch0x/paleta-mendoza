@@ -29,3 +29,5 @@ Category history and positions are issue 12. No CLI in this issue.
 - [ ] Checked by hand on `astro dev` against local D1 only
 
 ## Comments
+
+- 2026-12-07: Implemented in [PR #40](https://github.com/juanch0x/paleta-mendoza/pull/40) (targets `feat/d1`). Decisions the issue left open: the duplicate-name link goes to the existing player's admin edit page (the public profile still reads JSON, so a player created in D1 has none yet); a name is taken when its slug equals another player's slug or the slug of their current name (a renamed player keeps the old slug); two concurrent renames to the same name are not blocked by the database (only `slug` is UNIQUE).
