@@ -13,7 +13,7 @@ Demotions in annual tables keep today's behavior (a demoted player's earlier row
 
 **Blocked by:** 06
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] No `origen` in the domain types, the collection schema or any player JSON file
 - [ ] Pure function for the derived change (ascenso, descenso, none) with unit tests: first entry, promotion, demotion, two categories apart, unknown category
@@ -26,3 +26,5 @@ Demotions in annual tables keep today's behavior (a demoted player's earlier row
 ## Comments
 
 - Implemented in [PR #38](https://github.com/juanch0x/paleta-mendoza/pull/38), which targets `feat/d1`.
+
+Resolved 2026-12-07: PR #38 merged into `feat/d1`. Code-only change; no migrations.
