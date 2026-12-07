@@ -40,3 +40,19 @@ Integer ids are assigned by each database and may differ between local, preview 
 - [ ] Owner commands for production (backup, migration, import, count check) are written in a comment here, not run by the agent
 
 ## Comments
+
+- 2026-12-07: Implemented in [PR #39](https://github.com/juanch0x/paleta-mendoza/pull/39), which targets `feat/d1`. Waiting for human review and merge.
+  - `erik-castro` merged into `eric-castro`; `/jugadores/erik-castro` is a 301 in Astro `redirects` (like `/mundial/2026`).
+  - `drizzle/0004_create_players.sql` generated and reviewed: RESTRICT on every FK, both CHECKs expressed by drizzle-kit. The `since` CHECK also requires a real date (`date(since) IS since`), like the JSON schema's `isoDate`.
+  - Counts recomputed from the JSON: 84 players, 87 category rows, 84 position rows (as expected).
+  - Applied to local D1 and to `paleta-mendoza-preview` only: 84 / 87 / 84 rows; a second import wrote 0 rows.
+  - Owner commands for production (not run):
+    ```sh
+    npx wrangler d1 export paleta-mendoza --remote --output ./backup-paleta-mendoza-$(date +%Y%m%d).sql
+    npx wrangler d1 migrations list paleta-mendoza --remote      # expect only 0004_create_players.sql pending
+    npx wrangler d1 migrations apply paleta-mendoza --remote
+    pnpm db:players:sql
+    npx wrangler d1 execute paleta-mendoza --remote --file .wrangler/seed/players.sql
+    npx wrangler d1 execute paleta-mendoza --remote --command "SELECT (SELECT count(*) FROM players) AS players, (SELECT count(*) FROM player_categories) AS categories, (SELECT count(*) FROM player_positions) AS positions"
+    # expect 84, 87, 84
+    ```
