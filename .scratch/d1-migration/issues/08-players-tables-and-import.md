@@ -28,7 +28,7 @@ Integer ids are assigned by each database and may differ between local, preview 
 
 **Blocked by:** 06, 07
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] `erik-castro` merged into `eric-castro` (JSON file deleted, archive references and pair names fixed, 301 added); build and archive validation pass
 - [x] Drizzle schema for `players`, `player_categories`, `player_positions`; generated, hand-reviewed migration with `RESTRICT` FKs and the `CHECK`s above
@@ -58,3 +58,4 @@ Integer ids are assigned by each database and may differ between local, preview 
     npx wrangler d1 execute paleta-mendoza --remote --command "SELECT (SELECT count(*) FROM players) AS players, (SELECT count(*) FROM player_categories) AS categories, (SELECT count(*) FROM player_positions) AS positions"
     # expect 84, 87, 84
     ```
+- 2026-12-07: PR #39 merged into `feat/d1` (GitHub Actions was in an outage, so the CI check did not run on the final commit; tests, lint, format and build were run locally). Production: backup exported to `.wrangler/backups/`, `0004_create_players` applied, `players` checked empty, import run. Production counts: 84 players, 87 category rows, 84 position rows, no `erik-castro`.
