@@ -34,6 +34,17 @@ describe("playerSchema", () => {
     ]);
   });
 
+  it("rejects two category entries with the same desde", () => {
+    expect(
+      errorsOf(
+        record([
+          { desde: "2026-01-01", categoria: "Tercera" },
+          { desde: "2026-01-01", categoria: "Segunda" },
+        ])
+      )
+    ).toEqual(["Hay más de una categoría desde la misma fecha."]);
+  });
+
   it("accepts every player file in the registry", () => {
     const directory = path.resolve("src/data/jugadores");
     const invalid = readdirSync(directory).filter(

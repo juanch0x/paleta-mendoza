@@ -44,6 +44,11 @@ export const playerSchema = z.strictObject({
         }),
       })
     )
+    .refine(
+      entries =>
+        new Set(entries.map(entry => entry.desde)).size === entries.length,
+      { error: "Hay más de una categoría desde la misma fecha." }
+    )
     .optional(),
   // One position per year.
   posiciones: z
