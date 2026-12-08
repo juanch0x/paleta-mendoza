@@ -232,26 +232,42 @@ export function findArchivePlayerProblems(
   return archivePlayerRules.flatMap(rule => rule(tournament, context));
 }
 
-/**
- * Throws an ArchiveValidationError naming the tournament and every offending
- * match, category or pair. The player rules run only when the context has
- * `players` (freeze); the site build has no player registry.
- */
-export function validateArchive(
+function throwIfProblems(
   tournament: ArchiveToValidate,
-  context: ArchiveValidationContext | ArchivePlayerContext,
-  scoringRule: ScoringRule
+  problems: readonly string[]
 ): void {
-  const problems = [
-    ...findArchiveProblems(tournament, context, scoringRule),
-    ...("players" in context
-      ? findArchivePlayerProblems(tournament, context)
-      : []),
-  ];
   if (problems.length > 0) {
     throw new ArchiveValidationError(
       `${tournament.slug} (${tournament.nombre})`,
       problems
     );
   }
+}
+
+/**
+ * Throws an ArchiveValidationError naming the tournament and every offending
+ * match or category, with the player-free rules only (the site build, which
+ * has no player registry).
+ */
+export function validateArchive(
+  tournament: ArchiveToValidate,
+  context: ArchiveValidationContext,
+  scoringRule: ScoringRule
+): void {
+  throwIfProblems(
+    tournament,
+    findArchiveProblems(tournament, context, scoringRule)
+  );
+}
+
+/** `validateArchive` plus the player rules, naming every offending pair too (freeze). */
+export function validateArchiveWithPlayers(
+  tournament: ArchiveToValidate,
+  context: ArchivePlayerContext,
+  scoringRule: ScoringRule
+): void {
+  throwIfProblems(tournament, [
+    ...findArchiveProblems(tournament, context, scoringRule),
+    ...findArchivePlayerProblems(tournament, context),
+  ]);
 }
