@@ -117,6 +117,12 @@ export type PlayerHistoryView = {
    * instead of the rows. A posted form is still shown with its values.
    */
   failure?: "load";
+  /**
+   * Set (with status 404) when an edit form named a row that is no longer
+   * stored, such as a stale page after the row was deleted. The player
+   * exists; only the row is gone.
+   */
+  rowGone?: "category" | "position";
 };
 
 type Logger = (message: string) => void;
@@ -287,22 +293,31 @@ export async function categoryEntryPage(
     };
   }
   const { stored, categories } = loaded;
-  // An unknown player, or an edit of an entry that is not there: 404.
   if (!stored) return { kind: "not-found" };
+  const sections = sectionsView(slug, stored, categories);
+  // The player exists but the entry this form edits does not (a stale
+  // page): a 404 about the row, writing nothing.
+  const rowGone = {
+    kind: "render" as const,
+    status: 404,
+    view: { ...sections, rowGone: "category" as const },
+  };
   if (
     currentSince &&
     !stored.categories.some(entry => entry.since === currentSince)
   ) {
-    return { kind: "not-found" };
+    return rowGone;
   }
-
-  const sections = sectionsView(slug, stored, categories);
   const refused = (errors: FieldError<CategoryEntryField>[]) => ({
     kind: "render" as const,
     status: 422,
     view: { ...sections, categoryForm: form(errors) },
   });
 
+  // Read, validate, write: two admins saving at the same moment could
+  // together leave two consecutive entries with the same category. That is
+  // acceptable with a single admin; the primary key still refuses a
+  // duplicate date.
   const validation = validateCategoryEntry(values, {
     history: stored.categories,
     categories,
@@ -324,7 +339,9 @@ export async function categoryEntryPage(
       view: { ...sections, categoryForm: form([], "save") },
     };
   }
-  if (outcome === "not-found") return { kind: "not-found" };
+  if (outcome === "not-found") {
+    return currentSince ? rowGone : { kind: "not-found" };
+  }
   if (outcome === "duplicate") {
     // Someone saved the same date between our check and the write.
     return refused([
@@ -390,14 +407,23 @@ export async function positionEntryPage(
   }
   const { stored, categories } = loaded;
   if (!stored) return { kind: "not-found" };
+  const sections = sectionsView(slug, stored, categories);
+  // The player exists but the year this form edits has no position (a
+  // stale page): a 404 about the row, writing nothing.
+  const rowGone = {
+    kind: "render" as const,
+    status: 404,
+    view: { ...sections, rowGone: "position" as const },
+  };
   if (
     currentYear !== undefined &&
     !stored.positions.some(entry => entry.year === currentYear)
   ) {
-    return { kind: "not-found" };
+    return rowGone;
   }
 
-  const sections = sectionsView(slug, stored, categories);
+  // Read, validate, write: the primary key (player, year) still refuses a
+  // duplicate year when two saves race.
   const validation = validatePositionEntry(values, {
     positions: stored.positions,
     currentYear,
@@ -425,7 +451,9 @@ export async function positionEntryPage(
       view: { ...sections, positionForm: form([], "save") },
     };
   }
-  if (outcome === "not-found") return { kind: "not-found" };
+  if (outcome === "not-found") {
+    return currentYear !== undefined ? rowGone : { kind: "not-found" };
+  }
   if (outcome === "duplicate") {
     // Someone saved the same year between our check and the insert.
     const taken = POSITION_MESSAGES.yearTaken(entry.year);
@@ -451,14 +479,19 @@ export async function positionEntryPage(
 
 /**
  * What a delete confirmation page shows: the row, and why the delete was
- * refused or failed. `row` is absent only when nothing could be read.
+ * refused or failed. `row` is absent only when nothing could be read
+ * (`failure: "load"`, on GET or POST): then nothing was deleted, and the
+ * page offers `retryHref`, the confirmation page of the same row.
  */
 export type DeleteConfirmView<Row> = {
   slug: string;
+  /** The confirmation page (GET) of the requested row. */
+  retryHref: string;
   playerName?: string;
   row?: Row;
   /** Why this delete is not allowed (a rule, not a failure). */
   refusal?: string;
+  /** `"load"`: nothing could be read. `"delete"`: the delete itself failed. */
   failure?: "load" | "delete";
 };
 
@@ -487,9 +520,14 @@ export async function deleteCategoryPage(
 ): Promise<PageResult<DeleteConfirmView<CategoryRowView>>> {
   const { request, url, slug, history, log = defaultLog } = options;
   const posting = isPost(request);
-  const since = posting
-    ? ((await readFields(request, ["since"])).since ?? "")
-    : (url.searchParams.get("desde") ?? "");
+  const since = (
+    posting
+      ? ((await readFields(request, ["since"])).since ?? "")
+      : (url.searchParams.get("desde") ?? "")
+  ).trim();
+  // No date at all names no row: 404 without reading.
+  if (!since) return { kind: "not-found" };
+  const retryHref = deleteCategoryPath(slug, since);
 
   let loaded: Awaited<ReturnType<typeof loadForDelete>>;
   try {
@@ -499,7 +537,7 @@ export async function deleteCategoryPage(
     return {
       kind: "render",
       status: 503,
-      view: { slug, failure: posting ? "delete" : "load" },
+      view: { slug, retryHref, failure: "load" },
     };
   }
   const { stored, categories, playerName } = loaded;
@@ -509,7 +547,7 @@ export async function deleteCategoryPage(
   );
   if (!row) return { kind: "not-found" };
 
-  const view = { slug, playerName, row };
+  const view = { slug, retryHref, playerName, row };
   const check = validateCategoryEntryDelete(since, {
     history: stored.categories,
     categories,
@@ -554,7 +592,10 @@ export async function deletePositionPage(
   const typed = posting
     ? ((await readFields(request, ["year"])).year ?? "")
     : (url.searchParams.get("anio") ?? "");
-  const year = /^\d{1,4}$/.test(typed.trim()) ? Number(typed) : undefined;
+  // A missing, empty or non-numeric year names no row: 404 without reading.
+  if (!/^\d{1,4}$/.test(typed.trim())) return { kind: "not-found" };
+  const year = Number(typed);
+  const retryHref = deletePositionPath(slug, year);
 
   let loaded: Awaited<ReturnType<typeof loadForDelete>>;
   try {
@@ -564,15 +605,15 @@ export async function deletePositionPage(
     return {
       kind: "render",
       status: 503,
-      view: { slug, failure: posting ? "delete" : "load" },
+      view: { slug, retryHref, failure: "load" },
     };
   }
   const { stored, playerName } = loaded;
   if (!stored) return { kind: "not-found" };
   const row = stored.positions.find(entry => entry.year === year);
-  if (!row || year === undefined) return { kind: "not-found" };
+  if (!row) return { kind: "not-found" };
 
-  const view = { slug, playerName, row };
+  const view = { slug, retryHref, playerName, row };
   if (!posting) return { kind: "render", status: 200, view };
 
   let outcome: "deleted" | "not-found";

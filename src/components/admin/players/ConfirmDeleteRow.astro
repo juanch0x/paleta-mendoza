@@ -9,8 +9,8 @@ import { HISTORY_FAILURES } from "@/server/admin/player-history";
 // Reaching it is a plain GET (a link) and never writes; the "Sí, borrar"
 // button posts a small form to the same route, so the delete works without
 // JavaScript and without a confirm() dialog. When the delete is not allowed
-// the page says why and offers no button. Without `details` it is the "no
-// such row" page.
+// the page says why and offers no button. Without `details` (and no
+// failure) it is the "no such row" page.
 
 export interface Props {
   /** What is deleted, such as "esta categoría". */
@@ -25,7 +25,7 @@ export interface Props {
   refusal?: string;
   failure?: "load" | "delete";
   /** The URL to reload when nothing could be read. */
-  retryHref: string;
+  retryHref?: string;
 }
 
 const {
@@ -41,7 +41,9 @@ const {
 ---
 
 {
-  failure === "load" ? (
+  // Any failure without a row (a failed read, on GET or POST) is never "no
+  // such row": nothing was deleted, and the page offers a retry.
+  failure !== undefined && !details ? (
     <AdminLayout
       title={`Borrar ${what}`}
       backHref={PLAYERS_PATH}
@@ -54,10 +56,12 @@ const {
         autofocus
         class="mt-6"
       >
-        <p>{HISTORY_FAILURES.load}</p>
-        <Button href={retryHref} class="mt-3">
-          Volver a intentar
-        </Button>
+        <p>{HISTORY_FAILURES.load} No se borró nada.</p>
+        {retryHref && (
+          <Button href={retryHref} class="mt-3">
+            Volver a intentar
+          </Button>
+        )}
       </Alert>
     </AdminLayout>
   ) : !details ? (

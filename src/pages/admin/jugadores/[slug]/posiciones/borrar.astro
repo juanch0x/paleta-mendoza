@@ -6,10 +6,7 @@ import {
   playerAdminRepository,
   playerHistoryRepository,
 } from "@/server/admin/database";
-import {
-  deletePositionPage,
-  deletePositionPath,
-} from "@/server/admin/player-history";
+import { deletePositionPage } from "@/server/admin/player-history";
 import { editPlayerPath } from "@/server/admin/players";
 
 // Rendered on demand behind src/middleware.ts (admin login + `admins`, and
@@ -34,16 +31,12 @@ if (result.kind === "redirect") return Astro.redirect(result.location, 303);
 Astro.response.status = result.kind === "render" ? result.status : 404;
 const view = result.kind === "render" ? result.view : undefined;
 const row = view?.row;
-const typedYear = Number(Astro.url.searchParams.get("anio"));
 ---
 
 <ConfirmDeleteRow
   what="esta posición"
   backHref={`${editPlayerPath(slug)}#posiciones`}
-  retryHref={deletePositionPath(
-    slug,
-    Number.isInteger(typedYear) ? typedYear : undefined
-  )}
+  retryHref={view?.retryHref}
   playerName={view?.playerName}
   details={row && [
     { label: "Año", value: String(row.year) },

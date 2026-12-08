@@ -6,10 +6,7 @@ import {
   playerAdminRepository,
   playerHistoryRepository,
 } from "@/server/admin/database";
-import {
-  deleteCategoryPage,
-  deleteCategoryPath,
-} from "@/server/admin/player-history";
+import { deleteCategoryPage } from "@/server/admin/player-history";
 import { editPlayerPath } from "@/server/admin/players";
 
 // Rendered on demand behind src/middleware.ts (admin login + `admins`, and
@@ -40,10 +37,7 @@ const changeLabel = { ascenso: "Ascenso", descenso: "Descenso", none: "" };
 <ConfirmDeleteRow
   what="esta categoría"
   backHref={`${editPlayerPath(slug)}#categorias`}
-  retryHref={deleteCategoryPath(
-    slug,
-    Astro.url.searchParams.get("desde") ?? ""
-  )}
+  retryHref={view?.retryHref}
   playerName={view?.playerName}
   details={row && [
     { label: "Desde", value: displayDate(row.since) },

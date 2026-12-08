@@ -16,7 +16,8 @@ import {
 // positions. Rendered by the edit route and, when one of their forms is
 // refused or fails, by the categories and positions routes, so every other
 // form on the page keeps working. Without `player` it is the "no such
-// player" page.
+// player" page; with `history.rowGone` it is the "no such row" page (a
+// stale form named a row that is no longer stored; the player exists).
 
 export interface Props {
   slug: string;
@@ -25,6 +26,10 @@ export interface Props {
 }
 
 const { slug, player, history } = Astro.props;
+const rowGoneSection =
+  history?.rowGone === "position" ? "posiciones" : "categorias";
+// The player's name, unless it could not be read.
+const playerName = player?.values.name || "este jugador";
 ---
 
 {
@@ -38,6 +43,20 @@ const { slug, player, history } = Astro.props;
         No hay ningún jugador con el slug «{slug}». Volvé a la lista y elegilo
         desde ahí.
       </p>
+    </AdminLayout>
+  ) : history?.rowGone ? (
+    <AdminLayout
+      title="No encontramos esa fila"
+      backHref={editPlayerPath(slug)}
+      backLabel="Volver al jugador"
+    >
+      <p class="mt-6">
+        La fila que querías cambiar de {playerName} ya no existe: puede que ya
+        la hayan borrado o cambiado. No se guardó nada.
+      </p>
+      <Button href={`${editPlayerPath(slug)}#${rowGoneSection}`} class="mt-6">
+        Volver a {playerName}
+      </Button>
     </AdminLayout>
   ) : (
     <AdminLayout

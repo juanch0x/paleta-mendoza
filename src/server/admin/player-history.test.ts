@@ -398,7 +398,7 @@ describe("categoryEntryPage", () => {
     });
   });
 
-  it("answers 404 for an edit of an entry that does not exist, writing nothing", async () => {
+  it("answers a 404 about the row (not the player) for an edit of an entry that does not exist, writing nothing", async () => {
     const db = fakeDb();
 
     const result = await categoryEntryPage({
@@ -411,7 +411,11 @@ describe("categoryEntryPage", () => {
       }),
     });
 
-    expect(result).toEqual({ kind: "not-found" });
+    expect(result).toMatchObject({
+      kind: "render",
+      status: 404,
+      view: { slug: SLUG, rowGone: "category" },
+    });
     expect(db.writes).toEqual([]);
   });
 
@@ -594,7 +598,7 @@ describe("positionEntryPage", () => {
     expect(db.writes).toEqual([]);
   });
 
-  it("answers 404 for an edit of a year without a position", async () => {
+  it("answers a 404 about the row (not the player) for an edit of a year without a position", async () => {
     const db = fakeDb();
 
     const result = await positionEntryPage({
@@ -606,7 +610,11 @@ describe("positionEntryPage", () => {
       }),
     });
 
-    expect(result).toEqual({ kind: "not-found" });
+    expect(result).toMatchObject({
+      kind: "render",
+      status: 404,
+      view: { slug: SLUG, rowGone: "position" },
+    });
     expect(db.writes).toEqual([]);
   });
 
@@ -674,6 +682,8 @@ describe("deleteCategoryPage", () => {
       status: 200,
       view: {
         slug: SLUG,
+        retryHref:
+          "/admin/jugadores/agustin-flores/categorias/borrar?desde=2026-08-28",
         playerName: "Agustín Flores",
         row: {
           since: "2026-08-28",
@@ -786,6 +796,31 @@ describe("deleteCategoryPage", () => {
     expect(db.writes).toEqual([]);
   });
 
+  it("answers 503 with a retry (not a 404) when the read fails on POST, deleting nothing", async () => {
+    const db = fakeDb();
+    db.state.fails = true;
+
+    const result = await deleteCategoryPage({
+      ...db,
+      ...silent,
+      slug: SLUG,
+      url: confirmUrl("2026-08-28"),
+      request: deleteRequest("2026-08-28"),
+    });
+
+    expect(result).toEqual({
+      kind: "render",
+      status: 503,
+      view: {
+        slug: SLUG,
+        retryHref:
+          "/admin/jugadores/agustin-flores/categorias/borrar?desde=2026-08-28",
+        failure: "load",
+      },
+    });
+    expect(db.rows.get(SLUG)?.categories).toHaveLength(3);
+  });
+
   it("answers 503 with the row when the delete fails", async () => {
     const db = fakeDb();
     db.state.failsOnWrite = true;
@@ -824,6 +859,8 @@ describe("deletePositionPage", () => {
       status: 200,
       view: {
         slug: SLUG,
+        retryHref:
+          "/admin/jugadores/agustin-flores/posiciones/borrar?anio=2025",
         playerName: "Agustín Flores",
         row: { year: 2025, position: "zaguero" },
       },
@@ -882,7 +919,59 @@ describe("deletePositionPage", () => {
     expect(result).toEqual({
       kind: "render",
       status: 503,
-      view: { slug: SLUG, failure: "load" },
+      view: {
+        slug: SLUG,
+        retryHref:
+          "/admin/jugadores/agustin-flores/posiciones/borrar?anio=2025",
+        failure: "load",
+      },
     });
   });
+
+  it("answers 503 with a retry (not a 404) when the read fails on POST, deleting nothing", async () => {
+    const db = fakeDb();
+    db.state.fails = true;
+
+    const result = await deletePositionPage({
+      ...db,
+      ...silent,
+      slug: SLUG,
+      url: confirmUrl(2025),
+      request: post(deletePositionPath(SLUG, 2025), { year: "2025" }),
+    });
+
+    expect(result).toEqual({
+      kind: "render",
+      status: 503,
+      view: {
+        slug: SLUG,
+        retryHref:
+          "/admin/jugadores/agustin-flores/posiciones/borrar?anio=2025",
+        failure: "load",
+      },
+    });
+    expect(db.rows.get(SLUG)?.positions).toHaveLength(2);
+  });
+
+  it.each([null, "", "0x7"])(
+    "answers 404 on GET for ?anio=%j without reading",
+    async anio => {
+      const db = fakeDb();
+      db.state.fails = true;
+      const path =
+        anio === null
+          ? deletePositionPath(SLUG)
+          : `${deletePositionPath(SLUG)}?anio=${anio}`;
+
+      const result = await deletePositionPage({
+        ...db,
+        ...silent,
+        slug: SLUG,
+        url: new URL(`${ORIGIN}${path}`),
+        request: get(path),
+      });
+
+      expect(result).toEqual({ kind: "not-found" });
+    }
+  );
 });
