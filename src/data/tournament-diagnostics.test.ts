@@ -447,9 +447,11 @@ describe("diagnosePlayerRegistry", () => {
             categoria: "Segunda",
           },
         ],
+        // A position holds from its year on, so only a later row leaves
+        // 2026 without one.
         posiciones: [
           {
-            anio: 2025,
+            anio: 2027,
             posicion: "zaguero" as const,
           },
         ],

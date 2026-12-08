@@ -10,6 +10,7 @@ import {
   categoryHistory,
   categoryOn,
   describeCategoryChange,
+  positionIn,
 } from "./player-official.js";
 
 const categories = [
@@ -42,6 +43,35 @@ describe("categoryOn", () => {
     expect(categoryOn(promoted, "2025-12-31")).toBeUndefined();
     expect(
       categoryOn({ id: "beto-beta", nombreOficial: "Beto Beta" }, "2026-05-01")
+    ).toBeUndefined();
+  });
+});
+
+describe("positionIn", () => {
+  const changed: Player = {
+    id: "ana-alfa",
+    nombreOficial: "Ana Alfa",
+    // Unordered on purpose.
+    posiciones: [
+      { anio: 2028, posicion: "delantero" },
+      { anio: 2025, posicion: "zaguero" },
+    ],
+  };
+
+  it("returns the latest row on or before the year: a row holds from its year on", () => {
+    expect(positionIn(changed, 2025)?.posicion).toBe("zaguero");
+    expect(positionIn(changed, 2027)).toEqual({
+      anio: 2025,
+      posicion: "zaguero",
+    });
+    expect(positionIn(changed, 2028)?.posicion).toBe("delantero");
+    expect(positionIn(changed, 2030)?.posicion).toBe("delantero");
+  });
+
+  it("has no position before the first row or without rows", () => {
+    expect(positionIn(changed, 2024)).toBeUndefined();
+    expect(
+      positionIn({ id: "beto-beta", nombreOficial: "Beto Beta" }, 2026)
     ).toBeUndefined();
   });
 });

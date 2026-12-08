@@ -22,12 +22,21 @@ export function categoryOn(
   return current;
 }
 
-/** The player's position for `anio`, if recorded. */
+/**
+ * The player's position in effect in `anio`: a row holds from its year on,
+ * so this is the latest row whose `anio` is on or before `anio`, like
+ * `categoryOn`. Undefined when none applies.
+ */
 export function positionIn(
-  player: Player,
+  player: Partial<Player>,
   anio: number
 ): PosicionAnual | undefined {
-  return player.posiciones?.find(entry => entry.anio === anio);
+  let current: PosicionAnual | undefined;
+  for (const entry of player.posiciones ?? []) {
+    if (entry.anio > anio) continue;
+    if (!current || entry.anio >= current.anio) current = entry;
+  }
+  return current;
 }
 
 export type OfficialProfile = {
