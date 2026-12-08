@@ -34,7 +34,7 @@ export default defineConfig({
     "/mundial/2026": "/posts/comenzo-mundial-pelota-vasca-2026/",
     // erik-castro was a duplicate registry entry for Eric Castro (merged in
     // the D1 player import, issue 08). Keep old links working.
-    "/jugadores/erik-castro": "/jugadores/eric-castro",
+    "/jugadores/erik-castro": "/jugadores/eric-castro/",
   },
   integrations: [
     react(),
