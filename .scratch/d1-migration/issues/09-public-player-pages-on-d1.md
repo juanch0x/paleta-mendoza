@@ -20,7 +20,7 @@ Pages that move to `prerender = false` and read players and categories through t
 
 **Blocked by:** 08
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] The five routes above render on demand from D1; no page reads `jsonPlayerRepository` any more (the parity test still may)
 - [ ] Every URL the static build produced for `/jugadores/*` and `/estadisticas/*` answers 200 on demand with the same main content (a test or script compares them, ignoring the "today" values); unknown players, periods and categories answer 404
@@ -41,3 +41,4 @@ Pages that move to `prerender = false` and read players and categories through t
   - Search: Pagefind only indexes blog posts (`data-pagefind-body`); player pages were never indexed.
   - Still open: the CPU capture on the Preview from the dashboard, and the hand check of an admin edit on the Preview.
 - 2026-12-08: Review fixes on PR #42 (approved by the owner). On-demand pages answer only at their trailing-slash URL (301 from the other form, query kept), and canonicals, links and the erik-castro 301 use it. A failed D1 read shows an uncached friendly error page (500) or, for `registro.json` and the sitemap, an uncached 503, with no error detail. Since aliases were dropped (issue 08), the Sheets diagnostics now warn about "Lucas Vives", "Armando Masetto", "Manolo Masetoo" and "Mario Cuevas" as unknown names.
+- 2026-12-08: PR #42 merged into `feat/d1` after the owner tested the preview. No migration; nothing to run in production.
