@@ -192,7 +192,7 @@ export const CATEGORY_ENTRY_MESSAGES = {
   sameAsNeighbour: (category: string, first: string, second: string) =>
     `Quedarían dos filas seguidas con ${category} (desde el ${first} y desde el ${second}), y eso no es ni ascenso ni descenso. Elegí otra categoría u otra fecha.`,
   deleteLeavesSame: (category: string, first: string, second: string) =>
-    `No se puede borrar: quedarían dos filas seguidas con ${category} (desde el ${first} y desde el ${second}). Primero cambiá la categoría de la fila desde el ${second}, o borrala.`,
+    `Si la borrás quedarían dos filas seguidas con ${category} (desde el ${first} y desde el ${second}). Primero cambiá la categoría de la fila desde el ${second}, o borrala.`,
 } as const;
 
 /** `YYYY-MM-DD` as `DD/MM/YYYY`, as the admin shows dates. */

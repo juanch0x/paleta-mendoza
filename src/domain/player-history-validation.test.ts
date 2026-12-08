@@ -267,7 +267,7 @@ describe("validateCategoryEntryDelete", () => {
       ),
     });
     expect(CATEGORY_ENTRY_MESSAGES.deleteLeavesSame("Cuarta", "a", "b")).toBe(
-      "No se puede borrar: quedarían dos filas seguidas con Cuarta (desde el a y desde el b). Primero cambiá la categoría de la fila desde el b, o borrala."
+      "Si la borrás quedarían dos filas seguidas con Cuarta (desde el a y desde el b). Primero cambiá la categoría de la fila desde el b, o borrala."
     );
   });
 

@@ -255,7 +255,7 @@ describe("categoryEntryPage", () => {
 
     expect(result).toEqual({
       kind: "redirect",
-      location: `${EDIT}?guardado=categoria-agregada#categorias`,
+      location: `${EDIT}?guardado=categoria-agregada`,
     });
     expect(db.rows.get(SLUG)?.categories).toContainEqual({
       since: "2027-03-01",
@@ -278,7 +278,7 @@ describe("categoryEntryPage", () => {
 
     expect(result).toEqual({
       kind: "redirect",
-      location: `${EDIT}?guardado=categoria-guardada#categorias`,
+      location: `${EDIT}?guardado=categoria-guardada`,
     });
     expect(db.writes).toEqual([`update category ${SLUG} 2026-08-28`]);
     expect(db.rows.get(SLUG)?.categories.at(-1)).toEqual({
@@ -516,7 +516,7 @@ describe("positionEntryPage", () => {
 
     expect(result).toEqual({
       kind: "redirect",
-      location: `${EDIT}?guardado=posicion-agregada#posiciones`,
+      location: `${EDIT}?guardado=posicion-agregada`,
     });
     expect(db.rows.get(SLUG)?.positions).toContainEqual({
       year: 2027,
@@ -539,7 +539,7 @@ describe("positionEntryPage", () => {
 
     expect(result).toEqual({
       kind: "redirect",
-      location: `${EDIT}?guardado=posicion-guardada#posiciones`,
+      location: `${EDIT}?guardado=posicion-guardada`,
     });
     expect(db.writes).toEqual([`update position ${SLUG} 2025`]);
     expect(db.rows.get(SLUG)?.positions).toContainEqual({
@@ -698,7 +698,7 @@ describe("deleteCategoryPage", () => {
 
     expect(result).toEqual({
       kind: "redirect",
-      location: `${EDIT}?guardado=categoria-borrada#categorias`,
+      location: `${EDIT}?guardado=categoria-borrada`,
     });
     expect(db.rows.get(SLUG)?.categories.map(e => e.since)).toEqual([
       "2025-01-01",
@@ -843,7 +843,7 @@ describe("deletePositionPage", () => {
 
     expect(result).toEqual({
       kind: "redirect",
-      location: `${EDIT}?guardado=posicion-borrada#posiciones`,
+      location: `${EDIT}?guardado=posicion-borrada`,
     });
     expect(db.rows.get(SLUG)?.positions).toEqual([
       { year: 2026, position: "delantero" },

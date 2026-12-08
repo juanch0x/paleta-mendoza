@@ -67,11 +67,13 @@ export type SavedNotice = keyof typeof SAVED_NOTICES;
 const isSavedNotice = (value: string | null): value is SavedNotice =>
   value !== null && Object.hasOwn(SAVED_NOTICES, value);
 
-/** Where a successful write goes: the edit page, at the changed section. */
+/**
+ * Where a successful write goes: the edit page with a notice. No `#section`
+ * fragment: browsers skip `autofocus` when the URL has one, and the notice's
+ * autofocus is what scrolls to the changed section and announces the save.
+ */
 const savedLocation = (slug: string, notice: SavedNotice) =>
-  `${editPlayerPath(slug)}?guardado=${notice}#${
-    notice.startsWith("categoria") ? "categorias" : "posiciones"
-  }`;
+  `${editPlayerPath(slug)}?guardado=${notice}`;
 
 /** An entry of the history as listed: oldest first, with its change. */
 export type CategoryRowView = CategoryEntry & {
