@@ -1,11 +1,12 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { PlatformProxy } from "wrangler";
 
 import { createMigratedLocalD1 } from "../tests/local-d1";
 
 // Fixture ids: tournament 1 (finished) and 2 (draft) at Regatas; players 1-6.
 // Pair 1 = (1, 2) and pair 2 = (3, 4) in tournament 1 Tercera; pair 3 = (1, 2)
-// in tournament 2 Tercera; pair 4 = (5, 6) in tournament 1 Cuarta.
+// in tournament 2 Tercera; pair 4 = (5, 6) in tournament 1 Cuarta. Match 1 is
+// a finished grupo match of pairs 1 and 2. Every test starts from this state.
 const SETUP = [
   "INSERT INTO clubs (id, name, logo_path) VALUES ('regatas', 'Regatas', '/r.png')",
   ...[1, 2, 3, 4, 5, 6].map(
@@ -21,12 +22,23 @@ const SETUP = [
   "INSERT INTO matches (tournament_id, category_id, stage_id, number, zone, scheduled_at, sets, side_a_pair_id, side_b_pair_id) VALUES (1, 'tercera', 'grupo', 1, 'A', '2026-03-07T10:30', '[[12,5],[12,3]]', 1, 2)",
 ];
 
+// Children first, so RESTRICT never fires. Stages and categories are seeded by
+// migrations and no test changes them.
+const RESET = [
+  "DELETE FROM matches",
+  "DELETE FROM pairs",
+  "DELETE FROM tournaments",
+  "DELETE FROM players",
+  "DELETE FROM clubs",
+];
+
 /** An insert into `matches` for tournament 1 Tercera with the given columns. */
 function matchInsert(columns: Record<string, string | number | null>) {
   const row: Record<string, string | number | null> = {
     tournament_id: 1,
     category_id: "tercera",
     stage_id: "semifinal",
+    number: 100,
     ...columns,
   };
   const values = Object.values(row).map(value =>
@@ -48,8 +60,11 @@ describe("stages, tournaments, pairs and matches (migrated local D1)", () => {
 
   beforeAll(async () => {
     proxy = await createMigratedLocalD1();
-    for (const sql of SETUP) await run(sql);
   }, 30_000);
+
+  beforeEach(async () => {
+    for (const sql of [...RESET, ...SETUP]) await run(sql);
+  });
 
   afterAll(async () => {
     await proxy?.dispose();
@@ -79,19 +94,22 @@ describe("stages, tournaments, pairs and matches (migrated local D1)", () => {
   });
 
   describe("tournaments", () => {
-    it("defaults to draft with the federation scoring", async () => {
-      const row = await first<{ status: string; scoring: string }>(
-        "SELECT status, scoring FROM tournaments WHERE id = 2"
-      );
+    it("defaults to draft with the federation scoring and no delay", async () => {
+      const row = await first<{
+        status: string;
+        scoring: string;
+        delay_minutes: number | null;
+      }>("SELECT status, scoring, delay_minutes FROM tournaments WHERE id = 2");
       expect(row).toEqual({
         status: "draft",
         scoring: '{"bestOf":3,"targets":[12,12,7]}',
+        delay_minutes: null,
       });
     });
 
     it("refuses a second in_progress tournament", async () => {
       await run(
-        "INSERT INTO tournaments (id, slug, name, club_id, status) VALUES (10, 'en-curso', 'En curso', 'regatas', 'in_progress')"
+        "INSERT INTO tournaments (slug, name, club_id, status) VALUES ('en-curso', 'En curso', 'regatas', 'in_progress')"
       );
       await expect(
         run(
@@ -101,7 +119,6 @@ describe("stages, tournaments, pairs and matches (migrated local D1)", () => {
       await expect(
         run("UPDATE tournaments SET status = 'in_progress' WHERE id = 2")
       ).rejects.toThrow(/UNIQUE constraint failed: tournaments.status/);
-      await run("UPDATE tournaments SET status = 'finished' WHERE id = 10");
     });
 
     it("accepts several draft and finished tournaments", async () => {
@@ -113,22 +130,40 @@ describe("stages, tournaments, pairs and matches (migrated local D1)", () => {
       );
     });
 
-    it("refuses an unknown status, invalid scoring JSON or a negative delay", async () => {
+    it("refuses an unknown status", async () => {
       await expect(
         run(
-          "INSERT INTO tournaments (slug, name, club_id, status) VALUES ('x1', 'X', 'regatas', 'live')"
+          "INSERT INTO tournaments (slug, name, club_id, status) VALUES ('x', 'X', 'regatas', 'live')"
         )
       ).rejects.toThrow(/CHECK constraint failed: tournaments_status/);
-      await expect(
-        run(
-          "INSERT INTO tournaments (slug, name, club_id, scoring) VALUES ('x2', 'X', 'regatas', '{bestOf:3')"
-        )
-      ).rejects.toThrow(/CHECK constraint failed: tournaments_scoring_json/);
-      await expect(
-        run(
-          "INSERT INTO tournaments (slug, name, club_id, delay_minutes) VALUES ('x3', 'X', 'regatas', -5)"
-        )
-      ).rejects.toThrow(/CHECK constraint failed: tournaments_delay_minutes/);
+    });
+
+    it("refuses scoring that is invalid JSON or not a JSON object", async () => {
+      for (const scoring of ["{bestOf:3", "[12,12,7]", "3", '"bestOf"']) {
+        await expect(
+          run(
+            `INSERT INTO tournaments (slug, name, club_id, scoring) VALUES ('x', 'X', 'regatas', '${scoring}')`
+          )
+        ).rejects.toThrow(/CHECK constraint failed: tournaments_scoring_json/);
+      }
+    });
+
+    it("refuses a negative, fractional or text delay", async () => {
+      for (const delay of ["-5", "2.5", "'diez'"]) {
+        await expect(
+          run(
+            `INSERT INTO tournaments (slug, name, club_id, delay_minutes) VALUES ('x', 'X', 'regatas', ${delay})`
+          )
+        ).rejects.toThrow(/CHECK constraint failed: tournaments_delay_minutes/);
+      }
+    });
+
+    it("accepts a delay of zero or more whole minutes", async () => {
+      await run(
+        "INSERT INTO tournaments (slug, name, club_id, delay_minutes) VALUES ('a-tiempo', 'A tiempo', 'regatas', 0)"
+      );
+      await run("UPDATE tournaments SET delay_minutes = 25 WHERE id = 2");
+      await run("UPDATE tournaments SET delay_minutes = NULL WHERE id = 2");
     });
 
     it("refuses a duplicate slug or an unknown club", async () => {
@@ -139,7 +174,7 @@ describe("stages, tournaments, pairs and matches (migrated local D1)", () => {
       ).rejects.toThrow(/UNIQUE constraint failed: tournaments.slug/);
       await expect(
         run(
-          "INSERT INTO tournaments (slug, name, club_id) VALUES ('x4', 'X', 'nadie')"
+          "INSERT INTO tournaments (slug, name, club_id) VALUES ('x', 'X', 'nadie')"
         )
       ).rejects.toThrow(/FOREIGN KEY constraint failed/);
     });
@@ -170,19 +205,32 @@ describe("stages, tournaments, pairs and matches (migrated local D1)", () => {
       ).rejects.toThrow(ONE_PAIR_PER_PLAYER);
     });
 
-    it("refuses a player in two pairs of the same tournament and category on update", async () => {
+    it("refuses an update that gives a pair a player of another pair", async () => {
       // Pair 1 (1, 2) takes player 3, who is in pair 2.
       await expect(
         run("UPDATE pairs SET player_2_id = 3 WHERE id = 1")
       ).rejects.toThrow(ONE_PAIR_PER_PLAYER);
-      // Moving a pair into a category where one of its players already plays.
+    });
+
+    it("refuses moving a pair into a category where one of its players already plays", async () => {
       await run(
         "INSERT INTO pairs (id, tournament_id, category_id, player_1_id, player_2_id) VALUES (5, 1, 'segunda', 5, 2)"
       );
+      // Player 5 is in pair 4, tournament 1 Cuarta.
       await expect(
         run("UPDATE pairs SET category_id = 'cuarta' WHERE id = 5")
       ).rejects.toThrow(ONE_PAIR_PER_PLAYER);
-      await run("DELETE FROM pairs WHERE id = 5");
+    });
+
+    it("refuses moving a pair into a tournament where one of its players already plays", async () => {
+      await run(
+        "INSERT INTO pairs (tournament_id, category_id, player_1_id, player_2_id) VALUES (2, 'cuarta', 5, 3)"
+      );
+      // Pair 4 (5, 6) moves from tournament 1 Cuarta to tournament 2 Cuarta,
+      // where player 5 now plays.
+      await expect(
+        run("UPDATE pairs SET tournament_id = 2 WHERE id = 4")
+      ).rejects.toThrow(ONE_PAIR_PER_PLAYER);
     });
 
     it("accepts a player in two categories of one tournament", async () => {
@@ -195,9 +243,25 @@ describe("stages, tournaments, pairs and matches (migrated local D1)", () => {
       await run(
         "UPDATE pairs SET player_1_id = 2, player_2_id = 1, zone = 'B' WHERE id = 1"
       );
+    });
+
+    it("accepts an upsert of a pair with its own players", async () => {
       await run(
-        "UPDATE pairs SET player_1_id = 1, player_2_id = 2, zone = 'A' WHERE id = 1"
+        "INSERT INTO pairs (id, tournament_id, category_id, zone, player_1_id, player_2_id) VALUES (1, 1, 'tercera', 'B', 2, 1) ON CONFLICT(id) DO UPDATE SET zone = excluded.zone, player_1_id = excluded.player_1_id, player_2_id = excluded.player_2_id"
       );
+      const row = await first<{ zone: string; player_1_id: number }>(
+        "SELECT zone, player_1_id FROM pairs WHERE id = 1"
+      );
+      expect(row).toEqual({ zone: "B", player_1_id: 2 });
+    });
+
+    it("refuses an upsert of a pair that takes a player of another pair", async () => {
+      // Pair 1 (1, 2) upserted as (1, 3); player 3 is in pair 2.
+      await expect(
+        run(
+          "INSERT INTO pairs (id, tournament_id, category_id, zone, player_1_id, player_2_id) VALUES (1, 1, 'tercera', 'A', 1, 3) ON CONFLICT(id) DO UPDATE SET player_2_id = excluded.player_2_id"
+        )
+      ).rejects.toThrow(ONE_PAIR_PER_PLAYER);
     });
 
     it("refuses a zone of two characters or not A-Z, 0-9", async () => {
@@ -226,35 +290,23 @@ describe("stages, tournaments, pairs and matches (migrated local D1)", () => {
       // Pair 3 is in tournament 2; pair 4 is in Cuarta.
       for (const side of [3, 4]) {
         await expect(
-          run(
-            matchInsert({
-              number: 100,
-              side_a_pair_id: side,
-              side_b_pair_id: 2,
-            })
-          )
+          run(matchInsert({ side_a_pair_id: side, side_b_pair_id: 2 }))
         ).rejects.toThrow(/FOREIGN KEY constraint failed/);
         await expect(
-          run(
-            matchInsert({
-              number: 100,
-              side_a_pair_id: 1,
-              side_b_pair_id: side,
-            })
-          )
+          run(matchInsert({ side_a_pair_id: 1, side_b_pair_id: side }))
         ).rejects.toThrow(/FOREIGN KEY constraint failed/);
       }
     });
 
     it("refuses equal sides", async () => {
       await expect(
-        run(matchInsert({ number: 101, side_a_pair_id: 1, side_b_pair_id: 1 }))
+        run(matchInsert({ side_a_pair_id: 1, side_b_pair_id: 1 }))
       ).rejects.toThrow(/CHECK constraint failed: matches_distinct_sides/);
     });
 
     it("refuses sets with a NULL side", async () => {
       await expect(
-        run(matchInsert({ number: 102, side_a_pair_id: 1, sets: "[[12,5]]" }))
+        run(matchInsert({ side_a_pair_id: 1, sets: "[[12,5]]" }))
       ).rejects.toThrow(/CHECK constraint failed: matches_sets_need_sides/);
       await expect(
         run("UPDATE matches SET side_b_pair_id = NULL WHERE number = 1")
@@ -264,37 +316,37 @@ describe("stages, tournaments, pairs and matches (migrated local D1)", () => {
     it("refuses sets that are not a JSON array", async () => {
       for (const sets of ['{"a":1}', "12-5 12-3", "7"]) {
         await expect(
-          run(
-            matchInsert({
-              number: 103,
-              side_a_pair_id: 1,
-              side_b_pair_id: 2,
-              sets,
-            })
-          )
+          run(matchInsert({ side_a_pair_id: 1, side_b_pair_id: 2, sets }))
         ).rejects.toThrow(/CHECK constraint failed: matches_sets_json_array/);
       }
     });
 
-    it("refuses a scheduled_at that is not YYYY-MM-DDTHH:MM", async () => {
+    it("refuses a scheduled_at that is not a real YYYY-MM-DDTHH:MM", async () => {
       for (const scheduledAt of [
-        "2026-03-07 10:30",
-        "2026-03-07T9:30",
-        "07/03/2026T10:30",
+        "2026-02-30T10:00",
+        "2026-13-01T10:00",
+        "2026-03-07T29:30",
+        "2026-03-07T10:30Z",
         "2026-03-07T10:30:00",
+        "",
+        "2026-3-07T10:30",
+        "2026-03-07 10:30",
         "2026-03-07",
       ]) {
         await expect(
-          run(matchInsert({ number: 104, scheduled_at: scheduledAt }))
+          run(matchInsert({ scheduled_at: scheduledAt }))
         ).rejects.toThrow(/CHECK constraint failed: matches_scheduled_at/);
       }
+    });
+
+    it("accepts a YYYY-MM-DDTHH:MM scheduled_at", async () => {
+      await run(matchInsert({ scheduled_at: "2026-03-07T10:30" }));
     });
 
     it("refuses a grupo match without zone", async () => {
       await expect(
         run(
           matchInsert({
-            number: 105,
             stage_id: "grupo",
             side_a_pair_id: 1,
             side_b_pair_id: 2,
@@ -305,14 +357,14 @@ describe("stages, tournaments, pairs and matches (migrated local D1)", () => {
 
     it("refuses a zone of two characters", async () => {
       await expect(
-        run(matchInsert({ number: 106, stage_id: "grupo", zone: "AB" }))
+        run(matchInsert({ stage_id: "grupo", zone: "AB" }))
       ).rejects.toThrow(/CHECK constraint failed: matches_zone/);
     });
 
     it("refuses an unknown stage", async () => {
-      await expect(
-        run(matchInsert({ number: 107, stage_id: "octavos" }))
-      ).rejects.toThrow(/FOREIGN KEY constraint failed/);
+      await expect(run(matchInsert({ stage_id: "octavos" }))).rejects.toThrow(
+        /FOREIGN KEY constraint failed/
+      );
     });
 
     it("refuses a duplicate number in the same tournament", async () => {
@@ -322,9 +374,9 @@ describe("stages, tournaments, pairs and matches (migrated local D1)", () => {
     });
 
     it("accepts a knockout match with NULL sides and no sets", async () => {
-      await run(matchInsert({ number: 200, stage_id: "final" }));
+      await run(matchInsert({ stage_id: "final" }));
       const row = await first<{ version: number }>(
-        "SELECT version FROM matches WHERE tournament_id = 1 AND number = 200"
+        "SELECT version FROM matches WHERE tournament_id = 1 AND number = 100"
       );
       expect(row).toEqual({ version: 0 });
     });
@@ -332,7 +384,6 @@ describe("stages, tournaments, pairs and matches (migrated local D1)", () => {
     it("accepts a knockout match with a zone", async () => {
       await run(
         matchInsert({
-          number: 201,
           stage_id: "repechaje",
           zone: "A",
           side_a_pair_id: 1,
