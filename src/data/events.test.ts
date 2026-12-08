@@ -84,4 +84,18 @@ describe("event registry", () => {
     });
     expect(events).toContain(event);
   });
+
+  it("reads every sheet tab with an explicit header row", () => {
+    const source = getEvent("nucleo-gye-2026")?.fuente;
+
+    if (source?.tipo !== "sheet") throw new Error("expected a sheet source");
+    for (const url of [
+      source.parejasUrl,
+      source.partidosUrl,
+      source.estadoUrl,
+    ]) {
+      expect(new URL(url!).searchParams.get("tqx")).toBe("out:csv");
+      expect(new URL(url!).searchParams.get("headers")).toBe("1");
+    }
+  });
 });
