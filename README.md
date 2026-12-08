@@ -344,7 +344,11 @@ same players and the same derived output as the JSON files.
 categories from D1 (`src/server/public/`); archived tournaments still come
 from the bundled JSON. An unknown player, period or category answers 404, and
 so does a player without a public profile (no official category entry and no
-federation tournament, `src/domain/public-profile.ts`). Public responses carry
+federation tournament, `src/domain/public-profile.ts`). The pages answer only
+at their trailing-slash URL (`/jugadores/<slug>/`) and redirect the other form
+with a 301. When D1 fails, pages show `src/pages/500.astro` and
+`registro.json` and the sitemap answer a 503, all uncached and without error
+detail. Public responses carry
 `Cache-Control: public, max-age=60` (browsers only: the CDN does not cache a
 Worker's own response unless Workers Cache is turned on, which it is not).
 `@astrojs/sitemap` only lists prerendered pages, so `robots.txt` also lists
