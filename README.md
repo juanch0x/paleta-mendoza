@@ -302,7 +302,8 @@ nombre" with a link to that player; tell real homonyms apart in the name,
 such as "Juan Pérez (Regatas)". The rules live in
 `src/domain/player-validation.ts` and the request handling in
 `src/server/admin/players.ts`. Category history and positions are not edited
-here yet. Public pages still read the JSON files. To try it locally, also run
+here yet. Edits show on the public player pages within a minute (see
+"Public player pages" below). To try it locally, also run
 `pnpm db:players:local`.
 
 **Categories (D1 `categories`).** The official categories (Primera 10, Segunda
@@ -317,7 +318,7 @@ Never renumber existing orders.
 
 **Players (D1 `players`, `player_categories`, `player_positions`).** The
 player registry is imported from the JSON files in `src/data/jugadores/`
-(public pages still read the JSON). `pnpm db:players:sql` writes
+(public pages read D1; the JSON files are deleted in issue 10). `pnpm db:players:sql` writes
 `.wrangler/seed/players.sql` (gitignored) with `buildPlayerSeedSql` in
 `src/db/seed.ts`; `pnpm db:players:local` and `pnpm db:players:preview` also
 run it. It fails, naming the file, when a category has no `categories` row or
@@ -335,6 +336,24 @@ when you know nothing was edited. For production, check that the count is 0
 before executing the generated file by hand. Integer player ids differ between
 databases; the slug is the stable key. `src/data/repositories/players-parity.test.ts` checks that D1 returns the
 same players and the same derived output as the JSON files.
+
+**Public player pages (on demand from D1).** `/jugadores`, every profile
+(`/jugadores/<slug>[/<periodo>]`), `/estadisticas[/<categoria>[/<periodo>]]`,
+`/jugadores/registro.json`, `/torneo/diagnostico` and
+`/sitemap-jugadores.xml` render on demand in the Worker and read players and
+categories from D1 (`src/server/public/`); archived tournaments still come
+from the bundled JSON. An unknown player, period or category answers 404, and
+so does a player without a public profile (no official category entry and no
+federation tournament, `src/domain/public-profile.ts`). The pages answer only
+at their trailing-slash URL (`/jugadores/<slug>/`) and redirect the other form
+with a 301. When D1 fails, pages show `src/pages/500.astro` and
+`registro.json` and the sitemap answer a 503, all uncached and without error
+detail. Public responses carry
+`Cache-Control: public, max-age=60` (browsers only: the CDN does not cache a
+Worker's own response unless Workers Cache is turned on, which it is not).
+`@astrojs/sitemap` only lists prerendered pages, so `robots.txt` also lists
+`/sitemap-jugadores.xml`. To check that the on-demand pages match a static
+build of `feat/d1`, run `scripts/compare-player-pages.ts` (usage in the file).
 
 **Never combine the bypass with `astro dev --host`** (or any other way of
 exposing the dev server on the network). The loopback check reads the
