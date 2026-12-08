@@ -50,6 +50,13 @@
       "when": 1796762280068,
       "tag": "0006_seed_stages",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796762280413,
+      "tag": "0007_pairs_player_rules",
+      "breakpoints": true
     }
   ]
 }
