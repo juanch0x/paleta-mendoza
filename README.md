@@ -307,20 +307,25 @@ such as "Juan Pérez (Regatas)". The rules live in
 
 **Category and position (player form).** Categoría, Desde and Posición are
 fields of the player form, saved with the name and club in one D1 batch; there
-is no history screen. The edit form preselects the category in effect today
-(Mendoza time), with Desde on today, and the position in effect this year.
-Behind the scenes a save writes history rows: a new category adds a row from
-Desde on (or replaces the latest row when Desde is that row's date, and
-deletes it when that brings back the category before it, a revert); keeping
-the category and changing only Desde corrects the latest row's date, which
-must be after the row before it and not in the future; older rows are never
+is no history screen. The edit form loads the player's latest category with
+its date in Desde, and the position in effect this year (Mendoza time);
+choosing another category moves Desde to today (with JavaScript). Behind the
+scenes a save writes history rows: a new category adds a row from Desde on (or
+corrects the latest row when Desde is that row's date, and deletes it when
+that brings back the category before it, a revert); keeping the category and
+changing Desde, to today included, corrects the latest row's date, which must
+be after the row before it and not in the future; older rows are never
 touched. A position row means "from this year on", so a new position writes
-this year's row. A change of category or position asks for confirmation: a
-`<dialog>` with JavaScript, otherwise the server answers the save with a
-confirmation page (hidden fields, "Sí, guardar" posts `confirmar=1`, "Volver"
-returns to the form with what was typed). Categories come from the D1
-`categories` table in `sort_order`. On create the three fields are optional
-and write the first rows without a confirmation. The rules live in
+this year's row (going back to last year's position deletes it). A change of
+category or position asks for confirmation, worded for what is written ("Vas
+a registrar un ascenso…", "Vas a deshacer el cambio a…"): a `<dialog>` with
+JavaScript, otherwise the server answers the save with a confirmation page
+(hidden fields, "Sí, guardar" posts `confirmar=1`, "Volver" returns to the
+form with what was typed). If the rows a save changes were changed by another
+save since they were read, the batch fails and nothing is written. Categories
+come from the D1 `categories` table in `sort_order`. On create the three
+fields are optional and write the first rows, only to the player that request
+inserted, without a confirmation. The rules live in
 `src/domain/player-official-change.ts`. Players themselves are never deleted.
 
 **Categories (D1 `categories`).** The official categories (Primera 10, Segunda
