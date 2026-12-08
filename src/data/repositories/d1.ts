@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { normalizeEmail } from "../../db/email.js";
@@ -18,6 +18,7 @@ import type {
   ClubAdminRepository,
   ClubRepository,
   PlayerAdminRepository,
+  PlayerHistoryRepository,
   PlayerRepository,
 } from "./types.js";
 
@@ -212,6 +213,131 @@ export function createD1PlayerAdminRepository(
         .where(eq(players.slug, player.slug))
         .returning({ id: players.id });
       return updated.length ? "updated" : "not-found";
+    },
+  };
+}
+
+/** True when `error`, or an error it wraps, is a UNIQUE/PRIMARY KEY clash. */
+function isUniqueViolation(error: unknown): boolean {
+  for (let current = error; current instanceof Error; ) {
+    if (current.message.includes("UNIQUE constraint failed")) return true;
+    current = current.cause;
+  }
+  return false;
+}
+
+/**
+ * A player's category history and positions as the admin reads and writes
+ * them in the D1 `player_categories` and `player_positions` tables. Rows are
+ * keyed by the player's integer id, which is looked up by slug on each call.
+ */
+export function createD1PlayerHistoryRepository(
+  database: D1Database
+): PlayerHistoryRepository {
+  const db = drizzle(database);
+
+  const playerId = async (slug: string) => {
+    const rows = await db
+      .select({ id: players.id })
+      .from(players)
+      .where(eq(players.slug, slug))
+      .limit(1);
+    return rows[0]?.id;
+  };
+  const categoryRow = (id: number, since: string) =>
+    and(eq(playerCategories.playerId, id), eq(playerCategories.since, since));
+  const positionRow = (id: number, year: number) =>
+    and(eq(playerPositions.playerId, id), eq(playerPositions.year, year));
+
+  return {
+    async get(slug) {
+      const id = await playerId(slug);
+      if (id === undefined) return undefined;
+      const [categoryRows, positionRows] = await db.batch([
+        db
+          .select({
+            since: playerCategories.since,
+            categoryId: playerCategories.categoryId,
+          })
+          .from(playerCategories)
+          .where(eq(playerCategories.playerId, id))
+          .orderBy(asc(playerCategories.since)),
+        db
+          .select({
+            year: playerPositions.year,
+            position: playerPositions.position,
+          })
+          .from(playerPositions)
+          .where(eq(playerPositions.playerId, id))
+          .orderBy(asc(playerPositions.year)),
+      ]);
+      return { categories: categoryRows, positions: positionRows };
+    },
+    async addCategory(slug, entry) {
+      const id = await playerId(slug);
+      if (id === undefined) return "not-found";
+      // The primary key (player, since) decides, so two racing saves of the
+      // same date cannot both win.
+      const inserted = await db
+        .insert(playerCategories)
+        .values({ playerId: id, ...entry })
+        .onConflictDoNothing()
+        .returning({ since: playerCategories.since });
+      return inserted.length ? "added" : "duplicate";
+    },
+    async updateCategory(slug, currentSince, entry) {
+      const id = await playerId(slug);
+      if (id === undefined) return "not-found";
+      try {
+        const updated = await db
+          .update(playerCategories)
+          .set(entry)
+          .where(categoryRow(id, currentSince))
+          .returning({ since: playerCategories.since });
+        return updated.length ? "updated" : "not-found";
+      } catch (error) {
+        // The new date is another entry's date (the primary key clashes).
+        if (isUniqueViolation(error)) return "duplicate";
+        throw error;
+      }
+    },
+    async deleteCategory(slug, since) {
+      const id = await playerId(slug);
+      if (id === undefined) return "not-found";
+      const deleted = await db
+        .delete(playerCategories)
+        .where(categoryRow(id, since))
+        .returning({ since: playerCategories.since });
+      return deleted.length ? "deleted" : "not-found";
+    },
+    async addPosition(slug, entry) {
+      const id = await playerId(slug);
+      if (id === undefined) return "not-found";
+      const inserted = await db
+        .insert(playerPositions)
+        .values({ playerId: id, ...entry })
+        .onConflictDoNothing()
+        .returning({ year: playerPositions.year });
+      return inserted.length ? "added" : "duplicate";
+    },
+    async updatePosition(slug, entry) {
+      const id = await playerId(slug);
+      if (id === undefined) return "not-found";
+      const updated = await db
+        .update(playerPositions)
+        .set({ position: entry.position })
+        .where(positionRow(id, entry.year))
+        .returning({ year: playerPositions.year });
+      return updated.length ? "updated" : "not-found";
+    },
+    async deletePosition(slug, year) {
+      const id = await playerId(slug);
+      if (id === undefined) return "not-found";
+      const deleted = await db
+        .delete(playerPositions)
+        .where(positionRow(id, year))
+        .returning({ year: playerPositions.year });
+      return deleted.length ? "deleted" : "not-found";
     },
   };
 }

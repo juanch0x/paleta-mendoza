@@ -84,6 +84,49 @@ export interface PlayerAdminRepository {
   update(player: PlayerRecord): Promise<"updated" | "not-found">;
 }
 
+/** A player's category history and positions, as the admin edits them. */
+export type PlayerHistory = {
+  /** Category history entries, oldest first. */
+  categories: { since: string; categoryId: string }[];
+  /** Positions, one per year, oldest first. */
+  positions: { year: number; position: "delantero" | "zaguero" }[];
+};
+
+/**
+ * A player's category history (`player_categories`, keyed by date) and
+ * positions (`player_positions`, keyed by year), as the admin edits them.
+ * Unlike players, these rows can be deleted: nothing references them. Each
+ * method answers `"not-found"` when the player does not exist, or when the
+ * row it changes does not.
+ */
+export interface PlayerHistoryRepository {
+  /** The player's history and positions, or `undefined` for no such player. */
+  get(slug: string): Promise<PlayerHistory | undefined>;
+  /** Adds an entry; `"duplicate"` when the player already has one that day. */
+  addCategory(
+    slug: string,
+    entry: { since: string; categoryId: string }
+  ): Promise<"added" | "duplicate" | "not-found">;
+  /** Changes the entry `currentSince`: its date, its category or both. */
+  updateCategory(
+    slug: string,
+    currentSince: string,
+    entry: { since: string; categoryId: string }
+  ): Promise<"updated" | "duplicate" | "not-found">;
+  deleteCategory(slug: string, since: string): Promise<"deleted" | "not-found">;
+  /** Adds a position; `"duplicate"` when that year already has one. */
+  addPosition(
+    slug: string,
+    entry: { year: number; position: "delantero" | "zaguero" }
+  ): Promise<"added" | "duplicate" | "not-found">;
+  /** Changes the position of an existing year; the year never changes. */
+  updatePosition(
+    slug: string,
+    entry: { year: number; position: "delantero" | "zaguero" }
+  ): Promise<"updated" | "not-found">;
+  deletePosition(slug: string, year: number): Promise<"deleted" | "not-found">;
+}
+
 /** Only finished tournaments listed in the archive registry; never the active one. */
 export interface ArchivedTournamentRepository {
   list(): Promise<ArchiveRecord[]>;
