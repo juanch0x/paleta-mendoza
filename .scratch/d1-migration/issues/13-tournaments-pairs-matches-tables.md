@@ -28,10 +28,27 @@ Out of this issue: `tournament_operators` (phase 4), the unofficial tables (phas
 
 **Status:** ready-for-agent
 
-- [ ] Drizzle schema for `stages`, `tournaments`, `pairs`, `matches` as above; generated, hand-reviewed migration plus the custom migrations (stage seed, triggers, any index drizzle-kit cannot express)
-- [ ] Migrations apply cleanly to local D1 and to the preview database; `migrations list` shows nothing pending
-- [ ] Constraint tests on a migrated local D1 (like `src/db/player-tables.test.ts`), each one an insert the database refuses: same player twice in a pair; (B, A) after (A, B); a player in two pairs of the same tournament and category (insert and update); a match side that is a pair of another tournament or category; equal sides; sets with a NULL side; sets that are not a JSON array; a bad `scheduled_at`; a `grupo` match without zone; a zone of two characters; a second `in_progress` tournament; an unknown stage; deleting a tournament, pair or player that is referenced
-- [ ] Tests that the allowed cases pass: a player in two categories of one tournament; a knockout match with NULL sides and no sets; a knockout match with a zone
-- [ ] Owner commands for production (backup, `migrations list`, `migrations apply`, a `SELECT` of the four stages and an empty `tournaments`) are written in a comment here, not run by the agent
+- [x] Drizzle schema for `stages`, `tournaments`, `pairs`, `matches` as above; generated, hand-reviewed migration plus the custom migrations (stage seed, triggers, any index drizzle-kit cannot express)
+- [x] Migrations apply cleanly to local D1 and to the preview database; `migrations list` shows nothing pending
+- [x] Constraint tests on a migrated local D1 (like `src/db/player-tables.test.ts`), each one an insert the database refuses: same player twice in a pair; (B, A) after (A, B); a player in two pairs of the same tournament and category (insert and update); a match side that is a pair of another tournament or category; equal sides; sets with a NULL side; sets that are not a JSON array; a bad `scheduled_at`; a `grupo` match without zone; a zone of two characters; a second `in_progress` tournament; an unknown stage; deleting a tournament, pair or player that is referenced
+- [x] Tests that the allowed cases pass: a player in two categories of one tournament; a knockout match with NULL sides and no sets; a knockout match with a zone
+- [x] Owner commands for production (backup, `migrations list`, `migrations apply`, a `SELECT` of the four stages and an empty `tournaments`) are written in a comment here, not run by the agent
 
 ## Comments
+
+- 2026-12-08: Implemented in [PR #44](https://github.com/juanch0x/paleta-mendoza/pull/44), which targets `feat/d1`. Waiting for human review and merge.
+  - `drizzle/0005_create_tournaments.sql` was generated and reviewed by hand. Every FK is RESTRICT, it has no `CASCADE`, and it only creates new tables. drizzle-kit kept the `WHERE` of the partial `in_progress` index.
+  - The custom migrations are `0006_seed_stages.sql` (five stages, in the order the owner chose) and `0007_pairs_player_rules.sql`. 0007 holds the unordered-pair expression index, because drizzle-kit splits `min(a, b)` on the comma, and the two triggers.
+  - Deviation: D1 refuses LIKE/GLOB patterns over 50 bytes. The `scheduled_at` CHECK is therefore two GLOBs over `substr` (date part, then `THH:MM`), which accept exactly the same strings as the 54-byte pattern above.
+  - The `sets` CHECK tests `json_valid` before `json_type`, so malformed JSON fails the named CHECK instead of raising "malformed JSON".
+  - Applied to local D1 and to `paleta-mendoza-preview` only. Preview has 5 stages, 0 tournaments, pairs and matches, both triggers, and nothing pending.
+  - Owner commands for production (not run). There are five stages, not four:
+    ```sh
+    mkdir -p .wrangler/backups && npx wrangler d1 export paleta-mendoza --remote --output .wrangler/backups/backup-paleta-mendoza-$(date +%Y%m%d).sql
+    npx wrangler d1 migrations list paleta-mendoza --remote      # expect 0005, 0006, 0007 pending
+    npx wrangler d1 migrations apply paleta-mendoza --remote
+    npx wrangler d1 migrations list paleta-mendoza --remote      # expect nothing pending
+    npx wrangler d1 execute paleta-mendoza --remote --command "SELECT id, name, sort_order FROM stages ORDER BY sort_order"   # grupo 10 ... final 50
+    npx wrangler d1 execute paleta-mendoza --remote --command "SELECT (SELECT count(*) FROM stages) AS stages, (SELECT count(*) FROM tournaments) AS tournaments, (SELECT count(*) FROM pairs) AS pairs, (SELECT count(*) FROM matches) AS matches"   # 5, 0, 0, 0
+    npx wrangler d1 execute paleta-mendoza --remote --command "SELECT name FROM sqlite_master WHERE type = 'trigger' ORDER BY name"   # the two pairs_one_pair_per_player triggers
+    ```
