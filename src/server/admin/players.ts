@@ -279,6 +279,47 @@ export async function newPlayerPage(
 // ---------------------------------------------------------------- edit
 
 /**
+ * The edit form of the player `slug`, filled with their stored name and
+ * club. Never writes. Also used by the category and position routes, which
+ * render the whole edit page when one of their forms fails.
+ */
+export async function playerFormPage(
+  options: Deps & { slug: string }
+): Promise<PageResult<PlayerFormView>> {
+  const { slug, players, log = defaultLog } = options;
+  let player: PlayerRecord | undefined;
+  let clubs: ClubOption[];
+  try {
+    [player, clubs] = await Promise.all([
+      players.get(slug),
+      clubOptions(options.clubs),
+    ]);
+  } catch (error) {
+    logFailure(log, "edit (loading)", error);
+    return {
+      kind: "render",
+      status: 503,
+      view: {
+        values: { ...EMPTY, slug },
+        clubs: [],
+        errors: [],
+        failure: "load",
+      },
+    };
+  }
+  if (!player) return { kind: "not-found" };
+  return {
+    kind: "render",
+    status: 200,
+    view: {
+      values: { slug, name: player.name, clubId: player.clubId ?? "" },
+      clubs,
+      errors: [],
+    },
+  };
+}
+
+/**
  * The edit form of the player `slug`; on POST, validates and saves their
  * name and club. The slug comes from the URL only and never changes; a
  * `slug` field in the form is ignored.
@@ -288,38 +329,7 @@ export async function editPlayerPage(
 ): Promise<PageResult<PlayerFormView>> {
   const { request, slug, players, log = defaultLog } = options;
 
-  if (!isPost(request)) {
-    let player: PlayerRecord | undefined;
-    let clubs: ClubOption[];
-    try {
-      [player, clubs] = await Promise.all([
-        players.get(slug),
-        clubOptions(options.clubs),
-      ]);
-    } catch (error) {
-      logFailure(log, "edit (loading)", error);
-      return {
-        kind: "render",
-        status: 503,
-        view: {
-          values: { ...EMPTY, slug },
-          clubs: [],
-          errors: [],
-          failure: "load",
-        },
-      };
-    }
-    if (!player) return { kind: "not-found" };
-    return {
-      kind: "render",
-      status: 200,
-      view: {
-        values: { slug, name: player.name, clubId: player.clubId ?? "" },
-        clubs,
-        errors: [],
-      },
-    };
-  }
+  if (!isPost(request)) return playerFormPage(options);
 
   const form = await readForm(request);
   const values = { ...form, slug };
