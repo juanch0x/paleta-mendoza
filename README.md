@@ -379,6 +379,18 @@ npx wrangler d1 execute DB --local --file .wrangler/seed/preview-players.sql
 
 Then add your admin with `ADMIN_EMAIL=... pnpm db:admin:local`.
 
+**Tournaments (D1 `stages`, `tournaments`, `pairs`, `matches`).** The tables
+exist but nothing reads or writes them yet (issues 14 to 16). The stages
+(Grupo 10, Repechaje 20, Cuartos de final 30, Semifinal 40, Final 50) are
+inserted by a migration (`drizzle/0006_seed_stages.sql`), like the categories;
+a new stage between two others is one `INSERT`. The database refuses data the
+domain would reject: a player in two pairs of one tournament and category
+(triggers and an expression index in `drizzle/0007_pairs_player_rules.sql`,
+which drizzle-kit cannot express), a match side from another tournament or
+category (composite foreign keys), sets without both sides, a malformed
+`scheduled_at`, and a second `in_progress` tournament. Every delete is
+restricted. `src/db/tournament-tables.test.ts` pins each constraint.
+
 **Archive validation.** The build validates every archived tournament with the
 rules that need no player registry (scores, a final per category, official
 categories; `archiveRules` in `src/data/archive-validation.ts`, through
