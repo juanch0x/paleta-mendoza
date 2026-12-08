@@ -1,10 +1,21 @@
 import type { APIRoute } from "astro";
 
-import { jsonPlayerRepository } from "@/data/repositories/json";
+import { setPublicCache } from "@/server/public/cache";
+import { listPublicPlayers } from "@/server/public/pages";
+import { publicSources } from "@/server/public/sources";
+
+// Rendered on demand from D1. The tournament diagnostics API no longer
+// fetches this file: it reads D1 directly (src/server/torneo-diagnostico.ts).
+export const prerender = false;
 
 /**
- * Static copy of the player registry for the tournament diagnostics function,
- * which runs outside the Astro build and cannot read the content collection.
+ * The public player registry as JSON: the players listed on /jugadores, in
+ * the domain `Player` shape. Players without a public profile are left out.
  */
-export const GET: APIRoute = async () =>
-  Response.json(await jsonPlayerRepository.list());
+export const GET: APIRoute = async () => {
+  const response = Response.json(
+    await listPublicPlayers(await publicSources())
+  );
+  setPublicCache(response.headers);
+  return response;
+};

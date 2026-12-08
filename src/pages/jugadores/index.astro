@@ -2,9 +2,15 @@
 import Footer from "@/components/Footer.astro";
 import Header from "@/components/Header.astro";
 import Layout from "@/layouts/Layout.astro";
-import { jsonPlayerRepository } from "@/data/repositories/json";
+import { setPublicCache } from "@/server/public/cache";
+import { listPublicPlayers } from "@/server/public/pages";
+import { publicSources } from "@/server/public/sources";
 
-const players = await jsonPlayerRepository.list();
+// Rendered on demand from D1, so an admin edit shows without a deploy.
+export const prerender = false;
+
+const players = await listPublicPlayers(await publicSources());
+setPublicCache(Astro.response.headers);
 ---
 
 <Layout

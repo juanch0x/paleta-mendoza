@@ -5,50 +5,31 @@ import RecordFiguresTable from "@/components/players/RecordFiguresTable.astro";
 import Header from "@/components/Header.astro";
 import Layout from "@/layouts/Layout.astro";
 import {
-  jsonArchivedTournamentRepository,
-  jsonPlayerRepository,
-} from "@/data/repositories/json";
-import { staticCategoryRepository } from "@/data/repositories/static";
-import type { ArchiveRecord } from "@/data/repositories/types";
-import { buildPeriodViews, type PeriodView } from "@/domain/period-filters";
-import { isoYear } from "@/domain/archived-tournament";
-import type { Player } from "@/domain/player";
-import {
   buildOfficialProfile,
   describeCategoryChange,
 } from "@/domain/player-official";
 import { buildPlayerStats } from "@/domain/player-record";
+import { isoYear } from "@/domain/archived-tournament";
+import { setPublicCache } from "@/server/public/cache";
+import { resolveProfilePage } from "@/server/public/pages";
+import { publicSources } from "@/server/public/sources";
 
-// One pre-rendered route per player and period of the tournaments they played;
-// every year together at /jugadores/[id], down to a single tournament.
-export async function getStaticPaths() {
-  const [players, tournaments] = await Promise.all([
-    jsonPlayerRepository.list(),
-    jsonArchivedTournamentRepository.list(),
-  ]);
-  return players.flatMap(player => {
-    const played = tournaments.filter(tournament =>
-      tournament.parejas.some(pareja => pareja.jugadores.includes(player.id))
-    );
-    return buildPeriodViews(played, {
-      todosLosAnios: true,
-      porTorneo: true,
-    }).map(view => ({
-      params: { id: player.id, periodo: view.path || undefined },
-      props: { player, view },
-    }));
-  });
-}
+// Rendered on demand from D1, so an admin edit shows without a deploy. Every
+// year together at /jugadores/[id], down to a single tournament; an unknown
+// player or period, or a player without a public profile, answers 404.
+export const prerender = false;
 
-const { player, view } = Astro.props as {
-  player: Player;
-  view: PeriodView<ArchiveRecord>;
-};
-const categories = await staticCategoryRepository.list();
+const page = await resolveProfilePage(await publicSources(), Astro.params);
+// An empty 404 makes Astro answer with the (prerendered) 404 page.
+// `Astro.rewrite("/404")` fails here: a prerendered page cannot be rendered
+// by the Worker.
+if (page.kind === "not-found") return new Response(null, { status: 404 });
+setPublicCache(Astro.response.headers);
+const { player, view, categories } = page;
 const [stats] = buildPlayerStats([player], view.torneos, categories);
 const { historial } = stats;
 
-// Official category and position as of the build date in Mendoza.
+// Official category and position as of the request date in Mendoza.
 const hoy = new Intl.DateTimeFormat("en-CA", {
   timeZone: "America/Argentina/Mendoza",
 }).format(new Date());

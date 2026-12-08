@@ -24,13 +24,16 @@ const {
   profile = SITE.profile,
   description = SITE.desc,
   ogImage = SITE.ogImage ? `/${SITE.ogImage}` : "/og.png",
-  canonicalURL = new URL(Astro.url.pathname, Astro.url),
+  // Absolute on the configured site, not the request host, so pages rendered
+  // on demand (on workers.dev or a Preview URL) point at the same canonical
+  // URL as prerendered ones.
+  canonicalURL = new URL(Astro.url.pathname, Astro.site ?? Astro.url),
   pubDatetime,
   modDatetime,
   scrollSmooth = false,
 } = Astro.props;
 
-const socialImageURL = new URL(ogImage, Astro.url);
+const socialImageURL = new URL(ogImage, Astro.site ?? Astro.url);
 
 const structuredData = {
   "@context": "https://schema.org",
