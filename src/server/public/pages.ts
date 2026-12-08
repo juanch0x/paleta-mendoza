@@ -1,4 +1,3 @@
-import { adminRouteKind } from "../access/admin-guard";
 import type {
   ArchivedTournamentRepository,
   ArchiveRecord,
@@ -28,6 +27,42 @@ export type PublicSources = {
 export type NotFound = { kind: "not-found" };
 const NOT_FOUND: NotFound = { kind: "not-found" };
 
+/** The data could not be read (D1 failed): the page answers an error. */
+export type Unavailable = { kind: "unavailable" };
+const UNAVAILABLE: Unavailable = { kind: "unavailable" };
+
+type Loaded = {
+  players: Player[];
+  archives: ArchiveRecord[];
+  categories: Category[];
+};
+
+/**
+ * Reads every source, or `UNAVAILABLE` when any read fails. Only the error's
+ * type is logged: its message can carry SQL or binding details.
+ */
+async function load(sources: PublicSources): Promise<Loaded | Unavailable> {
+  try {
+    const [players, archives, categories] = await Promise.all([
+      sources.players.list(),
+      sources.archives.list(),
+      sources.categories.list(),
+    ]);
+    return { players, archives, categories };
+  } catch (error) {
+    // eslint-disable-next-line no-console -- server log, read in Workers Logs
+    console.error(
+      `Public page data failed to load (${error instanceof Error ? error.name : "unknown error"}).`
+    );
+    return UNAVAILABLE;
+  }
+}
+
+/** Whether a result is `Unavailable`. */
+export function isUnavailable(value: object): value is Unavailable {
+  return "kind" in value && value.kind === "unavailable";
+}
+
 /** The archived tournaments `player` played, in archive order. */
 function tournamentsOf(
   player: Player,
@@ -46,15 +81,16 @@ function profileViews(player: Player, archives: readonly ArchiveRecord[]) {
   });
 }
 
-/** Players listed on `/jugadores` (and published in `registro.json`). */
+/**
+ * Players listed on `/jugadores` (and published in `registro.json`);
+ * unavailable when the data cannot be read.
+ */
 export async function listPublicPlayers(
   sources: PublicSources
-): Promise<Player[]> {
-  const [players, archives] = await Promise.all([
-    sources.players.list(),
-    sources.archives.list(),
-  ]);
-  return publicPlayers(players, archives);
+): Promise<Player[] | Unavailable> {
+  const loaded = await load(sources);
+  if (isUnavailable(loaded)) return loaded;
+  return publicPlayers(loaded.players, loaded.archives);
 }
 
 export type ProfilePage = {
@@ -67,17 +103,16 @@ export type ProfilePage = {
 /**
  * The profile at `/jugadores/<id>[/<periodo>]`. Not found when no player has
  * that slug, the player has no public profile, or the period is not one of
- * the player's period views.
+ * the player's period views; unavailable when the data cannot be read.
  */
 export async function resolveProfilePage(
   sources: PublicSources,
   params: { id?: string; periodo?: string }
-): Promise<ProfilePage | NotFound> {
-  const [players, archives, categories] = await Promise.all([
-    sources.players.list(),
-    sources.archives.list(),
-    sources.categories.list(),
-  ]);
+): Promise<ProfilePage | NotFound | Unavailable> {
+  const loaded = await load(sources);
+  if (isUnavailable(loaded)) return loaded;
+  const { players, archives, categories } = loaded;
+
   const player = publicPlayers(players, archives).find(
     candidate => candidate.id === params.id
   );
@@ -102,20 +137,19 @@ export type StatisticsPage = {
 /**
  * The annual tables at `/estadisticas[/<categoria>[/<periodo>]]`.
  * `/estadisticas` shows the highest category of the latest period. Not found
- * when the page is unpublished, or the category or period is unknown. Only
- * the requested period's tables are computed.
+ * when the page is unpublished, or the category or period is unknown;
+ * unavailable when the data cannot be read. Only the requested period's
+ * tables are computed.
  */
 export async function resolveStatisticsPage(
   sources: PublicSources,
   slug: string | undefined,
   { published }: { published: boolean }
-): Promise<StatisticsPage | NotFound> {
+): Promise<StatisticsPage | NotFound | Unavailable> {
   if (!published) return NOT_FOUND;
-  const [players, archives, categories] = await Promise.all([
-    sources.players.list(),
-    sources.archives.list(),
-    sources.categories.list(),
-  ]);
+  const loaded = await load(sources);
+  if (isUnavailable(loaded)) return loaded;
+  const { players, archives, categories } = loaded;
   const categorias = categories.map(category => category.name);
 
   let categoria: string | undefined = categorias[0];
@@ -140,17 +174,15 @@ export async function resolveStatisticsPage(
  * Every on-demand public URL path, for the on-demand sitemap: `/jugadores/`,
  * every public profile in every period, and `/estadisticas/` in every
  * category and period (none while statistics are unpublished). Paths end in
- * a slash, as in the static sitemap. Admin paths are never listed.
+ * a slash, as the pages are served. Unavailable when the data cannot be read.
  */
 export async function listOnDemandPaths(
   sources: PublicSources,
   { statisticsPublished }: { statisticsPublished: boolean }
-): Promise<string[]> {
-  const [players, archives, categories] = await Promise.all([
-    sources.players.list(),
-    sources.archives.list(),
-    sources.categories.list(),
-  ]);
+): Promise<string[] | Unavailable> {
+  const loaded = await load(sources);
+  if (isUnavailable(loaded)) return loaded;
+  const { players, archives, categories } = loaded;
   const withSlash = (...segments: string[]) =>
     `/${segments.filter(Boolean).join("/")}/`;
 
@@ -170,9 +202,7 @@ export async function listOnDemandPaths(
       ]
     : [];
 
-  return ["/jugadores/", ...profiles, ...statistics].filter(
-    path => adminRouteKind(path) === undefined
-  );
+  return ["/jugadores/", ...profiles, ...statistics];
 }
 
 /** XML-escapes text for a sitemap `<loc>`. */

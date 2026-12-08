@@ -9,28 +9,34 @@ import ScrollTable from "@/components/players/ScrollTable.astro";
 import { categorySlug } from "@/domain/categories";
 import { setPublicCache } from "@/server/public/cache";
 import { resolveStatisticsPage } from "@/server/public/pages";
+import { failedPage, notFoundPage } from "@/server/public/responses";
 import { publicSources } from "@/server/public/sources";
+import { trailingSlashRedirect, withTrailingSlash } from "@/server/public/urls";
 
-// Rendered on demand from D1, at /estadisticas/<categoria>[/<periodo>].
-// /estadisticas shows the highest category of the latest period. Category
+// Rendered on demand from D1, at /estadisticas/<categoria>[/<periodo>]/.
+// /estadisticas/ shows the highest category of the latest period. Category
 // tabs are the D1 categories in `sort_order`. An unknown category or period
 // answers 404, and every URL does while STATISTICS_PAGE_PUBLISHED is off.
 export const prerender = false;
+
+const slashed = trailingSlashRedirect(Astro.url);
+if (slashed) return Astro.redirect(slashed, 301);
 
 const page = await resolveStatisticsPage(
   await publicSources(),
   Astro.params.slug,
   { published: STATISTICS_PAGE_PUBLISHED }
 );
-// An empty 404 makes Astro answer with the (prerendered) 404 page.
-// `Astro.rewrite("/404")` fails here: a prerendered page cannot be rendered
-// by the Worker.
-if (page.kind === "not-found") return new Response(null, { status: 404 });
+if (page.kind === "not-found") return notFoundPage();
+if (page.kind === "unavailable") return failedPage();
 setPublicCache(Astro.response.headers);
 const { view, categorias, categoria, tables } = page;
 
+// Page URLs end in a slash, as the pages are served.
 const categoryPath = (cat: string) =>
-  `/estadisticas/${categorySlug(cat)}${view.path ? `/${view.path}` : ""}`;
+  withTrailingSlash(
+    `/estadisticas/${categorySlug(cat)}${view.path ? `/${view.path}` : ""}`
+  );
 const canonicalURL =
   categoria && new URL(categoryPath(categoria), Astro.site).href;
 
@@ -147,7 +153,7 @@ const POSICION_LABEL = {
                           </td>
                           <td class="col-jugador px-4 py-3">
                             <a
-                              href={`/jugadores/${fila.player.id}`}
+                              href={`/jugadores/${fila.player.id}/`}
                               class="font-semibold underline underline-offset-4"
                             >
                               {fila.player.nombreOficial}

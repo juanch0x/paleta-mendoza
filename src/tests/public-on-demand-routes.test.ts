@@ -1,15 +1,31 @@
 import { readFile } from "node:fs/promises";
 import type { APIContext } from "astro";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PUBLIC_CACHE_CONTROL } from "../server/public/cache";
+import type { PublicSources } from "../server/public/pages";
+import { failedPage, notFoundPage } from "../server/public/responses";
 
-// The public routes that read players from D1 (issue 09). Astro pages cannot
+// D1 failing on every read: the data routes must answer an uncached 503.
+const failingSources = vi.hoisted(
+  (): PublicSources => ({
+    players: { list: () => Promise.reject(new Error("D1_ERROR: detail")) },
+    categories: { list: () => Promise.reject(new Error("D1_ERROR: detail")) },
+    archives: { list: async () => [] },
+  })
+);
+vi.mock("@/server/public/sources", () => ({
+  publicSources: async () => failingSources,
+}));
+
+// The public pages that read players from D1 (issue 09). Astro pages cannot
 // be imported here, so their source is checked.
-const PUBLIC_ROUTES = [
+const PUBLIC_PAGES = [
   "../pages/jugadores/index.astro",
   "../pages/jugadores/[id]/[...periodo].astro",
   "../pages/estadisticas/[...slug].astro",
+];
+const PUBLIC_DATA_ROUTES = [
   "../pages/jugadores/registro.json.ts",
   "../pages/sitemap-jugadores.xml.ts",
 ];
@@ -18,7 +34,7 @@ const source = (path: string) =>
   readFile(new URL(path, import.meta.url), "utf8");
 
 describe("public routes that read D1", () => {
-  it.each(PUBLIC_ROUTES)(
+  it.each([...PUBLIC_PAGES, ...PUBLIC_DATA_ROUTES])(
     "%s renders on demand with the public cache policy",
     async path => {
       const page = await source(path);
@@ -26,6 +42,16 @@ describe("public routes that read D1", () => {
       expect(page).toContain("setPublicCache(");
       expect(page).toContain("publicSources()");
       expect(page).not.toContain("jsonPlayerRepository");
+    }
+  );
+
+  it.each(PUBLIC_PAGES)(
+    "%s redirects the no-slash URL and answers the error page when D1 fails",
+    async path => {
+      const page = await source(path);
+      expect(page).toContain("trailingSlashRedirect(Astro.url)");
+      expect(page).toContain("Astro.redirect(slashed, 301)");
+      expect(page).toContain("return failedPage();");
     }
   );
 
@@ -38,6 +64,52 @@ describe("public routes that read D1", () => {
 
   it("caches public responses for one minute", () => {
     expect(PUBLIC_CACHE_CONTROL).toBe("public, max-age=60");
+  });
+
+  it("the error page renders on demand, uncached, with no error detail", async () => {
+    const page = await source("../pages/500.astro");
+    expect(page).toContain("export const prerender = false;");
+    expect(page).toContain("setNoStore(Astro.response.headers)");
+    expect(page).toContain("No pudimos cargar esta página");
+    expect(page).not.toContain("Astro.props.error");
+  });
+
+  it("empty 404 and 500 page responses, so Astro serves its error pages", () => {
+    expect(notFoundPage().status).toBe(404);
+    expect(notFoundPage().body).toBeNull();
+    expect(failedPage().status).toBe(500);
+    expect(failedPage().body).toBeNull();
+  });
+
+  it("redirects erik-castro to the trailing-slash URL of eric-castro", async () => {
+    const config = await source("../../astro.config.ts");
+    expect(config).toContain(
+      '"/jugadores/erik-castro": "/jugadores/eric-castro/"'
+    );
+  });
+});
+
+describe("data routes when D1 fails", () => {
+  let logged: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => logged.mockRestore());
+
+  const context = {
+    site: new URL("https://example.test/"),
+    url: new URL("https://example.test/"),
+  } as APIContext;
+
+  it.each([
+    ["registro.json", () => import("../pages/jugadores/registro.json")],
+    ["sitemap-jugadores.xml", () => import("../pages/sitemap-jugadores.xml")],
+  ])("%s answers an uncached 503 with no error detail", async (_, route) => {
+    const { GET } = await route();
+    const response = await GET(context);
+    expect(response.status).toBe(503);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.text()).not.toContain("D1_ERROR");
   });
 });
 

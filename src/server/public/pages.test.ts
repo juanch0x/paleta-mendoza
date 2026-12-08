@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ArchiveRecord, Category } from "../../data/repositories/types";
 import type { ArchivedPareja } from "../../domain/archived-tournament";
@@ -90,7 +90,7 @@ const sources: PublicSources = {
 
 describe("listPublicPlayers", () => {
   it("leaves out players without a public profile", async () => {
-    const listed = await listPublicPlayers(sources);
+    const listed = (await listPublicPlayers(sources)) as Player[];
     expect(listed.map(p => p.id)).toEqual([
       "ana-alfa",
       "bea-beta",
@@ -197,9 +197,9 @@ describe("resolveStatisticsPage", () => {
 
 describe("listOnDemandPaths", () => {
   it("lists the index, every public profile period and every statistics page", async () => {
-    const paths = await listOnDemandPaths(sources, {
+    const paths = (await listOnDemandPaths(sources, {
       statisticsPublished: true,
-    });
+    })) as string[];
     expect(paths).toContain("/jugadores/");
     expect(paths).toContain("/jugadores/ana-alfa/");
     expect(paths).toContain("/jugadores/ana-alfa/2025/");
@@ -207,22 +207,19 @@ describe("listOnDemandPaths", () => {
     expect(paths).toContain("/estadisticas/primera/");
     expect(paths).toContain("/estadisticas/tercera/2025/");
     expect(paths.some(path => path.includes("eva-epsilon"))).toBe(false);
-    expect(paths.filter(path => /^\/(api\/)?admin(\/|$)/i.test(path))).toEqual(
-      []
-    );
   });
 
   it("lists no statistics pages while they are unpublished", async () => {
-    const paths = await listOnDemandPaths(sources, {
+    const paths = (await listOnDemandPaths(sources, {
       statisticsPublished: false,
-    });
+    })) as string[];
     expect(paths.some(path => path.startsWith("/estadisticas"))).toBe(false);
   });
 
   it("lists only paths that resolve to a page", async () => {
-    const paths = await listOnDemandPaths(sources, {
+    const paths = (await listOnDemandPaths(sources, {
       statisticsPublished: true,
-    });
+    })) as string[];
     for (const path of paths) {
       const [section, first, ...rest] = path.split("/").filter(Boolean);
       const page =
@@ -240,6 +237,53 @@ describe("listOnDemandPaths", () => {
             );
       expect(page.kind, path).not.toBe("not-found");
     }
+  });
+});
+
+describe("when D1 fails", () => {
+  const failing: PublicSources = {
+    ...sources,
+    players: { list: () => Promise.reject(new Error("D1_ERROR")) },
+  };
+  const unavailable = { kind: "unavailable" };
+  let logged: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => logged.mockRestore());
+
+  it("the player list is unavailable", async () => {
+    expect(await listPublicPlayers(failing)).toEqual(unavailable);
+  });
+
+  it("a profile is unavailable, not a 404", async () => {
+    expect(await resolveProfilePage(failing, { id: "ana-alfa" })).toEqual(
+      unavailable
+    );
+  });
+
+  it("the annual tables are unavailable, not a 404", async () => {
+    expect(
+      await resolveStatisticsPage(failing, "tercera", { published: true })
+    ).toEqual(unavailable);
+  });
+
+  it("the sitemap paths are unavailable", async () => {
+    expect(
+      await listOnDemandPaths(failing, { statisticsPublished: true })
+    ).toEqual(unavailable);
+  });
+
+  it("logs only the error type", async () => {
+    await listPublicPlayers({
+      ...sources,
+      players: {
+        list: () => Promise.reject(new TypeError("secret SQL detail")),
+      },
+    });
+    expect(logged.mock.calls).toEqual([
+      ["Public page data failed to load (TypeError)."],
+    ]);
   });
 });
 

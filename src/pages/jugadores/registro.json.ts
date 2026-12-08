@@ -1,7 +1,8 @@
 import type { APIRoute } from "astro";
 
 import { setPublicCache } from "@/server/public/cache";
-import { listPublicPlayers } from "@/server/public/pages";
+import { isUnavailable, listPublicPlayers } from "@/server/public/pages";
+import { serviceUnavailable } from "@/server/public/responses";
 import { publicSources } from "@/server/public/sources";
 
 // Rendered on demand from D1. The tournament diagnostics API no longer
@@ -13,9 +14,9 @@ export const prerender = false;
  * the domain `Player` shape. Players without a public profile are left out.
  */
 export const GET: APIRoute = async () => {
-  const response = Response.json(
-    await listPublicPlayers(await publicSources())
-  );
+  const players = await listPublicPlayers(await publicSources());
+  if (isUnavailable(players)) return serviceUnavailable();
+  const response = Response.json(players);
   setPublicCache(response.headers);
   return response;
 };

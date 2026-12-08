@@ -12,18 +12,21 @@ import { buildPlayerStats } from "@/domain/player-record";
 import { isoYear } from "@/domain/archived-tournament";
 import { setPublicCache } from "@/server/public/cache";
 import { resolveProfilePage } from "@/server/public/pages";
+import { failedPage, notFoundPage } from "@/server/public/responses";
 import { publicSources } from "@/server/public/sources";
+import { trailingSlashRedirect } from "@/server/public/urls";
 
 // Rendered on demand from D1, so an admin edit shows without a deploy. Every
-// year together at /jugadores/[id], down to a single tournament; an unknown
+// year together at /jugadores/[id]/, down to a single tournament; an unknown
 // player or period, or a player without a public profile, answers 404.
 export const prerender = false;
 
+const slashed = trailingSlashRedirect(Astro.url);
+if (slashed) return Astro.redirect(slashed, 301);
+
 const page = await resolveProfilePage(await publicSources(), Astro.params);
-// An empty 404 makes Astro answer with the (prerendered) 404 page.
-// `Astro.rewrite("/404")` fails here: a prerendered page cannot be rendered
-// by the Worker.
-if (page.kind === "not-found") return new Response(null, { status: 404 });
+if (page.kind === "not-found") return notFoundPage();
+if (page.kind === "unavailable") return failedPage();
 setPublicCache(Astro.response.headers);
 const { player, view, categories } = page;
 const [stats] = buildPlayerStats([player], view.torneos, categories);
