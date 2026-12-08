@@ -5,22 +5,27 @@ import type { PlayerFormValues } from "@/server/admin/players";
 
 // The confirmation page of a category or position change, for a save posted
 // without JavaScript (with it, a dialog asks first). It posts the same
-// values again, as hidden fields, to the edit page: "Sí, guardar" with
-// `confirmar=1` saves; "Volver" with `volver=1` shows the form again with
-// what was typed, without saving. Nothing is written by showing it.
+// values again, as hidden fields, with the day it was planned on (`hoy`), to
+// the edit page: "Sí, guardar" with `confirmar=1` saves (if it is still that
+// day); "Volver" with `volver=1` shows the form again with what was typed,
+// without saving. Nothing is written by showing it.
 
 export interface Props {
   values: PlayerFormValues;
   paragraphs: string[];
+  /** The day (Mendoza) the paragraphs were planned on, posted as `hoy`. */
+  today: string;
 }
 
-const { values, paragraphs } = Astro.props;
+const { values, paragraphs, today } = Astro.props;
 // The slug is not posted: it comes from the URL.
 const fields = {
   name: values.name,
   clubId: values.clubId,
   categoryId: values.categoryId,
   position: values.position,
+  // The server writes only if it is still this day; see `editPlayerPage`.
+  hoy: today,
 };
 ---
 

@@ -79,6 +79,7 @@ Astro.response.status = result.kind === "not-found" ? 404 : result.status;
       <ConfirmOfficialChange
         values={result.view.values}
         paragraphs={result.view.confirm}
+        today={result.view.today}
       />
     </AdminLayout>
   ) : (

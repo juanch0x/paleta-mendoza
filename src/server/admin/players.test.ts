@@ -435,16 +435,19 @@ describe("newPlayerPage", () => {
 
 describe("editPlayerPage", () => {
   const path = "/admin/jugadores/agustin-flores/editar";
-  const edit = (fields: Record<string, string>, db = fakeDb()) =>
+  // The form posts `hoy`, the day its confirmation was planned on.
+  const edit = (fields: Record<string, string>, db = fakeDb(), today = TODAY) =>
     editPlayerPage({
       request: post(path, {
         name: "Agustín Flores",
         clubId: "regatas",
         ...LOADED,
+        hoy: TODAY,
         ...fields,
       }),
       slug: "agustin-flores",
       ...db,
+      today,
     });
 
   it("saves the name and club and redirects to the list, writing no history when category and position are kept", async () => {
@@ -635,6 +638,108 @@ describe("editPlayerPage", () => {
     });
   });
 
+  describe("when the day changes between the confirmation and the save", () => {
+    const TOMORROW = "2026-12-09";
+
+    it("writes nothing and asks again when a confirmed same-day undo arrives the next day", async () => {
+      const db = fakeDb(undefined, {
+        ...FLORES_ROWS,
+        categories: [
+          ...FLORES_ROWS.categories,
+          { since: TODAY, categoryId: "segunda" },
+        ],
+      });
+
+      // Confirmed on TODAY as an undo of today's Segunda; saved on TOMORROW,
+      // when going back to Tercera is a new descenso.
+      const result = await edit(
+        { categoryId: "tercera", confirmar: "1", hoy: TODAY },
+        db,
+        TOMORROW
+      );
+
+      expect(result).toMatchObject({
+        kind: "render",
+        status: 200,
+        view: {
+          today: TOMORROW,
+          confirm: [
+            "Vas a registrar un descenso de Segunda a Tercera a partir de hoy.",
+            expect.stringContaining("tabla anual"),
+          ],
+        },
+      });
+      expect(db.writes).toEqual([]);
+    });
+
+    it("writes nothing and asks again when a confirmed position change arrives in the next year", async () => {
+      const db = fakeDb();
+
+      const result = await edit(
+        { position: "delantero", confirmar: "1", hoy: "2026-12-31" },
+        db,
+        "2027-01-01"
+      );
+
+      expect(result).toMatchObject({
+        status: 200,
+        view: {
+          year: 2027,
+          confirm: [
+            "Vas a cambiar la posición de Zaguero a Delantero desde 2027.",
+            expect.stringContaining("circuito de la FMP"),
+          ],
+        },
+      });
+      expect(db.writes).toEqual([]);
+    });
+
+    it("writes nothing and asks again when a confirmed save has no day", async () => {
+      const db = fakeDb();
+
+      const result = await edit(
+        { categoryId: "segunda", confirmar: "1", hoy: "" },
+        db
+      );
+
+      expect(result).toMatchObject({
+        status: 200,
+        view: {
+          confirm: [
+            "Vas a registrar un ascenso de Tercera a Segunda a partir de hoy.",
+            expect.stringContaining("tabla anual"),
+          ],
+        },
+      });
+      expect(db.writes).toEqual([]);
+    });
+
+    it("saves a change of name alone, with no category or position change to confirm", async () => {
+      const db = fakeDb();
+
+      await edit({ name: "Agustín Flores Díaz", hoy: "" }, db, TOMORROW);
+
+      expect(db.writes).toEqual(["update agustin-flores"]);
+      expect(db.officialWrites["agustin-flores"]).toEqual({});
+    });
+  });
+
+  it("ignores a since date posted by an old cached form: the change is dated today", async () => {
+    const db = fakeDb();
+
+    await edit(
+      { categoryId: "segunda", since: "2026-02-01", confirmar: "1" },
+      db
+    );
+
+    expect(db.officialWrites["agustin-flores"]).toEqual({
+      category: {
+        kind: "insert",
+        row: { since: TODAY, categoryId: "segunda" },
+      },
+    });
+  });
+
   it("shows name and category errors together, keeping what was typed", async () => {
     const result = await edit({ name: "", categoryId: "quinta" });
 
@@ -705,6 +810,7 @@ describe("editPlayerPage", () => {
           ...LOADED,
           position: "delantero",
           confirmar: "1",
+          hoy: TODAY,
         }),
         slug: "agustin-flores",
         ...db,
@@ -881,6 +987,7 @@ describe("GET never writes", () => {
     categoryId: "primera",
     position: "delantero",
     confirmar: "1",
+    hoy: TODAY,
   });
 
   it.each(["GET", "HEAD", "OPTIONS"])(

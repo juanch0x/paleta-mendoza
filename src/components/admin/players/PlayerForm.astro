@@ -207,6 +207,11 @@ const missingClub =
   />
 
   <input type="hidden" name="confirmar" value="" />
+  {
+    /* The day the dialog plans on: a confirmed save is written only if it
+       is still that day on the server. */
+    mode === "edit" && <input type="hidden" name="hoy" value={view.today} />
+  }
 
   <div class="mt-8 flex flex-col gap-3 sm:flex-row">
     <Button type="submit">

@@ -138,6 +138,11 @@ type PostedForm = {
   confirmed: boolean;
   /** `volver=1`: back from the confirmation page, without saving. */
   back: boolean;
+  /**
+   * `hoy`: the day (Mendoza) the confirmed plan was made on. Only compared
+   * with today, never written.
+   */
+  planDay: string;
 };
 
 /**
@@ -164,6 +169,7 @@ async function readForm(request: Request): Promise<PostedForm> {
     },
     confirmed: text("confirmar") === "1",
     back: text("volver") === "1",
+    planDay: text("hoy"),
   };
 }
 
@@ -501,8 +507,8 @@ export async function playerFormPage(
 /**
  * The edit form of the player `slug`; on POST, validates and saves their
  * name, club, category and position in one batch. A change of category or
- * position needs `confirmar=1` (the dialog, or the confirmation page that
- * answers a save without it); `volver=1` goes back to the form, keeping
+ * position needs `confirmar=1` with `hoy` on today (the dialog, or the
+ * confirmation page that answers a save without it); `volver=1` goes back to the form, keeping
  * what was typed, without saving. The slug comes from the URL only and
  * never changes; a `slug` field in the form is ignored.
  */
@@ -519,7 +525,7 @@ export async function editPlayerPage(
 
   if (!isPost(request)) return playerFormPage(options);
 
-  const { form, confirmed, back } = await readForm(request);
+  const { form, confirmed, back, planDay } = await readForm(request);
   const values = { ...form, slug };
   let clubs: ClubOption[] = [];
   // Filled once the player's rows are read; the form shows them from then on.
@@ -580,7 +586,12 @@ export async function editPlayerPage(
   if (back) return { kind: "render", status: 200, view: view() };
 
   const changes = plan.changes;
-  if ((changes.category || changes.position) && !confirmed) {
+  // A confirmation holds only for the day its plan was made on: after
+  // midnight the same form can plan other writes (a same-day undo becomes
+  // a new row, a position lands in another year). Then nothing is written
+  // and the confirmation is asked again from today's plan.
+  const confirmedToday = confirmed && planDay === today;
+  if ((changes.category || changes.position) && !confirmedToday) {
     return {
       kind: "render",
       status: 200,
