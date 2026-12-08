@@ -305,21 +305,23 @@ such as "Juan Pérez (Regatas)". The rules live in
 "Public player pages" below). To try it locally, also run
 `pnpm db:players:local`.
 
-**Category history and positions (player edit page).** Below the name and
-club, the edit page lists the category history oldest first ("Desde",
-"Categoría" and the derived "Ascenso" / "Descenso") and the positions newest
-first, one per year. Each row can be changed (a category entry's date too) or
-deleted, and new rows added; categories come from the D1 `categories` table
-in `sort_order`. These rows are the one exception to "only matches can be
-deleted": they are leaves, and a row added by mistake would otherwise show a
-fake promotion or demotion. A delete goes through a confirmation page
-(`.../categorias/borrar?desde=` or `.../posiciones/borrar?anio=`, a GET that
-never writes) whose "Sí, borrar" button posts. Any add, edit or delete that
-would leave two consecutive entries with the same category is refused, naming
-the row to fix first. Forms post to `/admin/jugadores/<slug>/categorias` and
-`/posiciones`, which redirect back to the edit page with a notice. The rules
-live in `src/domain/player-validation.ts` and the request handling in
-`src/server/admin/player-history.ts`. Players themselves are never deleted.
+**Category and position (player form).** Categoría, Desde and Posición are
+fields of the player form, saved with the name and club in one D1 batch; there
+is no history screen. The edit form preselects the category in effect today
+(Mendoza time), with Desde on today, and the position in effect this year.
+Behind the scenes a save writes history rows: a new category adds a row from
+Desde on (or replaces the latest row when Desde is that row's date, and
+deletes it when that brings back the category before it, a revert); keeping
+the category and changing only Desde corrects the latest row's date, which
+must be after the row before it and not in the future; older rows are never
+touched. A position row means "from this year on", so a new position writes
+this year's row. A change of category or position asks for confirmation: a
+`<dialog>` with JavaScript, otherwise the server answers the save with a
+confirmation page (hidden fields, "Sí, guardar" posts `confirmar=1`, "Volver"
+returns to the form with what was typed). Categories come from the D1
+`categories` table in `sort_order`. On create the three fields are optional
+and write the first rows without a confirmation. The rules live in
+`src/domain/player-official-change.ts`. Players themselves are never deleted.
 
 **Categories (D1 `categories`).** The official categories (Primera 10, Segunda
 20, Tercera 30, Cuarta 40) are inserted by a migration
