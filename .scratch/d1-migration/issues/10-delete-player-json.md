@@ -19,6 +19,13 @@ Two things still read the JSON registry and change here:
 - [x] Build passes; prerendered tournament pages still validate archives with the player-free rules
 - [x] `/torneo/diagnostico` reports an archived pair that references an unknown player or plays below the official category (tested with an in-memory repository)
 - [x] `pnpm freeze` exits non-zero with a message that it is retired on this branch
-- [ ] On the PR's Preview, `/jugadores`, a profile and `/estadisticas` render from the preview database
+- [x] On the PR's Preview, `/jugadores`, a profile and `/estadisticas` render from the preview database
 
 ## Comments
+
+- 2026-12-08: Implemented in [PR #43](https://github.com/juanch0x/paleta-mendoza/pull/43), which targets `feat/d1`. Waiting for human review and merge.
+  - `origin/main` merged first: no change under `src/data/jugadores/` since the merge base. The 08 parity test passed (9/9) on a freshly migrated local D1, and the local import gave 84 / 87 / 84 rows.
+  - The build runs `archiveRules` (scores, finals, official categories). `archivePlayerRules` (known players, official category histories, not below the official category) run on `/torneo/diagnostico` through `listArchivePlayerProblems`, which is tested with in-memory repositories. Freeze still runs both rule sets.
+  - Deleted: the JSON registry, the collection, `jsonPlayerRepository`, `player-files.ts`, `player-schema.ts`, the import scripts and `db:players:*`, the player seed functions and the parity test. `players.test.ts` now tests the D1 `PlayerRepository` over SQL fixtures. A fresh local D1 gets its players from a copy of the preview database (README).
+  - Preview: `/jugadores/` (84 players), `/jugadores/bautista-latuf/`, `/estadisticas/` and `registro.json` (84) answer 200 from the preview database. `/jugadores/erik-castro` answers 301 to `/jugadores/eric-castro/`.
+  - Open: `/torneo/diagnostico` still redirects to `/torneos/` while no tournament is active (unchanged from issue 09), so the archive player problems only show during a tournament.
