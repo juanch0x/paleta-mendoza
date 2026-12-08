@@ -13,7 +13,7 @@ import Layout from "@/layouts/Layout.astro";
 import { hasActiveTournament } from "@/data/tournament-availability";
 import { isoYear } from "@/domain/archived-tournament";
 import { publicPlayers } from "@/domain/public-profile";
-import { listArchivePlayerProblems } from "@/server/public/archive-player-problems";
+import { findArchivesPlayerProblems } from "@/server/public/archive-player-problems";
 import { publicSources } from "@/server/public/sources";
 
 // Rendered on demand: the registry sections read D1 players, so an admin
@@ -24,13 +24,16 @@ if (!hasActiveTournament()) return Astro.redirect("/torneos/");
 Astro.response.headers.set("Cache-Control", "no-store");
 
 const sources = await publicSources();
-const [allPlayers, archives, categories, archiveProblems] = await Promise.all([
+const [allPlayers, archives, categories] = await Promise.all([
   sources.players.list(),
   sources.archives.list(),
   sources.categories.list(),
-  // The build checks archives without players; the player rules run here.
-  listArchivePlayerProblems(sources),
 ]);
+// The build checks archives without players; the player rules run here.
+const archiveProblems = findArchivesPlayerProblems(archives, {
+  players: allPlayers,
+  categories,
+});
 
 let localDiagnostics: TournamentDiagnostics | undefined;
 let localError: string | undefined;
