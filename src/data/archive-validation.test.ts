@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  findArchivePlayerProblems,
   findArchiveProblems,
+  validateArchive,
   type ArchiveToValidate,
 } from "./archive-validation.js";
 import { listStaticCategories } from "./repositories/static.js";
@@ -42,20 +44,72 @@ const problems = (
   tournament: ArchiveToValidate,
   registry: readonly Player[] = players
 ) =>
-  findArchiveProblems(
-    tournament,
-    { players: registry, categories: listStaticCategories() },
-    FEDERATION_SCORING_RULE
-  );
+  findArchivePlayerProblems(tournament, {
+    players: registry,
+    categories: listStaticCategories(),
+  });
 
-describe("findArchiveProblems", () => {
+describe("findArchiveProblems (player-free rules, run by the build)", () => {
+  const buildProblems = (tournament: ArchiveToValidate) =>
+    findArchiveProblems(
+      tournament,
+      { categories: listStaticCategories() },
+      FEDERATION_SCORING_RULE
+    );
+
   it("finds no problem in an archive with official categories", () => {
-    expect(problems(archive("Segunda"))).toEqual([]);
+    expect(buildProblems(archive("Segunda"))).toEqual([]);
   });
 
   it("reports a category of the archive that is not in the category list", () => {
-    expect(problems(archive("Segnda"))).toContain(
+    expect(buildProblems(archive("Segnda"))).toContain(
       "la categoría Segnda no es una categoría oficial."
+    );
+  });
+
+  it("does not check the pairs against a player registry", () => {
+    const unknown = {
+      ...archive("Segunda"),
+      parejas: [
+        { id: "2A-1", categoria: "Segunda", jugadores: ["nadie", "beto"] },
+        { id: "2A-2", categoria: "Segunda" },
+      ],
+    };
+
+    expect(buildProblems(unknown)).toEqual([]);
+    expect(() =>
+      validateArchive(
+        unknown,
+        { categories: listStaticCategories() },
+        FEDERATION_SCORING_RULE
+      )
+    ).not.toThrow();
+  });
+});
+
+describe("findArchivePlayerProblems", () => {
+  it("finds no problem when every pair has two known players in their category", () => {
+    expect(problems(archive("Segunda"))).toEqual([]);
+  });
+
+  it("reports a pair that references an unknown player or has no registered players", () => {
+    const unknown = {
+      ...archive("Segunda"),
+      parejas: [
+        { id: "2A-1", categoria: "Segunda", jugadores: ["nadie", "beto"] },
+        { id: "2A-2", categoria: "Segunda" },
+      ],
+    };
+
+    expect(problems(unknown)).toEqual([
+      "la pareja 2A-1 referencia al jugador desconocido nadie.",
+      "la pareja 2A-2 está sin jugadores registrados.",
+    ]);
+  });
+
+  it("reports a player playing below their official category on the tournament date", () => {
+    expect(problems(archive("Tercera"))).toContain(
+      "la pareja 2A-1 tiene a ana jugando en Tercera, por debajo de su categoría oficial Segunda al 2026-09-10."
     );
   });
 

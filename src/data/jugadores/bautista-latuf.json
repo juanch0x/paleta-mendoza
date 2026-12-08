@@ -1,9 +1,0 @@
-{
-  "id": "bautista-latuf",
-  "nombreOficial": "Bautista Latuf",
-  "categorias": [
-    { "desde": "2026-01-01", "categoria": "Tercera" },
-    { "desde": "2026-08-28", "categoria": "Segunda" }
-  ],
-  "posiciones": [{ "anio": 2026, "posicion": "delantero" }]
-}

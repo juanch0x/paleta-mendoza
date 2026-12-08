@@ -13,6 +13,7 @@ import Layout from "@/layouts/Layout.astro";
 import { hasActiveTournament } from "@/data/tournament-availability";
 import { isoYear } from "@/domain/archived-tournament";
 import { publicPlayers } from "@/domain/public-profile";
+import { findArchivesPlayerProblems } from "@/server/public/archive-player-problems";
 import { publicSources } from "@/server/public/sources";
 
 // Rendered on demand: the registry sections read D1 players, so an admin
@@ -28,6 +29,11 @@ const [allPlayers, archives, categories] = await Promise.all([
   sources.archives.list(),
   sources.categories.list(),
 ]);
+// The build checks archives without players; the player rules run here.
+const archiveProblems = findArchivesPlayerProblems(archives, {
+  players: allPlayers,
+  categories,
+});
 
 let localDiagnostics: TournamentDiagnostics | undefined;
 let localError: string | undefined;
@@ -119,6 +125,43 @@ const pendingLabel = (player: (typeof pendingPlayers)[number]) =>
             </button>
           </form>
         ) : null
+      }
+    </section>
+    <section
+      class="border-border bg-background mt-8 rounded-2xl border p-5 sm:p-6"
+      aria-labelledby="archives-title"
+    >
+      <h2 id="archives-title" class="text-xl font-bold">
+        Jugadores de los torneos archivados
+      </h2>
+      {
+        archiveProblems.length === 0 ? (
+          <p class="text-foreground/70 mt-2">
+            Todas las parejas archivadas tienen jugadores registrados que juegan
+            en su categoría oficial o en una superior.
+          </p>
+        ) : (
+          <>
+            <p class="text-danger mt-2 font-semibold">
+              {archiveProblems.length}{" "}
+              {archiveProblems.length === 1
+                ? "torneo archivado con problemas"
+                : "torneos archivados con problemas"}
+            </p>
+            <ul class="border-border mt-4 divide-y rounded-xl border">
+              {archiveProblems.map(tournament => (
+                <li class="p-4">
+                  <p class="font-semibold">{tournament.nombre}</p>
+                  <ul class="text-foreground/70 mt-1 list-disc space-y-1 pl-5 text-sm">
+                    {tournament.problems.map(problem => (
+                      <li>{problem}</li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+          </>
+        )
       }
     </section>
     <section

@@ -9,7 +9,7 @@
 // it on the day of the static build.
 //
 // Usage:
-//   git worktree add ../baseline origin/feat/d1 && (cd ../baseline && pnpm install && pnpm build)
+//   git worktree add ../baseline origin/main && (cd ../baseline && pnpm install && pnpm build)
 //   pnpm build && npx wrangler dev --port 8799   # against local D1
 //   npx tsx scripts/compare-player-pages.ts ../baseline/dist/client http://127.0.0.1:8799
 import { readdirSync, readFileSync, statSync } from "node:fs";

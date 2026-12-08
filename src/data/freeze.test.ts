@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FEDERATION_SCORING_RULE } from "../domain/parse-sets.js";
 
-import { validateArchive } from "./archive-validation.js";
+import { validateArchiveWithPlayers } from "./archive-validation.js";
 import { listStaticCategories } from "./repositories/static.js";
 import { loadRegisteredArchives } from "./archives.js";
 import { freezeTournament } from "./freeze.js";
@@ -177,7 +177,7 @@ describe("freezeTournament", () => {
     };
 
     expect(() =>
-      validateArchive(
+      validateArchiveWithPlayers(
         tampered,
         { players, categories: listStaticCategories() },
         FEDERATION_SCORING_RULE
@@ -186,7 +186,7 @@ describe("freezeTournament", () => {
       /prueba-2026.*pareja 1A-1.*nadie-inventado.*pareja 1A-2.*sin jugadores/
     );
     expect(() =>
-      validateArchive(
+      validateArchiveWithPlayers(
         tournament,
         { players, categories: listStaticCategories() },
         FEDERATION_SCORING_RULE

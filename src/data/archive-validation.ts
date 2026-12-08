@@ -1,9 +1,11 @@
 /**
  * Shared integrity check for archived (frozen) tournaments.
  *
- * Used by both the freeze step (before writing an archive) and the site build
- * (when loading archives). The live, in-progress tournament is never validated
- * here. New rules are added to `archiveRules`.
+ * `archiveRules` need no player registry: the site build runs them when it
+ * loads archives (prerendered pages, where D1 is not available).
+ * `archivePlayerRules` check the pairs against the player registry: they run
+ * on `/torneo/diagnostico` against the D1 players, and in the freeze step.
+ * The live, in-progress tournament is never validated here.
  */
 
 import { tournamentDate } from "../domain/archived-tournament.js";
@@ -38,17 +40,21 @@ export type ArchiveToValidate = {
   partidos: readonly ArchiveMatch[];
 };
 
-/** Registry data the rules check archives against. */
+/** What the player-free rules check archives against. */
 export type ArchiveValidationContext = {
-  players: readonly Pick<Player, "id" | "categorias">[];
   /** The official categories, which give the order of the category rules. */
   categories: readonly OrderedCategory[];
 };
 
+/** What the player rules check archives against: the categories and the player registry. */
+export type ArchivePlayerContext = ArchiveValidationContext & {
+  players: readonly Pick<Player, "id" | "categorias">[];
+};
+
 /** A rule returns one human-readable problem per violation, without the tournament prefix. */
-export type ArchiveRule = (
+export type ArchiveRule<Context = ArchiveValidationContext> = (
   tournament: ArchiveToValidate,
-  context: ArchiveValidationContext
+  context: Context
 ) => string[];
 
 const matchesHaveScore: ArchiveRule = tournament =>
@@ -85,10 +91,9 @@ const categoriesAreOfficial: ArchiveRule = (tournament, context) => {
 };
 
 /** Players of the tournament whose category history names an unknown category. */
-const playerHistoriesUseOfficialCategories: ArchiveRule = (
-  tournament,
-  context
-) => {
+const playerHistoriesUseOfficialCategories: ArchiveRule<
+  ArchivePlayerContext
+> = (tournament, context) => {
   const ids = new Set(
     (tournament.parejas ?? []).flatMap(pareja => pareja.jugadores ?? [])
   );
@@ -106,7 +111,10 @@ const playerHistoriesUseOfficialCategories: ArchiveRule = (
     );
 };
 
-const pairsReferenceKnownPlayers: ArchiveRule = (tournament, context) => {
+const pairsReferenceKnownPlayers: ArchiveRule<ArchivePlayerContext> = (
+  tournament,
+  context
+) => {
   const known = new Set(context.players.map(player => player.id));
   return (tournament.parejas ?? []).flatMap(pareja => {
     if (pareja.jugadores?.length !== 2)
@@ -119,7 +127,10 @@ const pairsReferenceKnownPlayers: ArchiveRule = (tournament, context) => {
   });
 };
 
-const playersNotBelowOfficialCategory: ArchiveRule = (tournament, context) => {
+const playersNotBelowOfficialCategory: ArchiveRule<ArchivePlayerContext> = (
+  tournament,
+  context
+) => {
   const fecha = tournamentDate(tournament);
   if (!fecha) return [];
   const byId = new Map(context.players.map(player => [player.id, player]));
@@ -139,14 +150,20 @@ const playersNotBelowOfficialCategory: ArchiveRule = (tournament, context) => {
   );
 };
 
+/** Rules that need no player registry; the site build runs them. */
 export const archiveRules: readonly ArchiveRule[] = [
   matchesHaveScore,
   categoriesHaveFinal,
   categoriesAreOfficial,
-  pairsReferenceKnownPlayers,
-  playerHistoriesUseOfficialCategories,
-  playersNotBelowOfficialCategory,
 ];
+
+/** Rules that check the pairs against the player registry. */
+export const archivePlayerRules: readonly ArchiveRule<ArchivePlayerContext>[] =
+  [
+    pairsReferenceKnownPlayers,
+    playerHistoriesUseOfficialCategories,
+    playersNotBelowOfficialCategory,
+  ];
 
 export class ArchiveValidationError extends Error {
   constructor(
@@ -195,7 +212,7 @@ function parsesUnderRule(text: string, scoringRule: ScoringRule): boolean {
   }
 }
 
-/** Returns every problem found by the archive rules; empty when the archive is valid. */
+/** Every problem found by the player-free rules and the scores; empty when there is none. */
 export function findArchiveProblems(
   tournament: ArchiveToValidate,
   context: ArchiveValidationContext,
@@ -207,17 +224,50 @@ export function findArchiveProblems(
   ];
 }
 
-/** Throws an ArchiveValidationError naming the tournament and every offending match, category or pair. */
-export function validateArchive(
+/** Every problem found by the player rules; empty when there is none. */
+export function findArchivePlayerProblems(
   tournament: ArchiveToValidate,
-  context: ArchiveValidationContext,
-  scoringRule: ScoringRule
+  context: ArchivePlayerContext
+): string[] {
+  return archivePlayerRules.flatMap(rule => rule(tournament, context));
+}
+
+function throwIfProblems(
+  tournament: ArchiveToValidate,
+  problems: readonly string[]
 ): void {
-  const problems = findArchiveProblems(tournament, context, scoringRule);
   if (problems.length > 0) {
     throw new ArchiveValidationError(
       `${tournament.slug} (${tournament.nombre})`,
       problems
     );
   }
+}
+
+/**
+ * Throws an ArchiveValidationError naming the tournament and every offending
+ * match or category, with the player-free rules only (the site build, which
+ * has no player registry).
+ */
+export function validateArchive(
+  tournament: ArchiveToValidate,
+  context: ArchiveValidationContext,
+  scoringRule: ScoringRule
+): void {
+  throwIfProblems(
+    tournament,
+    findArchiveProblems(tournament, context, scoringRule)
+  );
+}
+
+/** `validateArchive` plus the player rules, naming every offending pair too (freeze). */
+export function validateArchiveWithPlayers(
+  tournament: ArchiveToValidate,
+  context: ArchivePlayerContext,
+  scoringRule: ScoringRule
+): void {
+  throwIfProblems(tournament, [
+    ...findArchiveProblems(tournament, context, scoringRule),
+    ...findArchivePlayerProblems(tournament, context),
+  ]);
 }

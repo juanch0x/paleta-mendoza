@@ -41,7 +41,6 @@ describe("public routes that read D1", () => {
       expect(page).toContain("export const prerender = false;");
       expect(page).toContain("setPublicCache(");
       expect(page).toContain("publicSources()");
-      expect(page).not.toContain("jsonPlayerRepository");
     }
   );
 
@@ -59,7 +58,6 @@ describe("public routes that read D1", () => {
     const page = await source("../pages/torneo/diagnostico.astro");
     expect(page).toContain("export const prerender = false;");
     expect(page).toContain('"Cache-Control", "no-store"');
-    expect(page).not.toContain("jsonPlayerRepository");
   });
 
   it("caches public responses for one minute", () => {

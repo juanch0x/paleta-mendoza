@@ -27,6 +27,7 @@ import type {
   PlayerOfficialRows,
   PlayerRecord,
 } from "../../data/repositories/types";
+import type { ArchivePlayerProblems } from "../public/archive-player-problems";
 import type { PageResult } from "./clubs";
 
 // Request handling for the players admin pages (src/pages/admin/jugadores/).
@@ -204,28 +205,67 @@ export type PlayerListItem = {
   categoria?: string;
 };
 
+/**
+ * The archive player check on the list: the tournaments with problems, or
+ * `failed` when the check could not run. Absent when there is no problem.
+ */
+export type ArchiveCheckView =
+  | { kind: "problems"; tournaments: ArchivePlayerProblems[] }
+  | { kind: "failed" };
+
 export type PlayerListView =
-  | { players: PlayerListItem[]; savedSlug?: string; createdSlug?: string }
+  | {
+      players: PlayerListItem[];
+      savedSlug?: string;
+      createdSlug?: string;
+      archiveCheck?: ArchiveCheckView;
+    }
   | { failure: "load" };
 
 /**
+ * Runs the archive check, if any. Its failure never fails the list: the page
+ * says the check could not run.
+ */
+async function runArchiveCheck(
+  check: (() => Promise<ArchivePlayerProblems[]>) | undefined,
+  log: Logger
+): Promise<ArchiveCheckView | undefined> {
+  if (!check) return undefined;
+  try {
+    const tournaments = await check();
+    return tournaments.length > 0
+      ? { kind: "problems", tournaments }
+      : undefined;
+  } catch (error) {
+    logFailure(log, "archive check", error);
+    return { kind: "failed" };
+  }
+}
+
+/**
  * The list of players by name, with their club and the category in effect on
- * `today`, and a confirmation after a save. Never writes.
+ * `today`, a confirmation after a save, and the archived pairs that break the
+ * player rules (`archiveCheck`; during the recess no other page shows them).
+ * Never writes.
  */
 export async function playerListPage(options: {
   url: URL;
   players: Pick<PlayerAdminRepository, "list">;
   clubs: Pick<ClubRepository, "list">;
+  /** The archive player check (`listArchivePlayerProblems` on D1). */
+  archiveCheck?: () => Promise<ArchivePlayerProblems[]>;
   today?: string;
   log?: Logger;
 }): Promise<PageResult<PlayerListView>> {
   const { url, today = mendozaToday(), log = defaultLog } = options;
   let players: PlayerListEntry[];
   let clubs: Club[];
+  let archiveCheck: ArchiveCheckView | undefined;
   try {
-    [players, clubs] = await Promise.all([
+    [players, clubs, archiveCheck] = await Promise.all([
       options.players.list(),
       options.clubs.list(),
+      runArchiveCheck(options.archiveCheck, log),
     ]);
   } catch (error) {
     logFailure(log, "list", error);
@@ -250,6 +290,7 @@ export async function playerListPage(options: {
       players: items,
       createdSlug: known(url.searchParams.get("creado")),
       savedSlug: known(url.searchParams.get("guardado")),
+      archiveCheck,
     },
   };
 }

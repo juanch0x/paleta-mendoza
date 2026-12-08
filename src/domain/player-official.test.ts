@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import bautistaLatuf from "../data/jugadores/bautista-latuf.json";
-import gabrielFernandez from "../data/jugadores/gabriel-fernandez.json";
-import isaiasFernandez from "../data/jugadores/isaias-fernandez.json";
 import { listStaticCategories } from "../data/repositories/static.js";
 import type { Player } from "./player.js";
 import {
@@ -235,11 +232,25 @@ describe("describeCategoryChange", () => {
 });
 
 describe("profile category changes of the registry players", () => {
+  // Category histories of three real promotions, as imported into D1.
+  const promotedOn = (
+    id: string,
+    from: string,
+    to: string,
+    desde: string
+  ): Player => ({
+    id,
+    nombreOficial: id,
+    categorias: [
+      { desde: "2026-01-01", categoria: from },
+      { desde, categoria: to },
+    ],
+  });
   const registry = [
-    bautistaLatuf,
-    gabrielFernandez,
-    isaiasFernandez,
-  ] as Player[];
+    promotedOn("bautista-latuf", "Tercera", "Segunda", "2026-08-28"),
+    promotedOn("gabriel-fernandez", "Cuarta", "Tercera", "2026-10-30"),
+    promotedOn("isaias-fernandez", "Cuarta", "Tercera", "2026-11-25"),
+  ];
   const profileOf = (id: string) =>
     buildOfficialProfile(
       registry.find(player => player.id === id)!,

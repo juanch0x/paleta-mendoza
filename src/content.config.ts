@@ -2,10 +2,8 @@ import { defineCollection } from "astro:content";
 import { glob } from "astro/loaders";
 import { z } from "astro/zod";
 import { SITE } from "@/config";
-import { playerSchema } from "@/data/player-schema";
 
 export const BLOG_PATH = "src/data/blog";
-export const PLAYERS_PATH = "src/data/jugadores";
 
 const blog = defineCollection({
   loader: glob({ pattern: "**/*.md", base: `./${BLOG_PATH}` }),
@@ -25,13 +23,4 @@ const blog = defineCollection({
     }),
 });
 
-/**
- * Player registry: one JSON document per player, named `<id>.json`.
- * An invalid record fails the build and the error names the file.
- */
-const jugadores = defineCollection({
-  loader: glob({ pattern: "*.json", base: `./${PLAYERS_PATH}` }),
-  schema: playerSchema,
-});
-
-export const collections = { blog, jugadores };
+export const collections = { blog };

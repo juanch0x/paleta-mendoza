@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { validateArchive } from "./archive-validation.js";
+import { validateArchiveWithPlayers } from "./archive-validation.js";
 import type { ClubId } from "./clubs.js";
 import { listStaticCategories } from "./repositories/static.js";
 import { construirPartidos } from "../domain/resolver.js";
@@ -117,7 +117,7 @@ export function freezeTournament(
     );
   }
 
-  validateArchive(
+  validateArchiveWithPlayers(
     { ...metadata, parejas, partidos },
     { players, categories: listStaticCategories() },
     scoringRule
