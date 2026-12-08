@@ -14,7 +14,7 @@
 
 - pair `id` = the D1 integer as a string; pair `jugadores` = the two player slugs; pair `nombre` = the two current player names joined with " / " (derived, ADR);
 - match `id` = `String(number)`; `fase` = the stage id, with `semifinal` → `semi` until the domain renames it; `fecha` and `hora` split from `scheduled_at`; each side a `pareja` participant;
-- `fecha` (display, "Noviembre 2026") = the month and year of the first match; `hostClubName` and `clubLogo` from `clubs`; `alcance` = "Fase de grupos y playoffs" when any match is not `grupo`, else "Fase de grupos" (as `freeze` derives it); `edition` = the part of `name` before " · " (see the open decision in the spec).
+- `fecha` (display, "Noviembre 2026") = the month and year of the first match; `hostClubName` and `clubLogo` from `clubs`; `alcance` = "Fase de grupos y playoffs" when any match is not `grupo`, else "Fase de grupos" (as `freeze` derives it); `edition` = the part of `name` before " · " (owner decision, 2026-12-08).
 
 **Parity.** On a migrated local D1 seeded with clubs, the players (preview copy, see the README) and the import: for every archive, the D1 record equals the JSON record except pair ids and pair names (pair names: the 24 accent-only differences below are expected; every other field equal); `buildAnnualTables` and `buildPlayerStats` for every period view, and the standings of every category and zone are equal from both sources; `archivePlayerRules` give the same problems.
 
