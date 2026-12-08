@@ -1,0 +1,103 @@
+---
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import ErrorSummary from "@/components/admin/ErrorSummary.astro";
+import SelectField from "@/components/admin/SelectField.astro";
+import TextField from "@/components/admin/TextField.astro";
+import type {
+  CategoryChoice,
+  CategoryEntry,
+  CategoryEntryField,
+  FieldError,
+} from "@/domain/player-validation";
+import {
+  categoriesPath,
+  HISTORY_FAILURES,
+} from "@/server/admin/player-history";
+
+// The form that adds a category history entry or, with `currentSince`,
+// changes one (its date and category). A plain HTML form posted to the
+// categories route, so it works without JavaScript; that route redirects
+// back to the edit page. `currentSince` travels as a hidden field: it is the
+// key of the entry being changed.
+
+export interface Props {
+  slug: string;
+  categories: CategoryChoice[];
+  values: CategoryEntry;
+  /** The stored date of the entry being changed; absent to add one. */
+  currentSince?: string;
+  errors?: FieldError<CategoryEntryField>[];
+  failure?: "save";
+}
+
+const {
+  slug,
+  categories,
+  values,
+  currentSince,
+  errors = [],
+  failure,
+} = Astro.props;
+const prefix = currentSince ? `category-${currentSince}` : "category-new";
+const fieldIds: Record<CategoryEntryField, string> = {
+  since: `${prefix}-since`,
+  categoryId: `${prefix}-categoryId`,
+};
+const errorFor = (field: CategoryEntryField) =>
+  errors.find(error => error.field === field)?.message;
+---
+
+{
+  failure === "save" && (
+    <Alert
+      tone="danger"
+      id="save-failure"
+      title="No se guardó"
+      autofocus
+      class="mt-4"
+    >
+      <p>{HISTORY_FAILURES.save}</p>
+    </Alert>
+  )
+}
+
+<ErrorSummary
+  errors={errors.map(error => ({
+    fieldId: fieldIds[error.field],
+    message: error.message,
+  }))}
+/>
+
+<form method="post" action={categoriesPath(slug)} data-astro-reload novalidate>
+  {
+    currentSince && (
+      <input type="hidden" name="currentSince" value={currentSince} />
+    )
+  }
+  <TextField
+    id={fieldIds.since}
+    name="since"
+    type="date"
+    label="Desde"
+    hint="El primer día en esa categoría."
+    value={values.since}
+    error={errorFor("since")}
+    required
+  />
+  <SelectField
+    id={fieldIds.categoryId}
+    name="categoryId"
+    label="Categoría"
+    placeholder="Elegí una categoría"
+    options={categories.map(category => ({
+      value: category.id,
+      label: category.name,
+    }))}
+    value={values.categoryId}
+    error={errorFor("categoryId")}
+  />
+  <Button type="submit" class="mt-6 w-full sm:w-auto">
+    {currentSince ? "Guardar esta fila" : "Agregar categoría"}
+  </Button>
+</form>

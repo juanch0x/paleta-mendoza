@@ -347,6 +347,22 @@ describe("admin middleware", () => {
         "/admin/jugadores/agustin-flores/editar",
         "/admin/jugadores/[slug]/editar",
       ],
+      [
+        "/admin/jugadores/agustin-flores/categorias",
+        "/admin/jugadores/[slug]/categorias",
+      ],
+      [
+        "/admin/jugadores/agustin-flores/categorias/borrar?desde=2026-01-01",
+        "/admin/jugadores/[slug]/categorias/borrar",
+      ],
+      [
+        "/admin/jugadores/agustin-flores/posiciones",
+        "/admin/jugadores/[slug]/posiciones",
+      ],
+      [
+        "/admin/jugadores/agustin-flores/posiciones/borrar?anio=2026",
+        "/admin/jugadores/[slug]/posiciones/borrar",
+      ],
     ])("the player form POST to %s", (path, routePattern) => {
       it("is refused cross-site, before the login is checked", async () => {
         const { response, next } = await call({
