@@ -360,25 +360,38 @@ reference players by slug. `src/data/repositories/players.test.ts` tests the
 D1 repository over SQL fixtures.
 
 A fresh local D1 has no players. To work with the real ones, copy the clubs
-and players of the preview database into it (a read of the preview database;
-run it instead of `pnpm db:seed:local`, which inserts the same clubs):
+and players of the preview database into it (a read of the preview database).
+The copy only loads into a freshly migrated local D1: it inserts the clubs
+itself, so it fails (`UNIQUE constraint failed: clubs.id`) after
+`pnpm db:seed:local` or on a database that already has rows. To start over,
+delete `.wrangler/state` (it removes every local D1 row, admins included) and
+migrate again:
 
 ```bash
+rm -rf .wrangler/state   # only to reset an existing local D1
 pnpm db:migrate:local
+mkdir -p .wrangler/seed
 npx wrangler d1 export paleta-mendoza-preview --remote --config wrangler.preview-db.jsonc \
   --no-schema --table clubs --table players --table player_categories --table player_positions \
   --output .wrangler/seed/preview-players.sql
 npx wrangler d1 execute DB --local --file .wrangler/seed/preview-players.sql
 ```
 
+Then add your admin with `ADMIN_EMAIL=... pnpm db:admin:local`.
+
 **Archive validation.** The build validates every archived tournament with the
 rules that need no player registry (scores, a final per category, official
-categories; `archiveRules` in `src/data/archive-validation.ts`), because
-prerendered pages have no D1. The rules that check pairs against the players
-(every pair has two registered players, and no one plays below their official
-category on the tournament date; `archivePlayerRules`) run on
-`/torneo/diagnostico` against the D1 players and are listed there as
-problems.
+categories; `archiveRules` in `src/data/archive-validation.ts`, through
+`validateArchive`), because prerendered pages have no D1. The rules that check
+pairs against the players (every pair has two registered players, every
+player's category history uses official categories, and no one plays below
+their official category on the tournament date; `archivePlayerRules`) run
+against the D1 players in two places: the players admin list
+(`/admin/jugadores`) shows a banner naming each tournament and its problems,
+always, including between tournaments; and `/torneo/diagnostico` lists them
+while a tournament is active (it redirects to `/torneos/` otherwise). Until a
+problem is fixed, the annual tables silently skip that player. Freeze runs
+both rule sets (`validateArchiveWithPlayers`).
 
 **Public player pages (on demand from D1).** `/jugadores`, every profile
 (`/jugadores/<slug>[/<periodo>]`), `/estadisticas[/<categoria>[/<periodo>]]`,
