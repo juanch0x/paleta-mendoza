@@ -274,25 +274,96 @@ describe("D1 PlayerAdminRepository", () => {
       });
     });
 
+    const firstRows = {
+      category: {
+        kind: "insert",
+        row: { since: "2026-12-01", categoryId: "primera" },
+      },
+      position: { kind: "upsert", row: { year: 2026, position: "delantero" } },
+    } as const;
+
     it("leaves the rows of an existing player alone when the slug is taken", async () => {
       await expect(
-        repository().create(
-          { ...astesiano, name: "Otra Alma" },
-          {
-            category: {
-              kind: "insert",
-              row: { since: "2026-05-01", categoryId: "primera" },
-            },
-            position: {
-              kind: "upsert",
-              row: { year: 2026, position: "zaguero" },
-            },
-          }
-        )
+        repository().create({ ...astesiano, name: "Otra Alma" }, firstRows)
       ).resolves.toBe("duplicate");
       await expect(repository().official("alma-astesiano")).resolves.toEqual(
         otherPlayer
       );
+    });
+
+    it("writes no rows to an existing player without any when the slug is taken", async () => {
+      await proxy.env.DB.prepare(
+        "INSERT INTO players (slug, name) VALUES ('ana-diaz', 'Ana Díaz')"
+      ).run();
+
+      await expect(
+        repository().create(
+          { slug: "ana-diaz", name: "ANA DIAZ", clubId: null },
+          firstRows
+        )
+      ).resolves.toBe("duplicate");
+      await expect(repository().official("ana-diaz")).resolves.toEqual({
+        categories: [],
+        positions: [],
+      });
+    });
+
+    it("removes the new player and fails when their first rows cannot be written", async () => {
+      await expect(
+        repository().create(
+          { slug: "ana-diaz", name: "Ana Díaz", clubId: null },
+          {
+            category: {
+              kind: "insert",
+              row: { since: "2026-12-01", categoryId: "no-existe" },
+            },
+          }
+        )
+      ).rejects.toThrow();
+      await expect(repository().get("ana-diaz")).resolves.toBeUndefined();
+    });
+
+    it("fails and writes nothing when the latest category row it changes is gone or no longer the latest", async () => {
+      const save = (since: string) =>
+        repository().update(
+          { ...flores, name: "Nombre nuevo" },
+          {
+            category: {
+              kind: "update",
+              since,
+              row: { since: "2026-09-01", categoryId: "segunda" },
+            },
+          }
+        );
+
+      // No row on that date (another save changed it).
+      await expect(save("2026-08-27")).rejects.toThrow();
+      // A row, but a later one exists.
+      await expect(save("2026-01-01")).rejects.toThrow();
+      await expect(
+        repository().update(flores, {
+          category: { kind: "delete", since: "2026-01-01" },
+        })
+      ).rejects.toThrow();
+
+      await expect(repository().get("agustin-flores")).resolves.toEqual(flores);
+      await expect(repository().official("agustin-flores")).resolves.toEqual({
+        categories: [
+          { since: "2026-01-01", categoryId: "cuarta" },
+          { since: "2026-08-28", categoryId: "tercera" },
+        ],
+        positions: [{ year: 2025, position: "zaguero" }],
+      });
+    });
+
+    it("fails and writes nothing when the position row it deletes is gone", async () => {
+      await expect(
+        repository().update(
+          { ...flores, name: "Nombre nuevo" },
+          { position: { kind: "delete", year: 2026 } }
+        )
+      ).rejects.toThrow();
+      await expect(repository().get("agustin-flores")).resolves.toEqual(flores);
     });
   });
 });

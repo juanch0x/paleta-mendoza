@@ -1,4 +1,14 @@
-import { and, asc, eq, notExists, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  exists,
+  gt,
+  not,
+  notExists,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { normalizeEmail } from "../../db/email.js";
@@ -148,9 +158,9 @@ export function createD1ClubAdminRepository(
  * Players as the admin reads and writes them in the D1 `players` table, with
  * their category history (`player_categories`) and positions
  * (`player_positions`). The list carries each player's category history, so
- * the admin can show the category in effect today. A save writes the player
- * and the planned history rows (see `planOfficialChange`) in one batch, so
- * they change together or not at all.
+ * the admin can show the category in effect today. An update writes the
+ * player and the planned history rows (see `planOfficialChange`) in one
+ * batch, so they change together or not at all.
  */
 export function createD1PlayerAdminRepository(
   database: D1Database
@@ -164,32 +174,88 @@ export function createD1PlayerAdminRepository(
   /** The integer id of the player `slug`, as a subquery. */
   const idOf = (slug: string) =>
     sql<number>`(SELECT ${players.id} FROM ${players} WHERE ${players.slug} = ${slug})`;
-  const categoryRow = (slug: string, since: string) =>
+  /** A player's id: a known number, or the subquery of a slug. */
+  type PlayerId = number | SQL<number>;
+  const categoryRow = (playerId: PlayerId, since: string) =>
     and(
-      eq(playerCategories.playerId, idOf(slug)),
+      eq(playerCategories.playerId, playerId),
       eq(playerCategories.since, since)
     );
+  const positionRow = (playerId: PlayerId, year: number) =>
+    and(eq(playerPositions.playerId, playerId), eq(playerPositions.year, year));
 
-  /** The statements of the category and position writes of `slug`. */
-  function officialStatements(slug: string, official: OfficialWrites = {}) {
+  /**
+   * A statement that fails, so the whole batch writes nothing, unless
+   * `expected` holds for the player. It inserts a category row whose date
+   * breaks the `since` CHECK. A batch is a transaction but cannot branch,
+   * and an UPDATE or DELETE that matches no row does not fail on its own.
+   */
+  function failUnless(playerId: PlayerId, expected: SQL) {
+    return db.insert(playerCategories).select(
+      db
+        .select({
+          playerId: players.id,
+          since: sql<string>`'stale'`.as("since"),
+          categoryId: sql<string>`'stale'`.as("category_id"),
+        })
+        .from(players)
+        .where(and(eq(players.id, playerId), not(expected)))
+    );
+  }
+
+  /**
+   * The statements of the category and position writes of a player. An
+   * update or delete is keyed on a row the planner read (the latest
+   * category row, this year's position); if another save changed it since,
+   * a guard fails the batch instead of saving a plan made from stale rows.
+   */
+  function officialStatements(
+    playerId: PlayerId,
+    official: OfficialWrites = {}
+  ) {
     const statements = [];
     const category = official.category;
+    if (category?.kind === "update" || category?.kind === "delete") {
+      // The row is still there and still the latest one.
+      statements.push(
+        failUnless(
+          playerId,
+          and(
+            exists(
+              db
+                .select({ one: sql`1` })
+                .from(playerCategories)
+                .where(categoryRow(playerId, category.since))
+            ),
+            notExists(
+              db
+                .select({ one: sql`1` })
+                .from(playerCategories)
+                .where(
+                  and(
+                    eq(playerCategories.playerId, playerId),
+                    gt(playerCategories.since, category.since)
+                  )
+                )
+            )
+          )!
+        )
+      );
+    }
     if (category?.kind === "insert") {
       statements.push(
-        db
-          .insert(playerCategories)
-          .values({ playerId: idOf(slug), ...category.row })
+        db.insert(playerCategories).values({ playerId, ...category.row })
       );
     } else if (category?.kind === "update") {
       statements.push(
         db
           .update(playerCategories)
           .set(category.row)
-          .where(categoryRow(slug, category.since))
+          .where(categoryRow(playerId, category.since))
       );
     } else if (category?.kind === "delete") {
       statements.push(
-        db.delete(playerCategories).where(categoryRow(slug, category.since))
+        db.delete(playerCategories).where(categoryRow(playerId, category.since))
       );
     }
     const position = official.position;
@@ -197,7 +263,7 @@ export function createD1PlayerAdminRepository(
       statements.push(
         db
           .insert(playerPositions)
-          .values({ playerId: idOf(slug), ...position.row })
+          .values({ playerId, ...position.row })
           .onConflictDoUpdate({
             target: [playerPositions.playerId, playerPositions.year],
             set: { position: position.row.position },
@@ -205,14 +271,16 @@ export function createD1PlayerAdminRepository(
       );
     } else if (position?.kind === "delete") {
       statements.push(
-        db
-          .delete(playerPositions)
-          .where(
-            and(
-              eq(playerPositions.playerId, idOf(slug)),
-              eq(playerPositions.year, position.year)
-            )
+        failUnless(
+          playerId,
+          exists(
+            db
+              .select({ one: sql`1` })
+              .from(playerPositions)
+              .where(positionRow(playerId, position.year))
           )
+        ),
+        db.delete(playerPositions).where(positionRow(playerId, position.year))
       );
     }
     return statements;
@@ -283,74 +351,29 @@ export function createD1PlayerAdminRepository(
     },
     async create(player, official = {}) {
       // The UNIQUE slug decides, so two saves racing for the same name cannot
-      // both win. A new player has no history yet, so its first rows are
-      // inserted only while the player has none: when the slug was taken
-      // (the insert did nothing), the other player's rows are left alone,
-      // unless that player has none at all, a race between two creations of
-      // the same name that a single admin does not run into.
-      const [inserted] = await db.batch([
-        db
-          .insert(players)
-          .values(player)
-          .onConflictDoNothing({ target: players.slug })
-          .returning({ id: players.id }),
-        ...(official.category?.kind === "insert"
-          ? [
-              db.insert(playerCategories).select(
-                db
-                  .select({
-                    playerId: players.id,
-                    since: sql<string>`${official.category.row.since}`.as(
-                      "since"
-                    ),
-                    categoryId:
-                      sql<string>`${official.category.row.categoryId}`.as(
-                        "category_id"
-                      ),
-                  })
-                  .from(players)
-                  .where(
-                    and(
-                      eq(players.slug, player.slug),
-                      notExists(
-                        db
-                          .select({ one: sql`1` })
-                          .from(playerCategories)
-                          .where(eq(playerCategories.playerId, players.id))
-                      )
-                    )
-                  )
-              ),
-            ]
-          : []),
-        ...(official.position?.kind === "upsert"
-          ? [
-              db.insert(playerPositions).select(
-                db
-                  .select({
-                    playerId: players.id,
-                    year: sql<number>`${official.position.row.year}`.as("year"),
-                    position: sql<
-                      "delantero" | "zaguero"
-                    >`${official.position.row.position}`.as("position"),
-                  })
-                  .from(players)
-                  .where(
-                    and(
-                      eq(players.slug, player.slug),
-                      notExists(
-                        db
-                          .select({ one: sql`1` })
-                          .from(playerPositions)
-                          .where(eq(playerPositions.playerId, players.id))
-                      )
-                    )
-                  )
-              ),
-            ]
-          : []),
-      ]);
-      return inserted.length ? "created" : "duplicate";
+      // both win.
+      const inserted = await db
+        .insert(players)
+        .values(player)
+        .onConflictDoNothing({ target: players.slug })
+        .returning({ id: players.id });
+      const id = inserted[0]?.id;
+      if (id === undefined) return "duplicate";
+
+      // The first rows go to the player this request inserted, by id, never
+      // to another player who already had the slug.
+      const [first, ...rest] = officialStatements(id, official);
+      if (first) {
+        try {
+          await db.batch([first, ...rest]);
+        } catch (error) {
+          // Nothing references a player created a moment ago, so removing it
+          // leaves the tables as they were; the admin can save again.
+          await db.delete(players).where(eq(players.id, id));
+          throw error;
+        }
+      }
+      return "created";
     },
     async update(player, official) {
       const [updated] = await db.batch([
@@ -359,7 +382,7 @@ export function createD1PlayerAdminRepository(
           .set({ name: player.name, clubId: player.clubId })
           .where(eq(players.slug, player.slug))
           .returning({ id: players.id }),
-        ...officialStatements(player.slug, official),
+        ...officialStatements(idOf(player.slug), official),
       ]);
       return updated.length ? "updated" : "not-found";
     },
