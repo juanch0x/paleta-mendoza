@@ -36,3 +36,5 @@ Errors keep the typed values (422); a database failure answers 503 with a retry;
 - [ ] Usable on a phone; checked by hand on `astro dev` against local D1 only
 
 ## Comments
+
+- 2026-12-08: Implemented in [PR #41](https://github.com/juanch0x/paleta-mendoza/pull/41) (targets `feat/d1`). Decisions the issue left open: forms post to their own routes (`/admin/jugadores/<slug>/categorias`, `/posiciones`) and a refused or failed save renders the whole edit page; delete confirmation is a GET page (`.../borrar?desde=` / `?anio=`) whose button posts, and it shows the consecutive-category refusal upfront; the refusal names the later row of the clashing pair; the rule checks the whole history after the change (no existing data breaks it); a successful save redirects without a `#section` fragment so the notice's autofocus works; dates use a native date input, so a browser drops an impossible typed date instead of keeping it; the history date has no year range (positions do: 2000 to 2100). No migration.
