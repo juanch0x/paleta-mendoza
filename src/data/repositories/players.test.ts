@@ -22,16 +22,19 @@ describe("D1 PlayerRepository", () => {
         "INSERT INTO players (id, slug, name, club_id) VALUES " +
           "(1, 'zoe-zarate', 'Zoe Zárate', NULL), " +
           "(2, 'angel-ortiz', 'Ángel Ortiz', 'regatas'), " +
-          "(3, 'bruno-diaz', 'Bruno Díaz', NULL)"
+          "(3, 'bruno-diaz', 'Bruno Díaz', NULL), " +
+          "(4, 'carla-sosa', 'Carla Sosa', NULL), " +
+          "(5, 'dario-paz', 'Darío Paz', NULL)"
       ),
       db.prepare(
         "INSERT INTO player_categories (player_id, since, category_id) VALUES " +
           "(2, '2026-08-28', 'tercera'), (2, '2026-01-01', 'cuarta'), " +
-          "(1, '2026-01-01', 'primera')"
+          "(1, '2026-01-01', 'primera'), (4, '2026-01-01', 'segunda')"
       ),
       db.prepare(
         "INSERT INTO player_positions (player_id, year, position) VALUES " +
-          "(2, 2026, 'zaguero'), (2, 2025, 'delantero'), (1, 2026, 'delantero')"
+          "(2, 2026, 'zaguero'), (2, 2025, 'delantero'), (1, 2026, 'delantero'), " +
+          "(5, 2026, 'zaguero')"
       ),
     ]);
   }, 30_000);
@@ -57,6 +60,17 @@ describe("D1 PlayerRepository", () => {
         ],
       },
       { id: "bruno-diaz", nombreOficial: "Bruno Díaz" },
+      // Categories without positions, and the other way round.
+      {
+        id: "carla-sosa",
+        nombreOficial: "Carla Sosa",
+        categorias: [{ desde: "2026-01-01", categoria: "Segunda" }],
+      },
+      {
+        id: "dario-paz",
+        nombreOficial: "Darío Paz",
+        posiciones: [{ anio: 2026, posicion: "zaguero" }],
+      },
       {
         id: "zoe-zarate",
         nombreOficial: "Zoe Zárate",
