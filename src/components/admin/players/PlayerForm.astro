@@ -2,7 +2,14 @@
 import Alert from "@/components/admin/Alert.astro";
 import Button from "@/components/admin/Button.astro";
 import ErrorSummary from "@/components/admin/ErrorSummary.astro";
+import SelectField from "@/components/admin/SelectField.astro";
 import TextField from "@/components/admin/TextField.astro";
+import {
+  displayDate,
+  POSITION_LABELS,
+  POSITIONS,
+  type OfficialField,
+} from "@/domain/player-official-change";
 import {
   PLAYER_NAME_MAX_LENGTH,
   type PlayerField,
@@ -22,6 +29,12 @@ import {
 // never posted: on create the server derives it from the name, on edit it
 // comes from the URL and never changes. On create a small script fills it
 // while the name is typed, with the same `slugify` the server uses.
+//
+// Categoría, Desde and Posición are the official fields: the server turns
+// them into category history and position rows. On edit, a change of
+// category or position needs a confirmation. With JavaScript a dialog asks
+// before posting (and posts `confirmar=1`); without it the server answers
+// with a confirmation page instead of saving.
 
 export interface Props {
   view: PlayerFormView;
@@ -29,14 +42,23 @@ export interface Props {
 }
 
 const { view, mode } = Astro.props;
-const { values, clubs, errors, failure } = view;
+const { values, clubs, categories, current, year, errors, failure } = view;
 
-const fieldIds: Record<PlayerField, string> = {
+const fieldIds: Record<PlayerField | OfficialField, string> = {
   name: "field-name",
   clubId: "field-clubId",
+  categoryId: "field-categoryId",
+  since: "field-since",
+  position: "field-position",
 };
-const errorFor = (field: PlayerField) =>
+const errorFor = (field: PlayerField | OfficialField) =>
   errors.find(error => error.field === field);
+// "Sin categoría" / "Sin posición" are offered only while the player has
+// none: once set, a category or position can be changed but not removed.
+const hasCategory = Boolean(current?.categoryId);
+const hasPosition = Boolean(current?.position);
+const dialogButton =
+  "inline-flex min-h-12 items-center justify-center rounded-lg border-2 border-accent px-6 py-2 text-lg font-semibold";
 const nameError = errorFor("name");
 const clubError = errorFor("clubId")?.message;
 // A club that is not among the options (unknown, or the clubs could not be
@@ -74,6 +96,11 @@ const missingClub =
   novalidate
   class="mt-2"
   data-slug-from-name={mode === "create" ? "" : undefined}
+  data-official-confirm={mode === "edit" ? "" : undefined}
+  data-categories={mode === "edit" ? JSON.stringify(categories) : undefined}
+  data-from-category={current?.categoryId}
+  data-from-position={current?.position}
+  data-year={year}
 >
   <TextField
     name="name"
@@ -151,6 +178,52 @@ const missingClub =
     </select>
   </div>
 
+  <SelectField
+    id={fieldIds.categoryId}
+    name="categoryId"
+    label={hasCategory ? "Categoría" : "Categoría (opcional)"}
+    options={categories.map(category => ({
+      value: category.id,
+      label: category.name,
+    }))}
+    value={values.categoryId}
+    placeholder={hasCategory ? undefined : "Sin categoría"}
+    hint={hasCategory
+      ? "Cambiala solo si el jugador ascendió o descendió."
+      : "La categoría oficial de la Federación."}
+    error={errorFor("categoryId")?.message}
+  />
+
+  <TextField
+    id={fieldIds.since}
+    name="since"
+    type="date"
+    label="Desde"
+    value={values.since}
+    required={hasCategory}
+    hint={current?.since
+      ? `Si cambiás la categoría, es el día del ascenso o descenso. Si dejás la misma categoría y cambiás esta fecha, corregís desde cuándo rige la actual (hoy figura desde el ${displayDate(current.since)}).`
+      : "El día desde el que juega en esa categoría."}
+    error={errorFor("since")?.message}
+  />
+  <input type="hidden" name="sinceShown" value={values.sinceShown} />
+
+  <SelectField
+    id={fieldIds.position}
+    name="position"
+    label={hasPosition ? "Posición" : "Posición (opcional)"}
+    options={POSITIONS.map(position => ({
+      value: position,
+      label: POSITION_LABELS[position],
+    }))}
+    value={values.position}
+    placeholder={hasPosition ? undefined : "Sin posición"}
+    hint={`Rige desde ${year}. Cambiala solo al comenzar el año.`}
+    error={errorFor("position")?.message}
+  />
+
+  <input type="hidden" name="confirmar" value="" />
+
   <div class="mt-8 flex flex-col gap-3 sm:flex-row">
     <Button type="submit">
       {mode === "create" ? "Crear jugador" : "Guardar cambios"}
@@ -158,6 +231,39 @@ const missingClub =
     <Button variant="secondary" href={PLAYERS_PATH}>Cancelar</Button>
   </div>
 </form>
+
+{
+  mode === "edit" && (
+    <dialog
+      id="official-confirm"
+      aria-labelledby="official-confirm-title"
+      class="bg-background text-foreground border-border backdrop:bg-foreground/60 m-auto w-[calc(100%-2rem)] max-w-lg rounded-lg border-2 p-0"
+    >
+      <div class="px-5 py-5">
+        <h2 id="official-confirm-title" class="text-xl font-bold">
+          Confirmá el cambio
+        </h2>
+        <div data-paragraphs class="mt-3 space-y-3 text-lg" />
+        <div class="mt-6 flex flex-col gap-3 sm:flex-row">
+          <button
+            type="button"
+            data-confirm
+            class:list={[dialogButton, "bg-accent text-background"]}
+          >
+            Sí, guardar
+          </button>
+          <button
+            type="button"
+            data-cancel
+            class:list={[dialogButton, "bg-background text-accent"]}
+          >
+            Cancelar
+          </button>
+        </div>
+      </div>
+    </dialog>
+  )
+}
 
 <script>
   import { slugify } from "@/domain/slug";
@@ -180,4 +286,100 @@ const missingClub =
 
   // Runs on the first load and after Astro client-router navigations.
   document.addEventListener("astro:page-load", previewPlayerSlug);
+</script>
+
+<script>
+  import {
+    categoryConfirmation,
+    isIsoDate,
+    positionConfirmation,
+    type CategoryOption,
+    type PositionValue,
+  } from "@/domain/player-official-change";
+
+  // Edit only: before posting a change of category or position, a dialog
+  // says what will be recorded, with the same texts as the server's
+  // confirmation page. "Sí, guardar" posts with `confirmar=1`; "Cancelar"
+  // (or Escape) closes it and nothing is posted. The server stays
+  // authoritative: if it sees a change that was not confirmed, it answers
+  // with its confirmation page.
+  function confirmOfficialChanges() {
+    const form = document.querySelector<HTMLFormElement>(
+      "form[data-official-confirm]"
+    );
+    const dialog =
+      document.querySelector<HTMLDialogElement>("#official-confirm");
+    if (!form || !dialog || typeof dialog.showModal !== "function") return;
+    const confirmed = form.querySelector<HTMLInputElement>(
+      "input[name=confirmar]"
+    );
+    const paragraphs = dialog.querySelector("[data-paragraphs]");
+    if (!confirmed || !paragraphs) return;
+
+    const data = form.dataset;
+    const categories: CategoryOption[] = JSON.parse(data.categories ?? "[]");
+    const nameOf = (id: string) =>
+      categories.find(category => category.id === id)?.name ?? id;
+    const field = (name: string) =>
+      form.querySelector<HTMLInputElement>(`[name=${name}]`)?.value ?? "";
+
+    /** The confirmation paragraphs of what the form would change. */
+    function changes(): string[] {
+      const texts: string[] = [];
+      const fromCategory = data.fromCategory ?? "";
+      const category = field("categoryId");
+      const since = field("since");
+      // An invalid date is refused by the server before any confirmation.
+      if (category && category !== fromCategory && isIsoDate(since)) {
+        texts.push(
+          ...categoryConfirmation(
+            {
+              from: fromCategory ? nameOf(fromCategory) : undefined,
+              to: nameOf(category),
+              since,
+            },
+            categories
+          )
+        );
+      }
+      const fromPosition = data.fromPosition ?? "";
+      const position = field("position");
+      if (position && position !== fromPosition) {
+        texts.push(
+          ...positionConfirmation({
+            from: (fromPosition || undefined) as PositionValue | undefined,
+            to: position as PositionValue,
+            year: Number(data.year),
+          })
+        );
+      }
+      return texts;
+    }
+
+    form.addEventListener("submit", event => {
+      if (confirmed.value === "1") return;
+      const texts = changes();
+      if (!texts.length) return;
+      event.preventDefault();
+      paragraphs.replaceChildren(
+        ...texts.map(text => {
+          const paragraph = document.createElement("p");
+          paragraph.textContent = text;
+          return paragraph;
+        })
+      );
+      dialog.showModal();
+      dialog.querySelector<HTMLElement>("[data-cancel]")?.focus();
+    });
+    dialog.querySelector("[data-confirm]")?.addEventListener("click", () => {
+      confirmed.value = "1";
+      dialog.close();
+      form.requestSubmit();
+    });
+    dialog
+      .querySelector("[data-cancel]")
+      ?.addEventListener("click", () => dialog.close());
+  }
+
+  document.addEventListener("astro:page-load", confirmOfficialChanges);
 </script>

@@ -1,0 +1,53 @@
+---
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import type { PlayerFormValues } from "@/server/admin/players";
+
+// The confirmation page of a category or position change, for a save posted
+// without JavaScript (with it, a dialog asks first). It posts the same
+// values again, as hidden fields, to the edit page: "Sí, guardar" with
+// `confirmar=1` saves; "Volver" with `volver=1` shows the form again with
+// what was typed, without saving. Nothing is written by showing it.
+
+export interface Props {
+  values: PlayerFormValues;
+  paragraphs: string[];
+}
+
+const { values, paragraphs } = Astro.props;
+// The slug is not posted: it comes from the URL.
+const fields = {
+  name: values.name,
+  clubId: values.clubId,
+  categoryId: values.categoryId,
+  since: values.since,
+  sinceShown: values.sinceShown,
+  position: values.position,
+};
+---
+
+<Alert
+  tone="warning"
+  id="confirm-change"
+  title="Antes de guardar"
+  autofocus
+  class="mt-6"
+>
+  <div class="space-y-3">
+    {paragraphs.map(paragraph => <p>{paragraph}</p>)}
+  </div>
+</Alert>
+
+<form method="post" data-astro-reload class="mt-2">
+  {
+    Object.entries(fields).map(([name, value]) => (
+      <input type="hidden" name={name} value={value} />
+    ))
+  }
+  <div class="mt-8 flex flex-col gap-3 sm:flex-row">
+    <Button type="submit" name="confirmar" value="1">Sí, guardar</Button>
+    <Button type="submit" variant="secondary" name="volver" value="1">
+      Volver
+    </Button>
+  </div>
+</form>

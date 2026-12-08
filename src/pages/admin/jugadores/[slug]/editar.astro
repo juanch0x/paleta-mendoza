@@ -1,20 +1,26 @@
 ---
-import EditPlayerScreen from "@/components/admin/players/EditPlayerScreen.astro";
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import ConfirmOfficialChange from "@/components/admin/players/ConfirmOfficialChange.astro";
+import PlayerForm from "@/components/admin/players/PlayerForm.astro";
 import {
   categoryRepository,
   clubAdminRepository,
   playerAdminRepository,
-  playerHistoryRepository,
 } from "@/server/admin/database";
-import { playerHistorySections } from "@/server/admin/player-history";
-import { editPlayerPage } from "@/server/admin/players";
+import {
+  editPlayerPage,
+  editPlayerPath,
+  PLAYER_FAILURES,
+  PLAYERS_PATH,
+} from "@/server/admin/players";
 
 // Rendered on demand behind src/middleware.ts (admin login + `admins`, and
-// the same-origin rule for POST). GET shows the player's name and club,
-// category history and positions; only POST writes (the name and club),
-// then redirects to the list (POST, redirect, GET). The slug comes from the
-// URL and never changes. The history and positions forms post to their own
-// routes (categorias, posiciones), which redirect back here.
+// the same-origin rule for POST). GET shows the form; only POST writes, then
+// redirects to the list (POST, redirect, GET). The slug comes from the URL
+// and never changes. A POST that changes the category or the position
+// without `confirmar=1` writes nothing and gets the confirmation page.
 export const prerender = false;
 
 if (!Astro.locals.admin) {
@@ -22,31 +28,66 @@ if (!Astro.locals.admin) {
 }
 
 const slug = Astro.params.slug ?? "";
-const player = await editPlayerPage({
+const result = await editPlayerPage({
   request: Astro.request,
   slug,
   players: await playerAdminRepository(),
   clubs: await clubAdminRepository(),
+  categories: await categoryRepository(),
 });
-if (player.kind === "redirect") return Astro.redirect(player.location, 303);
-
-const history =
-  player.kind === "render"
-    ? await playerHistorySections({
-        slug,
-        url: Astro.url,
-        history: await playerHistoryRepository(),
-        categories: await categoryRepository(),
-      })
-    : undefined;
-const found = player.kind === "render" && history?.kind !== "not-found";
-Astro.response.status = found
-  ? Math.max(player.status, history?.kind === "render" ? history.status : 200)
-  : 404;
+if (result.kind === "redirect") return Astro.redirect(result.location, 303);
+Astro.response.status = result.kind === "not-found" ? 404 : result.status;
 ---
 
-<EditPlayerScreen
-  slug={slug}
-  player={found && player.kind === "render" ? player.view : undefined}
-  history={history?.kind === "render" ? history.view : undefined}
-/>
+{
+  result.kind === "not-found" ? (
+    <AdminLayout
+      title="No encontramos ese jugador"
+      backHref={PLAYERS_PATH}
+      backLabel="Jugadores"
+    >
+      <p class="mt-6">
+        No hay ningún jugador con el slug «{slug}». Volvé a la lista y elegilo
+        desde ahí.
+      </p>
+    </AdminLayout>
+  ) : result.view.failure === "load" ? (
+    <AdminLayout
+      title="Editar jugador"
+      backHref={PLAYERS_PATH}
+      backLabel="Jugadores"
+    >
+      <Alert
+        tone="danger"
+        id="load-failure"
+        title="No se pudo cargar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{PLAYER_FAILURES.load}</p>
+        <Button href={editPlayerPath(slug)} class="mt-3">
+          Volver a intentar
+        </Button>
+      </Alert>
+    </AdminLayout>
+  ) : result.view.confirm ? (
+    <AdminLayout
+      title="Confirmá el cambio"
+      backHref={PLAYERS_PATH}
+      backLabel="Jugadores"
+    >
+      <ConfirmOfficialChange
+        values={result.view.values}
+        paragraphs={result.view.confirm}
+      />
+    </AdminLayout>
+  ) : (
+    <AdminLayout
+      title="Editar jugador"
+      backHref={PLAYERS_PATH}
+      backLabel="Jugadores"
+    >
+      <PlayerForm view={result.view} mode="edit" />
+    </AdminLayout>
+  )
+}

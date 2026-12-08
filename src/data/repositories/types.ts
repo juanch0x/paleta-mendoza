@@ -1,6 +1,11 @@
 import type { ClubId } from "../clubs.js";
 import type { ArchivedTournament } from "../../domain/archived-tournament.js";
 import type { CategoriaOficial, Player } from "../../domain/player.js";
+import type {
+  CategoryRow,
+  OfficialWrites,
+  PositionRow,
+} from "../../domain/player-official-change.js";
 
 /** A frozen tournament as stored in the archive, with its display metadata. */
 export type ArchiveRecord = ArchivedTournament & {
@@ -72,59 +77,36 @@ export type PlayerListEntry = PlayerRecord & {
   categorias: CategoriaOficial[];
 };
 
+/** A player's stored category history and positions, in any order. */
+export type PlayerOfficialRows = {
+  categories: CategoryRow[];
+  positions: PositionRow[];
+};
+
 /** Players as the admin edits them. Players are never deleted (FKs restrict it). */
 export interface PlayerAdminRepository {
   /** Every player, ordered by name (Spanish collation). */
   list(): Promise<PlayerListEntry[]>;
   /** The player with this slug, or `undefined`. */
   get(slug: string): Promise<PlayerRecord | undefined>;
-  /** Inserts a player; `"duplicate"` when the slug is already taken. */
-  create(player: PlayerRecord): Promise<"created" | "duplicate">;
-  /** Changes a player's name and club; the slug never changes. */
-  update(player: PlayerRecord): Promise<"updated" | "not-found">;
-}
-
-/** A player's category history and positions, as the admin edits them. */
-export type PlayerHistory = {
-  /** Category history entries, oldest first. */
-  categories: { since: string; categoryId: string }[];
-  /** Positions, one per year, oldest first. */
-  positions: { year: number; position: "delantero" | "zaguero" }[];
-};
-
-/**
- * A player's category history (`player_categories`, keyed by date) and
- * positions (`player_positions`, keyed by year), as the admin edits them.
- * Unlike players, these rows can be deleted: nothing references them. Each
- * method answers `"not-found"` when the player does not exist, or when the
- * row it changes does not.
- */
-export interface PlayerHistoryRepository {
-  /** The player's history and positions, or `undefined` for no such player. */
-  get(slug: string): Promise<PlayerHistory | undefined>;
-  /** Adds an entry; `"duplicate"` when the player already has one that day. */
-  addCategory(
-    slug: string,
-    entry: { since: string; categoryId: string }
-  ): Promise<"added" | "duplicate" | "not-found">;
-  /** Changes the entry `currentSince`: its date, its category or both. */
-  updateCategory(
-    slug: string,
-    currentSince: string,
-    entry: { since: string; categoryId: string }
-  ): Promise<"updated" | "duplicate" | "not-found">;
-  deleteCategory(slug: string, since: string): Promise<"deleted" | "not-found">;
-  /** Adds a position; `"duplicate"` when that year already has one. */
-  addPosition(
-    slug: string,
-    entry: { year: number; position: "delantero" | "zaguero" }
-  ): Promise<"added" | "duplicate" | "not-found">;
-  /** Changes the position of an existing year; the year never changes. */
-  updatePosition(
-    slug: string,
-    entry: { year: number; position: "delantero" | "zaguero" }
+  /** The player's category history and positions, or `undefined`. */
+  official(slug: string): Promise<PlayerOfficialRows | undefined>;
+  /**
+   * Inserts a player, with their first category and position rows when
+   * given; `"duplicate"` when the slug is already taken.
+   */
+  create(
+    player: PlayerRecord,
+    official?: OfficialWrites
+  ): Promise<"created" | "duplicate">;
+  /**
+   * Changes a player's name and club (the slug never changes) and applies
+   * the category and position writes, all in one batch.
+   */
+  update(
+    player: PlayerRecord,
+    official?: OfficialWrites
   ): Promise<"updated" | "not-found">;
-  deletePosition(slug: string, year: number): Promise<"deleted" | "not-found">;
 }
 
 /** Only finished tournaments listed in the archive registry; never the active one. */

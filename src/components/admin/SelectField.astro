@@ -12,6 +12,7 @@ export interface Props {
   value?: string;
   /** The first, empty option, such as "Elegí una categoría". */
   placeholder?: string;
+  hint?: string;
   error?: string;
 }
 
@@ -22,15 +23,25 @@ const {
   options,
   value = "",
   placeholder,
+  hint,
   error,
 } = Astro.props;
+const hintId = hint ? `${id}-hint` : undefined;
 const errorId = error ? `${id}-error` : undefined;
+const describedBy = [errorId, hintId].filter(Boolean).join(" ") || undefined;
 const missing =
   value && !options.some(option => option.value === value) ? value : undefined;
 ---
 
 <div class="mt-6">
   <label for={id} class="block text-lg font-semibold">{label}</label>
+  {
+    hint && (
+      <p id={hintId} class="text-foreground/75 mt-1 text-base">
+        {hint}
+      </p>
+    )
+  }
   {
     error && (
       <p id={errorId} class="text-danger mt-1 text-base font-semibold">
@@ -42,7 +53,7 @@ const missing =
     id={id}
     name={name}
     aria-invalid={error ? "true" : undefined}
-    aria-describedby={errorId}
+    aria-describedby={describedBy}
     class:list={[
       "bg-background text-foreground mt-2 block min-h-12 w-full rounded-lg border-2 px-4 py-2 text-lg",
       error ? "border-danger-border" : "border-foreground/40",

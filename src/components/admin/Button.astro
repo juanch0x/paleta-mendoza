@@ -6,6 +6,9 @@ export interface Props {
   variant?: "primary" | "secondary";
   type?: "submit" | "button";
   href?: string;
+  /** Posted with the form when this button submits it. */
+  name?: string;
+  value?: string;
   class?: string;
 }
 
@@ -13,6 +16,8 @@ const {
   variant = "primary",
   type = "submit",
   href,
+  name,
+  value,
   class: className,
 } = Astro.props;
 
@@ -31,7 +36,7 @@ const classes = [
       <slot />
     </a>
   ) : (
-    <button type={type} class:list={classes}>
+    <button type={type} name={name} value={value} class:list={classes}>
       <slot />
     </button>
   )

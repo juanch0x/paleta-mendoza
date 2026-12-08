@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 
+import { OFFICIAL_MESSAGES } from "../../domain/player-official-change";
+import type { OfficialWrites } from "../../domain/player-official-change";
 import { PLAYER_MESSAGES } from "../../domain/player-validation";
 import type {
+  Category,
   Club,
   PlayerAdminRepository,
   PlayerListEntry,
+  PlayerOfficialRows,
 } from "../../data/repositories/types";
 import {
   editPlayerPage,
@@ -14,6 +18,7 @@ import {
 } from "./players";
 
 const ORIGIN = "https://paleta.example.com";
+const TODAY = "2026-12-08";
 const CLUBS: Club[] = [
   { id: "villa-emilia", name: "Villa Emilia", logoPath: "/v.png" },
   { id: "regatas", name: "Regatas", logoPath: "/r.png" },
@@ -22,6 +27,19 @@ const CLUBS: Club[] = [
 const CLUB_OPTIONS = [
   { id: "regatas", name: "Regatas" },
   { id: "villa-emilia", name: "Villa Emilia" },
+];
+// Unordered on purpose: the form orders them by `sortOrder`.
+const CATEGORIES: Category[] = [
+  { id: "tercera", name: "Tercera", sortOrder: 30 },
+  { id: "primera", name: "Primera", sortOrder: 10 },
+  { id: "cuarta", name: "Cuarta", sortOrder: 40 },
+  { id: "segunda", name: "Segunda", sortOrder: 20 },
+];
+const CATEGORY_OPTIONS = [
+  { id: "primera", name: "Primera", sortOrder: 10 },
+  { id: "segunda", name: "Segunda", sortOrder: 20 },
+  { id: "tercera", name: "Tercera", sortOrder: 30 },
+  { id: "cuarta", name: "Cuarta", sortOrder: 40 },
 ];
 const FLORES: PlayerListEntry = {
   slug: "agustin-flores",
@@ -32,17 +50,45 @@ const FLORES: PlayerListEntry = {
     { desde: "2026-08-28", categoria: "Tercera" },
   ],
 };
+/** Cuarta, promoted to Tercera; zaguero since 2025. */
+const FLORES_ROWS: PlayerOfficialRows = {
+  categories: [
+    { since: "2026-01-01", categoryId: "cuarta" },
+    { since: "2026-08-28", categoryId: "tercera" },
+  ],
+  positions: [{ year: 2025, position: "zaguero" }],
+};
 const ASTESIANO: PlayerListEntry = {
   slug: "alma-astesiano",
   name: "Alma Astesiano",
   clubId: null,
   categorias: [],
 };
+/** Flores's official fields as the edit form loads them. */
+const LOADED = {
+  categoryId: "tercera",
+  since: TODAY,
+  sinceShown: TODAY,
+  position: "zaguero",
+};
+/** A new player's official fields as the form loads them. */
+const EMPTY_OFFICIAL = {
+  categoryId: "",
+  since: TODAY,
+  sinceShown: TODAY,
+  position: "",
+};
 
-/** In-memory players and clubs tables that record writes and can fail. */
+/** In-memory players tables that record writes and can fail. */
 function fakeDb(initial: PlayerListEntry[] = [FLORES, ASTESIANO]) {
   const rows = new Map(initial.map(player => [player.slug, { ...player }]));
+  const official = new Map<string, PlayerOfficialRows>([
+    ["agustin-flores", FLORES_ROWS],
+    ["alma-astesiano", { categories: [], positions: [] }],
+  ]);
   const writes: string[] = [];
+  /** The category and position writes of each save, by slug. */
+  const officialWrites: Record<string, OfficialWrites | undefined> = {};
   const state = { fails: false };
   const guard = () => {
     if (state.fails) throw new Error("D1_ERROR: network connection lost");
@@ -59,19 +105,25 @@ function fakeDb(initial: PlayerListEntry[] = [FLORES, ASTESIANO]) {
       const row = rows.get(slug);
       return row && { slug: row.slug, name: row.name, clubId: row.clubId };
     },
-    async create(player) {
+    async official(slug) {
+      guard();
+      return rows.has(slug) ? official.get(slug) : undefined;
+    },
+    async create(player, writesOf) {
       writes.push(`create ${player.slug}`);
       guard();
       if (rows.has(player.slug)) return "duplicate";
       rows.set(player.slug, { ...player, categorias: [] });
+      officialWrites[player.slug] = writesOf;
       return "created";
     },
-    async update(player) {
+    async update(player, writesOf) {
       writes.push(`update ${player.slug}`);
       guard();
       const row = rows.get(player.slug);
       if (!row) return "not-found";
       rows.set(player.slug, { ...row, ...player });
+      officialWrites[player.slug] = writesOf;
       return "updated";
     },
   };
@@ -81,7 +133,22 @@ function fakeDb(initial: PlayerListEntry[] = [FLORES, ASTESIANO]) {
       return CLUBS;
     },
   };
-  return { players, clubs, rows, writes, state };
+  const categories = {
+    async list() {
+      guard();
+      return CATEGORIES;
+    },
+  };
+  return {
+    players,
+    clubs,
+    categories,
+    today: TODAY,
+    rows,
+    writes,
+    officialWrites,
+    state,
+  };
 }
 
 const post = (path: string, fields: Record<string, string>) =>
@@ -95,7 +162,7 @@ const logs: string[] = [];
 const log = (message: string) => logs.push(message);
 
 describe("newPlayerPage", () => {
-  const typed = { name: "Ana Díaz", clubId: "villa-emilia" };
+  const typed = { name: "Ana Díaz", clubId: "villa-emilia", ...EMPTY_OFFICIAL };
 
   it("creates a valid player and redirects to the list", async () => {
     const db = fakeDb();
@@ -114,13 +181,57 @@ describe("newPlayerPage", () => {
       name: "Ana Díaz",
       clubId: "villa-emilia",
     });
+    expect(db.officialWrites["ana-diaz"]).toEqual({});
+  });
+
+  it("creates a player with their first category and position, without confirmation", async () => {
+    const db = fakeDb();
+
+    const result = await newPlayerPage({
+      request: post("/admin/jugadores/nuevo", {
+        ...typed,
+        categoryId: "cuarta",
+        since: "2026-03-01",
+        position: "zaguero",
+      }),
+      ...db,
+    });
+
+    expect(result).toMatchObject({ kind: "redirect" });
+    expect(db.officialWrites["ana-diaz"]).toEqual({
+      category: {
+        kind: "insert",
+        row: { since: "2026-03-01", categoryId: "cuarta" },
+      },
+      position: { kind: "upsert", row: { year: 2026, position: "zaguero" } },
+    });
+  });
+
+  it("refuses an invalid category date on create, keeping what was typed", async () => {
+    const db = fakeDb();
+    const fields = { ...typed, categoryId: "cuarta", since: "2026-02-30" };
+
+    const result = await newPlayerPage({
+      request: post("/admin/jugadores/nuevo", fields),
+      ...db,
+    });
+
+    expect(result).toMatchObject({
+      kind: "render",
+      status: 422,
+      view: {
+        values: { ...fields, slug: "ana-diaz" },
+        errors: [{ field: "since", message: OFFICIAL_MESSAGES.sinceInvalid }],
+      },
+    });
+    expect(db.writes).toEqual([]);
   });
 
   it("creates a player without a club", async () => {
     const db = fakeDb();
 
     await newPlayerPage({
-      request: post("/admin/jugadores/nuevo", { name: "Ana Díaz", clubId: "" }),
+      request: post("/admin/jugadores/nuevo", { ...typed, clubId: "" }),
       ...db,
     });
 
@@ -144,7 +255,11 @@ describe("newPlayerPage", () => {
 
   it("refuses a duplicate name, links the existing player, keeps what was typed and writes nothing", async () => {
     const db = fakeDb();
-    const duplicate = { name: "  AGUSTIN flores ", clubId: "villa-emilia" };
+    const duplicate = {
+      ...typed,
+      name: "  AGUSTIN flores ",
+      clubId: "villa-emilia",
+    };
 
     const result = await newPlayerPage({
       request: post("/admin/jugadores/nuevo", duplicate),
@@ -157,6 +272,9 @@ describe("newPlayerPage", () => {
       view: {
         values: { ...duplicate, slug: "agustin-flores" },
         clubs: CLUB_OPTIONS,
+        categories: CATEGORY_OPTIONS,
+        today: TODAY,
+        year: 2026,
         errors: [
           {
             field: "name",
@@ -178,16 +296,12 @@ describe("newPlayerPage", () => {
     const [first, second] = await Promise.all([create(), create()]);
 
     expect(db.writes).toEqual(["create ana-diaz", "create ana-diaz"]);
-    expect([...db.rows.keys()].filter(slug => slug === "ana-diaz")).toEqual([
-      "ana-diaz",
-    ]);
     expect(first).toMatchObject({ kind: "redirect" });
-    expect(second).toEqual({
+    expect(second).toMatchObject({
       kind: "render",
       status: 422,
       view: {
         values: { ...typed, slug: "ana-diaz" },
-        clubs: CLUB_OPTIONS,
         errors: [
           {
             field: "name",
@@ -203,16 +317,14 @@ describe("newPlayerPage", () => {
     const db = fakeDb();
 
     const result = await newPlayerPage({
-      request: post("/admin/jugadores/nuevo", { name: " ", clubId: "" }),
+      request: post("/admin/jugadores/nuevo", { ...typed, name: " " }),
       ...db,
     });
 
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       kind: "render",
       status: 422,
       view: {
-        values: { name: " ", clubId: "", slug: "" },
-        clubs: CLUB_OPTIONS,
         errors: [{ field: "name", message: PLAYER_MESSAGES.nameRequired }],
       },
     });
@@ -251,12 +363,11 @@ describe("newPlayerPage", () => {
       log,
     });
 
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       kind: "render",
       status: 503,
       view: {
         values: { ...typed, slug: "ana-diaz" },
-        clubs: [],
         errors: [],
         failure: "save",
       },
@@ -283,19 +394,18 @@ describe("newPlayerPage", () => {
         ...db,
         log,
       })
-    ).resolves.toEqual({
+    ).resolves.toMatchObject({
       kind: "render",
       status: 503,
       view: {
         values: { ...typed, slug: "ana-diaz" },
         clubs: CLUB_OPTIONS,
-        errors: [],
         failure: "save",
       },
     });
   });
 
-  it("shows an empty form with the clubs by name on GET", async () => {
+  it("shows an empty form with clubs by name, categories by order and Desde on today on GET", async () => {
     const db = fakeDb();
 
     await expect(
@@ -304,8 +414,11 @@ describe("newPlayerPage", () => {
       kind: "render",
       status: 200,
       view: {
-        values: { slug: "", name: "", clubId: "" },
+        values: { slug: "", name: "", clubId: "", ...EMPTY_OFFICIAL },
         clubs: CLUB_OPTIONS,
+        categories: CATEGORY_OPTIONS,
+        today: TODAY,
+        year: 2026,
         errors: [],
       },
     });
@@ -327,15 +440,22 @@ describe("newPlayerPage", () => {
 
 describe("editPlayerPage", () => {
   const path = "/admin/jugadores/agustin-flores/editar";
-
-  it("saves the name and club and redirects to the list", async () => {
-    const db = fakeDb();
-
-    const result = await editPlayerPage({
-      request: post(path, { name: "Agustín Flores Díaz", clubId: "" }),
+  const edit = (fields: Record<string, string>, db = fakeDb()) =>
+    editPlayerPage({
+      request: post(path, {
+        name: "Agustín Flores",
+        clubId: "regatas",
+        ...LOADED,
+        ...fields,
+      }),
       slug: "agustin-flores",
       ...db,
     });
+
+  it("saves the name and club and redirects to the list, writing no history when category and position are kept", async () => {
+    const db = fakeDb();
+
+    const result = await edit({ name: "Agustín Flores Díaz", clubId: "" }, db);
 
     expect(result).toEqual({
       kind: "redirect",
@@ -345,16 +465,13 @@ describe("editPlayerPage", () => {
       name: "Agustín Flores Díaz",
       clubId: null,
     });
+    expect(db.officialWrites["agustin-flores"]).toEqual({});
   });
 
   it("changes the club", async () => {
     const db = fakeDb();
 
-    await editPlayerPage({
-      request: post(path, { name: "Agustín Flores", clubId: "villa-emilia" }),
-      slug: "agustin-flores",
-      ...db,
-    });
+    await edit({ clubId: "villa-emilia" }, db);
 
     expect(db.rows.get("agustin-flores")?.clubId).toBe("villa-emilia");
   });
@@ -362,15 +479,7 @@ describe("editPlayerPage", () => {
   it("keeps the slug when the name changes, even if the form sends another one", async () => {
     const db = fakeDb();
 
-    await editPlayerPage({
-      request: post(path, {
-        name: "Agustín Flores Díaz",
-        clubId: "regatas",
-        slug: "otro-slug",
-      }),
-      slug: "agustin-flores",
-      ...db,
-    });
+    await edit({ name: "Agustín Flores Díaz", slug: "otro-slug" }, db);
 
     expect(db.writes).toEqual(["update agustin-flores"]);
     expect([...db.rows.keys()].sort()).toEqual([
@@ -379,21 +488,170 @@ describe("editPlayerPage", () => {
     ]);
   });
 
+  it("asks for confirmation of a category change and writes nothing until confirmed", async () => {
+    const db = fakeDb();
+    const typed = { categoryId: "segunda", since: "2026-12-01" };
+
+    const result = await edit(typed, db);
+
+    expect(result).toMatchObject({
+      kind: "render",
+      status: 200,
+      view: {
+        values: { ...LOADED, ...typed, name: "Agustín Flores" },
+        confirm: [
+          "Vas a registrar un ascenso de Tercera a Segunda desde el 01/12/2026.",
+          "Esto queda guardado en el historial del jugador y cambia en qué tabla anual aparece. Cambiá la categoría solo si el jugador ascendió o descendió.",
+        ],
+      },
+    });
+    expect(db.writes).toEqual([]);
+  });
+
+  it("saves a confirmed category change as a new row in the same save as the player", async () => {
+    const db = fakeDb();
+
+    const result = await edit(
+      { categoryId: "segunda", since: "2026-12-01", confirmar: "1" },
+      db
+    );
+
+    expect(result).toMatchObject({ kind: "redirect" });
+    expect(db.writes).toEqual(["update agustin-flores"]);
+    expect(db.officialWrites["agustin-flores"]).toEqual({
+      category: {
+        kind: "insert",
+        row: { since: "2026-12-01", categoryId: "segunda" },
+      },
+    });
+  });
+
+  it("asks once for a category and a position change together", async () => {
+    const result = await edit({
+      categoryId: "cuarta",
+      since: "2026-12-01",
+      position: "delantero",
+    });
+
+    expect(result).toMatchObject({
+      view: {
+        confirm: [
+          "Vas a registrar un descenso de Tercera a Cuarta desde el 01/12/2026.",
+          expect.stringContaining("tabla anual"),
+          "Vas a cambiar la posición de Zaguero a Delantero desde 2026.",
+          "Esto queda guardado en el historial del jugador. Cambiá la posición solo al comenzar el año, si el jugador va a jugar de delantero en el circuito de la FMP.",
+        ],
+      },
+    });
+  });
+
+  it("saves a confirmed position change as this year's row", async () => {
+    const db = fakeDb();
+
+    await edit({ position: "delantero", confirmar: "1" }, db);
+
+    expect(db.officialWrites["agustin-flores"]).toEqual({
+      position: { kind: "upsert", row: { year: 2026, position: "delantero" } },
+    });
+  });
+
+  it("goes back to the form from the confirmation page keeping what was typed, without saving", async () => {
+    const db = fakeDb();
+    const typed = { categoryId: "segunda", since: "2026-12-01" };
+
+    const result = await edit({ ...typed, volver: "1" }, db);
+
+    expect(result).toMatchObject({
+      kind: "render",
+      status: 200,
+      view: { values: { ...LOADED, ...typed }, errors: [] },
+    });
+    expect(result.kind === "render" && result.view.confirm).toBeUndefined();
+    expect(db.writes).toEqual([]);
+  });
+
+  it("corrects the current category's date without a confirmation", async () => {
+    const db = fakeDb();
+
+    const result = await edit({ since: "2026-09-01" }, db);
+
+    expect(result).toMatchObject({ kind: "redirect" });
+    expect(db.officialWrites["agustin-flores"]).toEqual({
+      category: {
+        kind: "update",
+        since: "2026-08-28",
+        row: { since: "2026-09-01", categoryId: "tercera" },
+      },
+    });
+  });
+
+  it("deletes the current row when a confirmed change goes back to the previous category on its date", async () => {
+    const db = fakeDb();
+
+    await edit(
+      { categoryId: "cuarta", since: "2026-08-28", confirmar: "1" },
+      db
+    );
+
+    expect(db.officialWrites["agustin-flores"]).toEqual({
+      category: { kind: "delete", since: "2026-08-28" },
+    });
+  });
+
+  it("refuses an invalid date or one before the current category, before asking to confirm", async () => {
+    const db = fakeDb();
+
+    await expect(
+      edit({ categoryId: "segunda", since: "2026-02-30", confirmar: "1" }, db)
+    ).resolves.toMatchObject({
+      status: 422,
+      view: {
+        values: { categoryId: "segunda", since: "2026-02-30" },
+        errors: [{ field: "since", message: OFFICIAL_MESSAGES.sinceInvalid }],
+      },
+    });
+    await expect(
+      edit({ categoryId: "segunda", since: "2026-05-01" }, db)
+    ).resolves.toMatchObject({
+      status: 422,
+      view: {
+        errors: [
+          {
+            field: "since",
+            message: OFFICIAL_MESSAGES.sinceNotAfter("28/08/2026", "Tercera"),
+          },
+        ],
+      },
+    });
+    expect(db.writes).toEqual([]);
+  });
+
+  it("shows name and category errors together, keeping what was typed", async () => {
+    const result = await edit({ name: "", categoryId: "quinta" });
+
+    expect(result).toMatchObject({
+      status: 422,
+      view: {
+        values: { name: "", categoryId: "quinta" },
+        errors: [
+          { field: "name", message: PLAYER_MESSAGES.nameRequired },
+          { field: "categoryId", message: OFFICIAL_MESSAGES.categoryUnknown },
+        ],
+      },
+    });
+  });
+
   it("refuses a rename to another player's name, keeps what was typed and writes nothing", async () => {
     const db = fakeDb();
     const typed = { name: "alma astesiano", clubId: "villa-emilia" };
 
-    const result = await editPlayerPage({
-      request: post(path, typed),
-      slug: "agustin-flores",
-      ...db,
-    });
+    const result = await edit(typed, db);
 
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       kind: "render",
       status: 422,
       view: {
-        values: { ...typed, slug: "agustin-flores" },
+        values: { ...LOADED, ...typed, slug: "agustin-flores" },
         clubs: CLUB_OPTIONS,
         errors: [
           {
@@ -410,24 +668,42 @@ describe("editPlayerPage", () => {
   it("shows a retryable error and keeps the values when the database fails", async () => {
     const db = fakeDb();
     db.state.fails = true;
-    const typed = { name: "Agustín Flores Díaz", clubId: "regatas" };
+    const typed = { name: "Agustín Flores Díaz", categoryId: "segunda" };
 
-    await expect(
-      editPlayerPage({
-        request: post(path, typed),
-        slug: "agustin-flores",
-        ...db,
-        log,
-      })
-    ).resolves.toEqual({
+    await expect(edit({ ...typed }, db)).resolves.toMatchObject({
       kind: "render",
       status: 503,
       view: {
-        values: { ...typed, slug: "agustin-flores" },
+        values: { ...LOADED, ...typed, slug: "agustin-flores" },
         clubs: [],
         errors: [],
         failure: "save",
       },
+    });
+  });
+
+  it("shows a retryable error when the save itself fails", async () => {
+    const db = fakeDb();
+    db.players.update = async () => {
+      throw new Error("D1_ERROR");
+    };
+
+    await expect(
+      editPlayerPage({
+        request: post(path, {
+          name: "Agustín Flores",
+          clubId: "regatas",
+          ...LOADED,
+          position: "delantero",
+          confirmar: "1",
+        }),
+        slug: "agustin-flores",
+        ...db,
+        log,
+      })
+    ).resolves.toMatchObject({
+      status: 503,
+      view: { values: { position: "delantero" }, failure: "save" },
     });
   });
 
@@ -454,7 +730,7 @@ describe("editPlayerPage", () => {
     expect(db.writes).toEqual([]);
   });
 
-  it("fills the form with the stored player on GET", async () => {
+  it("fills the form on GET: today's category with Desde on today, and this year's position", async () => {
     const db = fakeDb();
 
     await expect(
@@ -467,9 +743,35 @@ describe("editPlayerPage", () => {
           slug: "agustin-flores",
           name: "Agustín Flores",
           clubId: "regatas",
+          ...LOADED,
         },
         clubs: CLUB_OPTIONS,
+        categories: CATEGORY_OPTIONS,
+        current: {
+          categoryId: "tercera",
+          since: "2026-08-28",
+          position: "zaguero",
+        },
+        today: TODAY,
+        year: 2026,
         errors: [],
+      },
+    });
+  });
+
+  it("offers no category or position for a player without them", async () => {
+    const db = fakeDb();
+
+    await expect(
+      editPlayerPage({
+        request: get("/admin/jugadores/alma-astesiano/editar"),
+        slug: "alma-astesiano",
+        ...db,
+      })
+    ).resolves.toMatchObject({
+      view: {
+        values: { categoryId: "", position: "" },
+        current: { categoryId: "", since: "", position: "" },
       },
     });
   });
@@ -480,7 +782,7 @@ describe("editPlayerPage", () => {
 
     await expect(
       editPlayerPage({ request: get(path), slug: "agustin-flores", ...db, log })
-    ).resolves.toEqual({
+    ).resolves.toMatchObject({
       kind: "render",
       status: 503,
       view: {
@@ -570,6 +872,10 @@ describe("GET never writes", () => {
     slug: "nuevo",
     name: "Nuevo Jugador",
     clubId: "regatas",
+    categoryId: "primera",
+    since: "2026-12-01",
+    position: "delantero",
+    confirmar: "1",
   });
 
   it.each(["GET", "HEAD", "OPTIONS"])(
