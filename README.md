@@ -301,9 +301,24 @@ another player's slug or current name answers "Ya existe un jugador con ese
 nombre" with a link to that player; tell real homonyms apart in the name,
 such as "Juan Pérez (Regatas)". The rules live in
 `src/domain/player-validation.ts` and the request handling in
-`src/server/admin/players.ts`. Category history and positions are not edited
-here yet. Public pages still read the JSON files. To try it locally, also run
-`pnpm db:players:local`.
+`src/server/admin/players.ts`. Public pages still read the JSON files. To try
+it locally, also run `pnpm db:players:local`.
+
+**Category history and positions (player edit page).** Below the name and
+club, the edit page lists the category history oldest first ("Desde",
+"Categoría" and the derived "Ascenso" / "Descenso") and the positions newest
+first, one per year. Each row can be changed (a category entry's date too) or
+deleted, and new rows added; categories come from the D1 `categories` table
+in `sort_order`. These rows are the one exception to "only matches can be
+deleted": they are leaves, and a row added by mistake would otherwise show a
+fake promotion or demotion. A delete goes through a confirmation page
+(`.../categorias/borrar?desde=` or `.../posiciones/borrar?anio=`, a GET that
+never writes) whose "Sí, borrar" button posts. Any add, edit or delete that
+would leave two consecutive entries with the same category is refused, naming
+the row to fix first. Forms post to `/admin/jugadores/<slug>/categorias` and
+`/posiciones`, which redirect back to the edit page with a notice. The rules
+live in `src/domain/player-validation.ts` and the request handling in
+`src/server/admin/player-history.ts`. Players themselves are never deleted.
 
 **Categories (D1 `categories`).** The official categories (Primera 10, Segunda
 20, Tercera 30, Cuarta 40) are inserted by a migration
