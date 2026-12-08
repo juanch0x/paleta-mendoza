@@ -24,7 +24,7 @@ Errors keep the typed values (422); a database failure answers 503 with a retry;
 
 **Blocked by:** 11
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] The edit page lists the category history with the derived Ascenso / Descenso label, and the positions per year
 - [ ] Add, edit (including its date) and delete a category entry; add, edit and delete a position
@@ -42,3 +42,5 @@ Errors keep the typed values (422); a database failure answers 503 with a retry;
 - 2026-12-08: Review fixes (same PR). Desde now loads the latest category row's date, so changing it to any other date (today included) corrects that row; choosing another category moves it to today with JavaScript. The confirmation says "Vas a deshacer el cambio a …" for a revert and "Vas a corregir el registro del …" when the latest row changes category on its own date. A create writes the first rows only to the player it inserted (it used to write them to an existing player with the same slug and no rows). A save whose latest category row or position row changed since it was read fails without writing.
 - 2026-12-08: Simplified on the owner's request (same PR). The Desde field is gone: a category change is dated today (Mendoza). A change inserts a row from today; if the latest row is already from today it is updated instead, and going back to the category before it deletes it (same-day undo); a change back on a later day is a new row. Older rows are never touched; the stale-row guard and the create fix stay. There is no date-only correction and no history screen: the owner corrects old rows by hand in D1 (a later version may add a screen). The first category row and the first position row now hold from the beginning (`categoryOn`, `positionIn`), so only later rows mark a change; the player-registry diagnostic only lists players without any rows. The HTML comparison of the public pages showed no difference on local D1 (every first row there is from 2026-01-01 or the 2026 season, and every archived tournament is from 2026).
 - 2026-12-08: Review fixes (same PR). A confirmation holds only for the day it was planned on: the dialog and the no-JS page post `hoy`, and a confirmed save whose `hoy` is missing or is not the server's today writes nothing and asks again from today's plan (a same-day undo confirmed before midnight, or a position confirmed on Dec 31). A first category or position says "También cuenta para los torneos anteriores." in the confirmation and the field hint. Tests pin the "first row holds from the beginning" decision in the archive validation and the annual tables, and that a `since` posted by an old cached form is ignored.
+
+Resolved 2026-12-08: merged as PR #41. No migration and no production steps. Category changes are dated today, the first row holds from the beginning, and there is no history-edit UI (old rows are fixed by hand; a v2 may add a screen).
