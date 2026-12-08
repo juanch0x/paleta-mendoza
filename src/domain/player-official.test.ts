@@ -39,8 +39,22 @@ describe("categoryOn", () => {
     });
   });
 
-  it("has no category before the first entry or without entries", () => {
-    expect(categoryOn(promoted, "2025-12-31")).toBeUndefined();
+  it("holds the first entry from the beginning: before its date too", () => {
+    expect(categoryOn(promoted, "2025-12-31")).toEqual({
+      desde: "2026-01-01",
+      categoria: "Tercera",
+    });
+    expect(categoryOn(promoted, "2019-03-01")?.categoria).toBe("Tercera");
+    // Unordered entries: the earliest one holds before all of them.
+    expect(
+      categoryOn(
+        { ...promoted, categorias: [...promoted.categorias!].reverse() },
+        "2025-06-01"
+      )?.categoria
+    ).toBe("Tercera");
+  });
+
+  it("has no category without entries", () => {
     expect(
       categoryOn({ id: "beto-beta", nombreOficial: "Beto Beta" }, "2026-05-01")
     ).toBeUndefined();
@@ -68,8 +82,15 @@ describe("positionIn", () => {
     expect(positionIn(changed, 2030)?.posicion).toBe("delantero");
   });
 
-  it("has no position before the first row or without rows", () => {
-    expect(positionIn(changed, 2024)).toBeUndefined();
+  it("holds the first row from the beginning: before its year too", () => {
+    expect(positionIn(changed, 2024)).toEqual({
+      anio: 2025,
+      posicion: "zaguero",
+    });
+    expect(positionIn(changed, 2015)?.posicion).toBe("zaguero");
+  });
+
+  it("has no position without rows", () => {
     expect(
       positionIn({ id: "beto-beta", nombreOficial: "Beto Beta" }, 2026)
     ).toBeUndefined();
