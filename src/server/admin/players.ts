@@ -1,7 +1,7 @@
 import { isoYear } from "../../domain/archived-tournament";
 import { categoryOn } from "../../domain/player-official";
 import {
-  categoryRowOn,
+  latestCategoryRow,
   confirmationParagraphs,
   planOfficialChange,
   positionRowIn,
@@ -69,7 +69,10 @@ export type PlayerFormError = Omit<PlayerFieldError, "field"> & {
   field: PlayerFieldError["field"] | OfficialField;
 };
 
-/** The category and position in effect, as the edit form loaded them. */
+/**
+ * The latest category and the position in effect this year, as the edit
+ * form loads them.
+ */
 export type PlayerOfficialCurrent = {
   /** `""` for none. */
   categoryId: string;
@@ -85,8 +88,13 @@ export type PlayerFormView = {
   clubs: ClubOption[];
   /** The categories, highest first. Empty if they could not be read. */
   categories: CategoryOption[];
-  /** Edit only: what the form loaded with, for the confirmation dialog. */
+  /** Edit only: what the form loaded with. */
   current?: PlayerOfficialCurrent;
+  /**
+   * Edit only: the player's stored rows, so the confirmation dialog plans
+   * the save with the same rules as the server.
+   */
+  rows?: PlayerOfficialRows;
   /** Today in Mendoza, `YYYY-MM-DD`. */
   today: string;
   /** This year in Mendoza: a position change is written for it. */
@@ -155,7 +163,6 @@ async function readForm(request: Request): Promise<PostedForm> {
       clubId: text("clubId"),
       categoryId: text("categoryId"),
       since: text("since"),
-      sinceShown: text("sinceShown"),
       position: text("position"),
     },
     confirmed: text("confirmar") === "1",
@@ -256,14 +263,16 @@ type OfficialContext = {
 const NO_ROWS: PlayerOfficialRows = { categories: [], positions: [] };
 
 /**
- * The category and position in effect today and this year, as the edit form
- * preselects them (`""` for none), and the date of that category.
+ * The latest category row and the position in effect this year, as the edit
+ * form preselects them (`""` for none). The latest row is the one a save
+ * changes (see `planOfficialChange`); it is also the one in effect today,
+ * unless imported data dates it after today.
  */
 function currentOfficial(
   rows: PlayerOfficialRows,
   today: string
 ): PlayerOfficialCurrent {
-  const category = categoryRowOn(rows.categories, today);
+  const category = latestCategoryRow(rows.categories);
   const position = positionRowIn(rows.positions, isoYear(today));
   return {
     categoryId: category?.categoryId ?? "",
@@ -294,7 +303,10 @@ function formView(
     clubs,
     categories: official?.categories ?? [],
     ...(withCurrent &&
-      official && { current: currentOfficial(official.rows, today) }),
+      official && {
+        current: currentOfficial(official.rows, today),
+        rows: official.rows,
+      }),
     today,
     year: isoYear(today),
     errors: [],
@@ -308,7 +320,6 @@ const emptyValues = (today: string): PlayerFormValues => ({
   clubId: "",
   categoryId: "",
   since: today,
-  sinceShown: today,
   position: "",
 });
 
@@ -442,7 +453,7 @@ export async function newPlayerPage(
 
 /**
  * The edit form of the player `slug`, filled with their stored name and
- * club, the category in effect today with "Desde" on today, and the
+ * club, their latest category with "Desde" on that row's date, and the
  * position in effect this year. Never writes.
  */
 export async function playerFormPage(
@@ -488,8 +499,9 @@ export async function playerFormPage(
         name: player.name,
         clubId: player.clubId ?? "",
         categoryId: current.categoryId,
-        since: today,
-        sinceShown: today,
+        // The latest row's date: kept, it writes nothing; changed (today
+        // included), it corrects that date. Today when there is no row.
+        since: current.since || today,
         position: current.position,
       },
       clubs,

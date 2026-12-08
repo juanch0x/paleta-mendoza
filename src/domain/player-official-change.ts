@@ -48,10 +48,25 @@ export type OfficialWrites = {
   position?: PositionWrite;
 };
 
-/** What a save changes, for the confirmation. Absent: unchanged. */
+/**
+ * What a save changes, for the confirmation. Absent: unchanged. `mode`:
+ * absent for a new row; `"replace"` when the latest row (dated `since`)
+ * gets another category; `"revert"` when the latest row is deleted to go
+ * back to the category (or position) before it.
+ */
 export type OfficialChanges = {
-  category?: { fromId?: string; toId: string; since: string };
-  position?: { from?: PositionValue; to: PositionValue; year: number };
+  category?: {
+    fromId?: string;
+    toId: string;
+    since: string;
+    mode?: "replace" | "revert";
+  };
+  position?: {
+    from?: PositionValue;
+    to: PositionValue;
+    year: number;
+    revert?: true;
+  };
 };
 
 /** The official fields as typed in the player form. */
@@ -59,11 +74,6 @@ export type OfficialInput = {
   categoryId: string;
   /** "Desde": the first day of the chosen category. */
   since: string;
-  /**
-   * The "Desde" the form was shown with (today, when it loaded). A "Desde"
-   * still equal to it was not touched.
-   */
-  sinceShown: string;
   position: string;
 };
 
@@ -149,6 +159,9 @@ function planCategory(
   const categoryId = input.categoryId.trim();
   const since = input.since.trim();
   const ordered = [...history].sort((a, b) => a.since.localeCompare(b.since));
+  // The latest row, even if it starts after today: the form shows the same
+  // one (see `latestCategoryRow`). The admin refuses future dates, so such
+  // a row can only come from imported data.
   const latest = ordered.at(-1);
   const previous = ordered.at(-2);
   const nameOf = (id: string) =>
@@ -166,13 +179,10 @@ function planCategory(
   }
 
   const unchanged = latest?.categoryId === categoryId;
-  // Same category and "Desde" untouched (or the row's own date): no write.
-  if (
-    unchanged &&
-    (!since || since === input.sinceShown || since === latest.since)
-  ) {
-    return {};
-  }
+  // Same category and "Desde" still the stored date of that row: no write.
+  // The edit form loads "Desde" with that date, so any other date, today
+  // included, corrects it.
+  if (unchanged && (!since || since === latest.since)) return {};
 
   if (!since) return error("since", OFFICIAL_MESSAGES.sinceRequired);
   if (!isIsoDate(since)) return error("since", OFFICIAL_MESSAGES.sinceInvalid);
@@ -218,11 +228,14 @@ function planCategory(
   // category before it undoes the change instead (deletes the row), so the
   // history never holds two consecutive rows with the same category.
   if (previous?.categoryId === categoryId) {
-    return { write: { kind: "delete", since: latest.since }, change };
+    return {
+      write: { kind: "delete", since: latest.since },
+      change: { ...change, mode: "revert" },
+    };
   }
   return {
     write: { kind: "update", since: latest.since, row: { since, categoryId } },
-    change,
+    change: { ...change, mode: "replace" },
   };
 }
 
@@ -252,9 +265,19 @@ function planPosition(
   // removed rather than repeated.
   const before = positionRowIn(positions, year - 1);
   if (current?.year === year && before?.position === typed) {
-    return { write: { kind: "delete", year }, change };
+    return {
+      write: { kind: "delete", year },
+      change: { ...change, revert: true },
+    };
   }
   return { write: { kind: "upsert", row: { year, position: typed } }, change };
+}
+
+/** The latest category row, which the edit form shows and the planner changes. */
+export function latestCategoryRow(
+  history: readonly CategoryRow[]
+): CategoryRow | undefined {
+  return [...history].sort((a, b) => a.since.localeCompare(b.since)).at(-1);
 }
 
 /**
@@ -262,7 +285,7 @@ function planPosition(
  * or the field errors. Compares with the stored rows (not with what the form
  * showed), so a save that leaves both fields as they are writes nothing.
  *
- * - Category unchanged, "Desde" untouched: nothing.
+ * - Category unchanged, "Desde" still the latest row's date: nothing.
  * - Category unchanged, new "Desde": corrects the current (latest) row's
  *   date, which must stay after the row before it.
  * - Category changed: a new row from "Desde", which must be after the
@@ -303,7 +326,12 @@ export function planOfficialChange(
  * descenso, derived from `sortOrder`) and what it means.
  */
 export function categoryConfirmation(
-  change: { from?: string; to: string; since: string },
+  change: {
+    from?: string;
+    to: string;
+    since: string;
+    mode?: "replace" | "revert";
+  },
   categories: readonly OrderedCategory[]
 ): [string, string] {
   const date = displayDate(change.since);
@@ -311,9 +339,13 @@ export function categoryConfirmation(
   const what =
     change.from === undefined
       ? `Vas a registrar la categoría ${change.to} desde el ${date}.`
-      : kind === "none"
-        ? `Vas a cambiar la categoría de ${change.from} a ${change.to} desde el ${date}.`
-        : `Vas a registrar un ${kind} de ${change.from} a ${change.to} desde el ${date}.`;
+      : change.mode === "revert"
+        ? `Vas a deshacer el cambio a ${change.from} (se borra el registro del ${date}). Vuelve a figurar en ${change.to}.`
+        : change.mode === "replace"
+          ? `Vas a corregir el registro del ${date}: pasa de ${change.from} a ${change.to}.`
+          : kind === "none"
+            ? `Vas a cambiar la categoría de ${change.from} a ${change.to} desde el ${date}.`
+            : `Vas a registrar un ${kind} de ${change.from} a ${change.to} desde el ${date}.`;
   return [
     what,
     "Esto queda guardado en el historial del jugador y cambia en qué tabla anual aparece. Cambiá la categoría solo si el jugador ascendió o descendió.",
@@ -325,12 +357,15 @@ export function positionConfirmation(change: {
   from?: PositionValue;
   to: PositionValue;
   year: number;
+  revert?: true;
 }): [string, string] {
   const to = POSITION_LABELS[change.to];
   const what =
     change.from === undefined
       ? `Vas a registrar la posición ${to} desde ${change.year}.`
-      : `Vas a cambiar la posición de ${POSITION_LABELS[change.from]} a ${to} desde ${change.year}.`;
+      : change.revert
+        ? `Vas a deshacer el cambio a ${POSITION_LABELS[change.from]} (se borra el registro de ${change.year}). Vuelve a figurar como ${to}.`
+        : `Vas a cambiar la posición de ${POSITION_LABELS[change.from]} a ${to} desde ${change.year}.`;
   return [
     what,
     `Esto queda guardado en el historial del jugador. Cambiá la posición solo al comenzar el año, si el jugador va a jugar de ${change.to} en el circuito de la FMP.`,
@@ -354,6 +389,7 @@ export function confirmationParagraphs(
                 : nameOf(changes.category.fromId),
             to: nameOf(changes.category.toId),
             since: changes.category.since,
+            mode: changes.category.mode,
           },
           categories
         )

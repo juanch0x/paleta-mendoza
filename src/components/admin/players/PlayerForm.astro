@@ -97,11 +97,10 @@ const missingClub =
   class="mt-2"
   data-slug-from-name={mode === "create" ? "" : undefined}
   data-official-confirm={mode === "edit" ? "" : undefined}
-  data-categories={mode === "edit" ? JSON.stringify(categories) : undefined}
-  data-from-category={current?.categoryId}
-  data-from-since={current?.since}
-  data-from-position={current?.position}
-  data-year={year}
+  data-official={mode === "edit"
+    ? JSON.stringify({ categories, rows: view.rows, today: view.today })
+    : undefined}
+  data-loaded-since={current?.since}
 >
   <TextField
     name="name"
@@ -203,11 +202,10 @@ const missingClub =
     value={values.since}
     required={hasCategory}
     hint={current?.since
-      ? `Si cambiás la categoría, es el día del ascenso o descenso. Si dejás la misma categoría y cambiás esta fecha, corregís desde cuándo rige la actual (hoy figura desde el ${displayDate(current.since)}).`
+      ? `Muestra desde cuándo rige la categoría actual (${displayDate(current.since)}). Si cambiás la categoría, poné el día del ascenso o descenso. Si dejás la misma categoría y cambiás esta fecha, corregís ese día.`
       : "El día desde el que juega en esa categoría."}
     error={errorFor("since")?.message}
   />
-  <input type="hidden" name="sinceShown" value={values.sinceShown} />
 
   <SelectField
     id={fieldIds.position}
@@ -238,13 +236,18 @@ const missingClub =
     <dialog
       id="official-confirm"
       aria-labelledby="official-confirm-title"
+      aria-describedby="official-confirm-text"
       class="bg-background text-foreground border-border backdrop:bg-foreground/60 m-auto w-[calc(100%-2rem)] max-w-lg rounded-lg border-2 p-0"
     >
       <div class="px-5 py-5">
         <h2 id="official-confirm-title" class="text-xl font-bold">
           Confirmá el cambio
         </h2>
-        <div data-paragraphs class="mt-3 space-y-3 text-lg" />
+        <div
+          id="official-confirm-text"
+          data-paragraphs
+          class="mt-3 space-y-3 text-lg"
+        />
         <div class="mt-6 flex flex-col gap-3 sm:flex-row">
           <button
             type="button"
@@ -291,17 +294,18 @@ const missingClub =
 
 <script>
   import {
-    categoryConfirmation,
-    isIsoDate,
-    positionConfirmation,
+    confirmationParagraphs,
+    planOfficialChange,
     type CategoryOption,
-    type PositionValue,
   } from "@/domain/player-official-change";
+  import type { PlayerOfficialRows } from "@/data/repositories/types";
 
   // Edit only: before posting a change of category or position, a dialog
-  // says what will be recorded, with the same texts as the server's
-  // confirmation page. "Sí, guardar" posts with `confirmar=1`; "Cancelar"
-  // (or Escape) closes it and nothing is posted. The server stays
+  // says what will be recorded. It plans the save with the same rules and
+  // texts as the server (`planOfficialChange`), from the rows the page was
+  // rendered with. "Sí, guardar" posts with `confirmar=1`; "Cancelar" (or
+  // Escape) closes it and nothing is posted. A save the server would refuse
+  // is posted without asking, so its errors show. The server stays
   // authoritative: if it sees a change that was not confirmed, it answers
   // with its confirmation page.
   function confirmOfficialChanges() {
@@ -315,48 +319,42 @@ const missingClub =
       "input[name=confirmar]"
     );
     const paragraphs = dialog.querySelector("[data-paragraphs]");
-    if (!confirmed || !paragraphs) return;
+    const since = form.querySelector<HTMLInputElement>("[name=since]");
+    if (!confirmed || !paragraphs || !since) return;
 
-    const data = form.dataset;
-    const categories: CategoryOption[] = JSON.parse(data.categories ?? "[]");
-    const nameOf = (id: string) =>
-      categories.find(category => category.id === id)?.name ?? id;
+    const { categories, rows, today } = JSON.parse(
+      form.dataset.official ?? "{}"
+    ) as {
+      categories: CategoryOption[];
+      rows: PlayerOfficialRows;
+      today: string;
+    };
     const field = (name: string) =>
       form.querySelector<HTMLInputElement>(`[name=${name}]`)?.value ?? "";
 
+    // A new category starts today unless the admin picks the day: while
+    // "Desde" still shows the current category's date, choosing another
+    // category moves it to today.
+    form.querySelector("[name=categoryId]")?.addEventListener("change", () => {
+      if (since.value === form.dataset.loadedSince) since.value = today;
+    });
+
     /** The confirmation paragraphs of what the form would change. */
     function changes(): string[] {
-      const texts: string[] = [];
-      const fromCategory = data.fromCategory ?? "";
-      const category = field("categoryId");
-      const since = field("since");
-      // An invalid date, or one before the current category's, is refused
-      // by the server before any confirmation.
-      const valid = isIsoDate(since) && since >= (data.fromSince ?? "");
-      if (category && category !== fromCategory && valid) {
-        texts.push(
-          ...categoryConfirmation(
-            {
-              from: fromCategory ? nameOf(fromCategory) : undefined,
-              to: nameOf(category),
-              since,
-            },
-            categories
-          )
-        );
-      }
-      const fromPosition = data.fromPosition ?? "";
-      const position = field("position");
-      if (position && position !== fromPosition) {
-        texts.push(
-          ...positionConfirmation({
-            from: (fromPosition || undefined) as PositionValue | undefined,
-            to: position as PositionValue,
-            year: Number(data.year),
-          })
-        );
-      }
-      return texts;
+      const plan = planOfficialChange(
+        {
+          categoryId: field("categoryId"),
+          since: field("since"),
+          position: field("position"),
+        },
+        {
+          categories,
+          history: rows.categories,
+          positions: rows.positions,
+          today,
+        }
+      );
+      return plan.ok ? confirmationParagraphs(plan.changes, categories) : [];
     }
 
     form.addEventListener("submit", event => {
