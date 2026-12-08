@@ -4,6 +4,7 @@ import Alert from "@/components/admin/Alert.astro";
 import Button from "@/components/admin/Button.astro";
 import PlayerForm from "@/components/admin/players/PlayerForm.astro";
 import {
+  categoryRepository,
   clubAdminRepository,
   playerAdminRepository,
 } from "@/server/admin/database";
@@ -27,6 +28,7 @@ const result = await newPlayerPage({
   request: Astro.request,
   players: await playerAdminRepository(),
   clubs: await clubAdminRepository(),
+  categories: await categoryRepository(),
 });
 if (result.kind === "redirect") return Astro.redirect(result.location, 303);
 if (result.kind !== "render") return new Response(null, { status: 500 });

@@ -16,6 +16,10 @@ export interface Props {
   autocomplete?: string;
   spellcheck?: boolean;
   autocapitalize?: "off" | "none" | "sentences" | "words";
+  /** The input's id, when a page has several forms with the same field. */
+  id?: string;
+  type?: "text" | "date";
+  inputmode?: "text" | "numeric";
 }
 
 const {
@@ -30,9 +34,11 @@ const {
   autocomplete = "off",
   spellcheck,
   autocapitalize,
+  type = "text",
+  inputmode,
 } = Astro.props;
 
-const id = `field-${name}`;
+const id = Astro.props.id ?? `field-${name}`;
 const hintId = hint ? `${id}-hint` : undefined;
 const errorId = error ? `${id}-error` : undefined;
 const describedBy = [errorId, hintId].filter(Boolean).join(" ") || undefined;
@@ -61,7 +67,8 @@ const describedBy = [errorId, hintId].filter(Boolean).join(" ") || undefined;
   <input
     id={id}
     name={readonly ? undefined : name}
-    type="text"
+    type={type}
+    inputmode={inputmode}
     value={value}
     required={required && !readonly}
     readonly={readonly}

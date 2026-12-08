@@ -2,8 +2,10 @@
 import AdminLayout from "@/components/admin/AdminLayout.astro";
 import Alert from "@/components/admin/Alert.astro";
 import Button from "@/components/admin/Button.astro";
+import ConfirmOfficialChange from "@/components/admin/players/ConfirmOfficialChange.astro";
 import PlayerForm from "@/components/admin/players/PlayerForm.astro";
 import {
+  categoryRepository,
   clubAdminRepository,
   playerAdminRepository,
 } from "@/server/admin/database";
@@ -17,7 +19,8 @@ import {
 // Rendered on demand behind src/middleware.ts (admin login + `admins`, and
 // the same-origin rule for POST). GET shows the form; only POST writes, then
 // redirects to the list (POST, redirect, GET). The slug comes from the URL
-// and never changes.
+// and never changes. A POST that changes the category or the position
+// without `confirmar=1` writes nothing and gets the confirmation page.
 export const prerender = false;
 
 if (!Astro.locals.admin) {
@@ -30,6 +33,7 @@ const result = await editPlayerPage({
   slug,
   players: await playerAdminRepository(),
   clubs: await clubAdminRepository(),
+  categories: await categoryRepository(),
 });
 if (result.kind === "redirect") return Astro.redirect(result.location, 303);
 Astro.response.status = result.kind === "not-found" ? 404 : result.status;
@@ -65,6 +69,18 @@ Astro.response.status = result.kind === "not-found" ? 404 : result.status;
           Volver a intentar
         </Button>
       </Alert>
+    </AdminLayout>
+  ) : result.view.confirm ? (
+    <AdminLayout
+      title="Confirmá el cambio"
+      backHref={PLAYERS_PATH}
+      backLabel="Jugadores"
+    >
+      <ConfirmOfficialChange
+        values={result.view.values}
+        paragraphs={result.view.confirm}
+        today={result.view.today}
+      />
     </AdminLayout>
   ) : (
     <AdminLayout

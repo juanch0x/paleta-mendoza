@@ -8,26 +8,42 @@ import type { CategoriaOficial, Player, PosicionAnual } from "./player.js";
 
 /**
  * The official category in effect on `fecha` (ISO date): the latest entry
- * whose `desde` is on or before that date. Undefined when none applies.
+ * whose `desde` is on or before that date. The first entry holds from the
+ * beginning: before its `desde`, it is the one in effect, so only later
+ * entries mark a change. Undefined only for a player without entries.
  */
 export function categoryOn(
   player: Partial<Player>,
   fecha: string
 ): CategoriaOficial | undefined {
   let current: CategoriaOficial | undefined;
+  let first: CategoriaOficial | undefined;
   for (const entry of player.categorias ?? []) {
+    if (!first || entry.desde < first.desde) first = entry;
     if (entry.desde > fecha) continue;
     if (!current || entry.desde >= current.desde) current = entry;
   }
-  return current;
+  return current ?? first;
 }
 
-/** The player's position for `anio`, if recorded. */
+/**
+ * The player's position in effect in `anio`: a row holds from its year on,
+ * so this is the latest row whose `anio` is on or before `anio`, like
+ * `categoryOn`. The first row holds from the beginning too, so before its
+ * year it is the one in effect. Undefined only for a player without rows.
+ */
 export function positionIn(
-  player: Player,
+  player: Partial<Player>,
   anio: number
 ): PosicionAnual | undefined {
-  return player.posiciones?.find(entry => entry.anio === anio);
+  let current: PosicionAnual | undefined;
+  let first: PosicionAnual | undefined;
+  for (const entry of player.posiciones ?? []) {
+    if (!first || entry.anio < first.anio) first = entry;
+    if (entry.anio > anio) continue;
+    if (!current || entry.anio >= current.anio) current = entry;
+  }
+  return current ?? first;
 }
 
 export type OfficialProfile = {

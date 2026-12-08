@@ -10,6 +10,7 @@ import {
   categoryHistory,
   categoryOn,
   describeCategoryChange,
+  positionIn,
 } from "./player-official.js";
 
 const categories = [
@@ -38,10 +39,60 @@ describe("categoryOn", () => {
     });
   });
 
-  it("has no category before the first entry or without entries", () => {
-    expect(categoryOn(promoted, "2025-12-31")).toBeUndefined();
+  it("holds the first entry from the beginning: before its date too", () => {
+    expect(categoryOn(promoted, "2025-12-31")).toEqual({
+      desde: "2026-01-01",
+      categoria: "Tercera",
+    });
+    expect(categoryOn(promoted, "2019-03-01")?.categoria).toBe("Tercera");
+    // Unordered entries: the earliest one holds before all of them.
+    expect(
+      categoryOn(
+        { ...promoted, categorias: [...promoted.categorias!].reverse() },
+        "2025-06-01"
+      )?.categoria
+    ).toBe("Tercera");
+  });
+
+  it("has no category without entries", () => {
     expect(
       categoryOn({ id: "beto-beta", nombreOficial: "Beto Beta" }, "2026-05-01")
+    ).toBeUndefined();
+  });
+});
+
+describe("positionIn", () => {
+  const changed: Player = {
+    id: "ana-alfa",
+    nombreOficial: "Ana Alfa",
+    // Unordered on purpose.
+    posiciones: [
+      { anio: 2028, posicion: "delantero" },
+      { anio: 2025, posicion: "zaguero" },
+    ],
+  };
+
+  it("returns the latest row on or before the year: a row holds from its year on", () => {
+    expect(positionIn(changed, 2025)?.posicion).toBe("zaguero");
+    expect(positionIn(changed, 2027)).toEqual({
+      anio: 2025,
+      posicion: "zaguero",
+    });
+    expect(positionIn(changed, 2028)?.posicion).toBe("delantero");
+    expect(positionIn(changed, 2030)?.posicion).toBe("delantero");
+  });
+
+  it("holds the first row from the beginning: before its year too", () => {
+    expect(positionIn(changed, 2024)).toEqual({
+      anio: 2025,
+      posicion: "zaguero",
+    });
+    expect(positionIn(changed, 2015)?.posicion).toBe("zaguero");
+  });
+
+  it("has no position without rows", () => {
+    expect(
+      positionIn({ id: "beto-beta", nombreOficial: "Beto Beta" }, 2026)
     ).toBeUndefined();
   });
 });

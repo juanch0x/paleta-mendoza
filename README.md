@@ -301,10 +301,38 @@ another player's slug or current name answers "Ya existe un jugador con ese
 nombre" with a link to that player; tell real homonyms apart in the name,
 such as "Juan Pérez (Regatas)". The rules live in
 `src/domain/player-validation.ts` and the request handling in
-`src/server/admin/players.ts`. Category history and positions are not edited
-here yet. Edits show on the public player pages within a minute (see
+`src/server/admin/players.ts`. Edits show on the public player pages within a minute (see
 "Public player pages" below). To try it locally, also run
 `pnpm db:players:local`.
+
+**Category and position (player form).** Categoría and Posición are fields
+of the player form, saved with the name and club in one D1 batch. The edit
+form loads the player's latest category and the position in effect this year
+(Mendoza time). There is no date field: a category change is dated today
+(Mendoza). Behind the scenes a save writes history rows: a new category adds a
+row from today; if the latest row is already from today, that row changes
+instead, and going back to the category before it deletes it (a same-day
+undo). Going back to the previous category on a later day is a new row from
+today. Older rows are never touched. A position row means "from this year
+on", so a new position writes this year's row (going back to last year's
+position deletes it). The first category row and the first position row hold
+from the beginning: before their date or year they are the ones in effect
+(`categoryOn`, `positionIn` in `src/domain/player-official.ts`). A change of
+category or position asks for confirmation, worded for what is written ("Vas
+a registrar un ascenso de Tercera a Segunda a partir de hoy", "Vas a deshacer
+el cambio a Segunda registrado hoy"): a `<dialog>` with JavaScript, otherwise
+the server answers the save with a confirmation page (hidden fields, "Sí,
+guardar" posts `confirmar=1`, "Volver" returns to the form with what was
+typed). Both post the day the confirmation was planned on (`hoy`); if the
+server's day differs by the time it arrives (a tab left open past midnight),
+nothing is written and the confirmation is asked again from today's plan. If the rows a save changes were changed by another save since they
+were read, the batch fails and nothing is written. Categories come from the
+D1 `categories` table in `sort_order`. On create both fields are optional and
+write the first rows (category from today, position for this year), only to
+the player that request inserted, without a confirmation. The rules live in
+`src/domain/player-official-change.ts`. There is no history screen: a wrong
+old row (a date or a category before the latest change) is corrected by hand
+in D1 by the owner. Players themselves are never deleted.
 
 **Categories (D1 `categories`).** The official categories (Primera 10, Segunda
 20, Tercera 30, Cuarta 40) are inserted by a migration

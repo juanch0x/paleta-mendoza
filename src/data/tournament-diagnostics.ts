@@ -486,8 +486,9 @@ export type PlayerMissingOfficialData = {
 
 /**
  * Players with no official category in effect on `fecha` (ISO date) or no
- * position for its year, in registry order. Non-blocking: these players
- * still have a profile.
+ * position for its year, in registry order. A first row holds from the
+ * beginning (see `categoryOn`), so only a player without any category or
+ * position rows is listed. Non-blocking: these players still have a profile.
  */
 export function diagnosePlayerRegistry(
   players: readonly Player[],

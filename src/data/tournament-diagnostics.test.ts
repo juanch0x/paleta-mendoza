@@ -404,66 +404,30 @@ function toCsv(grid: SheetGrid) {
 }
 
 describe("diagnosePlayerRegistry", () => {
-  it("lists players missing an official category or a position for the date", () => {
+  it("lists players without any category or position rows; a first row holds before its date", () => {
     const players = [
       {
         id: "ana-alfa",
         nombreOficial: "Ana Alfa",
-        categorias: [
-          {
-            desde: "2026-01-01",
-            categoria: "Tercera",
-          },
-        ],
-        posiciones: [
-          {
-            anio: 2026,
-            posicion: "delantero" as const,
-          },
-        ],
+        categorias: [{ desde: "2026-01-01", categoria: "Tercera" }],
+        posiciones: [{ anio: 2026, posicion: "delantero" as const }],
       },
       {
+        // Both first rows are later than the date: they hold before it too.
         id: "beto-beta",
         nombreOficial: "Beto Beta",
-        categorias: [
-          {
-            desde: "2026-12-01",
-            categoria: "Tercera",
-          },
-        ],
-        posiciones: [
-          {
-            anio: 2026,
-            posicion: "zaguero" as const,
-          },
-        ],
+        categorias: [{ desde: "2026-12-01", categoria: "Tercera" }],
+        posiciones: [{ anio: 2027, posicion: "zaguero" as const }],
       },
       {
         id: "caro-gama",
         nombreOficial: "Caro Gama",
-        categorias: [
-          {
-            desde: "2025-01-01",
-            categoria: "Segunda",
-          },
-        ],
-        posiciones: [
-          {
-            anio: 2025,
-            posicion: "zaguero" as const,
-          },
-        ],
+        categorias: [{ desde: "2025-01-01", categoria: "Segunda" }],
       },
       { id: "dani-delta", nombreOficial: "Dani Delta" },
     ];
 
     expect(diagnosePlayerRegistry(players, "2026-11-23")).toEqual([
-      {
-        id: "beto-beta",
-        nombreOficial: "Beto Beta",
-        faltaCategoria: true,
-        faltaPosicion: false,
-      },
       {
         id: "caro-gama",
         nombreOficial: "Caro Gama",
