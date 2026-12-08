@@ -11,7 +11,7 @@ Two things still read the JSON registry and change here:
 
 **Blocked by:** 09
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] The owner has applied the 06 and 08 migrations and the 08 import to production, and the counts match (recorded in issue 08); this PR is not merged before that
 - [x] `main` merged into `feat/d1` and the parity test passed right before the deletion
@@ -29,3 +29,5 @@ Two things still read the JSON registry and change here:
   - Deleted: the JSON registry, the collection, `jsonPlayerRepository`, `player-files.ts`, `player-schema.ts`, the import scripts and `db:players:*`, the player seed functions and the parity test. `players.test.ts` now tests the D1 `PlayerRepository` over SQL fixtures. A fresh local D1 gets its players from a copy of the preview database (README).
   - Preview: `/jugadores/` (84 players), `/jugadores/bautista-latuf/`, `/estadisticas/` and `registro.json` (84) answer 200 from the preview database. `/jugadores/erik-castro` answers 301 to `/jugadores/eric-castro/`.
   - Open: `/torneo/diagnostico` still redirects to `/torneos/` while no tournament is active (unchanged from issue 09), so the archive player problems only show during a tournament.
+
+Resolved 2026-12-08: merged as PR #43. No migration and no production steps. D1 is the only player registry; archive player problems show on /admin/jugadores.
