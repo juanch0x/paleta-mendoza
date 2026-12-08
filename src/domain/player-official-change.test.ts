@@ -324,13 +324,13 @@ describe("confirmation texts", () => {
     );
   });
 
-  it("describes a first category", () => {
+  it("describes a first category as also counting for past tournaments", () => {
     expect(categoryConfirmation({ to: "Cuarta" }, CATEGORIES)[0]).toBe(
-      "Vas a registrar la categoría Cuarta."
+      "Vas a registrar la categoría Cuarta. También cuenta para los torneos anteriores."
     );
   });
 
-  it("describes a position change and a first position", () => {
+  it("describes a position change, and a first position as also counting for past tournaments", () => {
     expect(
       positionConfirmation({ from: "delantero", to: "zaguero", year: 2026 })
     ).toEqual([
@@ -338,7 +338,7 @@ describe("confirmation texts", () => {
       "Esto queda guardado en el historial del jugador. Cambiá la posición solo al comenzar el año, si el jugador va a jugar de zaguero en el circuito de la FMP.",
     ]);
     expect(positionConfirmation({ to: "delantero", year: 2026 })[0]).toBe(
-      "Vas a registrar la posición Delantero desde 2026."
+      "Vas a registrar la posición Delantero. También cuenta para los torneos anteriores."
     );
   });
 

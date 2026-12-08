@@ -188,7 +188,7 @@ const missingClub =
     placeholder={hasCategory ? undefined : "Sin categoría"}
     hint={hasCategory
       ? "Cambiala solo si el jugador ascendió o descendió. El cambio rige a partir de hoy."
-      : "La categoría oficial de la Federación."}
+      : "La categoría oficial de la Federación. También cuenta para los torneos anteriores."}
     error={errorFor("categoryId")?.message}
   />
 
@@ -202,7 +202,9 @@ const missingClub =
     }))}
     value={values.position}
     placeholder={hasPosition ? undefined : "Sin posición"}
-    hint={`Rige desde ${year}. Cambiala solo al comenzar el año.`}
+    hint={hasPosition
+      ? `Rige desde ${year}. Cambiala solo al comenzar el año.`
+      : "La posición en el circuito de la FMP. También cuenta para los torneos anteriores."}
     error={errorFor("position")?.message}
   />
 

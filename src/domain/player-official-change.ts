@@ -216,7 +216,10 @@ function planPosition(
 
   const change = { from: current?.position, to: typed, year };
   // A row for this year that goes back to the previous year's position is
-  // removed rather than repeated.
+  // removed rather than repeated. Without a row before this year,
+  // `positionRowIn` falls back to the first row, which can be this year's
+  // own row; its position is `current`'s, which differs from `typed` here,
+  // so that fallback never deletes and the change is an upsert.
   const before = positionRowIn(positions, year - 1);
   if (current?.year === year && before?.position === typed) {
     return {
@@ -276,6 +279,12 @@ export function planOfficialChange(
 // ------------------------------------------------- confirmation texts
 
 /**
+ * Said of a first category or position: the first row holds from the
+ * beginning (see `categoryOn`, `positionIn`).
+ */
+const FIRST_ROW_NOTE = "También cuenta para los torneos anteriores.";
+
+/**
  * The confirmation of a category change: what is recorded (an ascenso or
  * descenso, derived from `sortOrder`) and what it means. See
  * `OfficialChanges` for `mode`.
@@ -287,7 +296,7 @@ export function categoryConfirmation(
   const kind = categoryChange(change.from, change.to, categories);
   const what =
     change.from === undefined
-      ? `Vas a registrar la categoría ${change.to}.`
+      ? `Vas a registrar la categoría ${change.to}. ${FIRST_ROW_NOTE}`
       : change.mode === "revert"
         ? `Vas a deshacer el cambio a ${change.from} registrado hoy. Vuelve a figurar en ${change.to}.`
         : change.mode === "replace"
@@ -311,7 +320,7 @@ export function positionConfirmation(change: {
   const to = POSITION_LABELS[change.to];
   const what =
     change.from === undefined
-      ? `Vas a registrar la posición ${to} desde ${change.year}.`
+      ? `Vas a registrar la posición ${to}. ${FIRST_ROW_NOTE}`
       : change.revert
         ? `Vas a deshacer el cambio a ${POSITION_LABELS[change.from]} (se borra el registro de ${change.year}). Vuelve a figurar como ${to}.`
         : `Vas a cambiar la posición de ${POSITION_LABELS[change.from]} a ${to} desde ${change.year}.`;
