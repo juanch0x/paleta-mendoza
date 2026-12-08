@@ -21,7 +21,7 @@ CREATE TABLE `matches` (
 	CONSTRAINT "matches_distinct_sides" CHECK("matches"."side_a_pair_id" <> "matches"."side_b_pair_id"),
 	CONSTRAINT "matches_sets_need_sides" CHECK("matches"."sets" IS NULL OR ("matches"."side_a_pair_id" IS NOT NULL AND "matches"."side_b_pair_id" IS NOT NULL)),
 	CONSTRAINT "matches_sets_json_array" CHECK("matches"."sets" IS NULL OR (CASE WHEN json_valid("matches"."sets") THEN json_type("matches"."sets") = 'array' ELSE 0 END)),
-	CONSTRAINT "matches_scheduled_at" CHECK("matches"."scheduled_at" IS NULL OR (substr("matches"."scheduled_at", 1, 10) GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]' AND substr("matches"."scheduled_at", 11) GLOB 'T[0-2][0-9]:[0-5][0-9]')),
+	CONSTRAINT "matches_scheduled_at" CHECK("matches"."scheduled_at" IS NULL OR strftime('%Y-%m-%dT%H:%M', "matches"."scheduled_at") IS "matches"."scheduled_at"),
 	CONSTRAINT "matches_zone" CHECK("matches"."zone" IS NULL OR (length("matches"."zone") = 1 AND "matches"."zone" GLOB '[A-Z0-9]')),
 	CONSTRAINT "matches_grupo_has_zone" CHECK("matches"."stage_id" <> 'grupo' OR "matches"."zone" IS NOT NULL)
 );
@@ -69,8 +69,8 @@ CREATE TABLE `tournaments` (
 	`notice_updated_at` text,
 	FOREIGN KEY (`club_id`) REFERENCES `clubs`(`id`) ON UPDATE no action ON DELETE restrict,
 	CONSTRAINT "tournaments_status" CHECK("tournaments"."status" IN ('draft', 'in_progress', 'finished')),
-	CONSTRAINT "tournaments_scoring_json" CHECK(json_valid("tournaments"."scoring")),
-	CONSTRAINT "tournaments_delay_minutes" CHECK("tournaments"."delay_minutes" >= 0)
+	CONSTRAINT "tournaments_scoring_json" CHECK(CASE WHEN json_valid("tournaments"."scoring") THEN json_type("tournaments"."scoring") = 'object' ELSE 0 END),
+	CONSTRAINT "tournaments_delay_minutes" CHECK("tournaments"."delay_minutes" IS NULL OR (typeof("tournaments"."delay_minutes") = 'integer' AND "tournaments"."delay_minutes" >= 0))
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `tournaments_slug_unique` ON `tournaments` (`slug`);--> statement-breakpoint

@@ -180,8 +180,18 @@ export const tournaments = sqliteTable(
       "tournaments_status",
       sql`${table.status} IN ('draft', 'in_progress', 'finished')`
     ),
-    check("tournaments_scoring_json", sql`json_valid(${table.scoring})`),
-    check("tournaments_delay_minutes", sql`${table.delayMinutes} >= 0`),
+    // Guarded like `matches.sets`: `json_type` raises on invalid JSON.
+    check(
+      "tournaments_scoring_json",
+      sql`CASE WHEN json_valid(${table.scoring}) THEN json_type(${table.scoring}) = 'object' ELSE 0 END`
+    ),
+    // `IS NULL OR`: typeof(NULL) is 'null', so without it a tournament with
+    // no delay would fail. typeof refuses a text or real delay that SQLite's
+    // INTEGER affinity could not convert.
+    check(
+      "tournaments_delay_minutes",
+      sql`${table.delayMinutes} IS NULL OR (typeof(${table.delayMinutes}) = 'integer' AND ${table.delayMinutes} >= 0)`
+    ),
     uniqueIndex("tournaments_single_in_progress")
       .on(table.status)
       .where(sql`status = 'in_progress'`),
@@ -252,9 +262,11 @@ export type PairRow = typeof pairs.$inferSelect;
  *
  * The `sets` CHECK tests `json_valid` first because `json_type` raises
  * "malformed JSON" on invalid text instead of failing the CHECK. The
- * `scheduled_at` CHECK is two GLOBs over `substr` because D1 refuses a
- * LIKE or GLOB pattern over 50 bytes ("pattern too complex"), and the
- * single 16-character pattern is 54 bytes.
+ * `scheduled_at` CHECK round-trips the value through `strftime`, so it must
+ * be a real date and time in exactly that format (2026-02-30, 29:30, seconds
+ * or a trailing Z come back different or NULL). `IS`, not `=`, because a
+ * NULL from `strftime` would otherwise pass. A GLOB cannot do this, and D1
+ * refuses GLOB patterns over 50 bytes anyway.
  */
 export const matches = sqliteTable(
   "matches",
@@ -309,7 +321,7 @@ export const matches = sqliteTable(
     ),
     check(
       "matches_scheduled_at",
-      sql`${table.scheduledAt} IS NULL OR (substr(${table.scheduledAt}, 1, 10) GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]' AND substr(${table.scheduledAt}, 11) GLOB 'T[0-2][0-9]:[0-5][0-9]')`
+      sql`${table.scheduledAt} IS NULL OR strftime('%Y-%m-%dT%H:%M', ${table.scheduledAt}) IS ${table.scheduledAt}`
     ),
     check(
       "matches_zone",
