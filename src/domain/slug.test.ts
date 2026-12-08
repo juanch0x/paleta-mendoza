@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { CLUB_ID_MAX_LENGTH, codePointLength, slugify } from "./club-slug";
+import { codePointLength, slugify, SLUG_MAX_LENGTH } from "./slug";
 import { CLUB_ID_PATTERN } from "./club-validation";
 
 describe("slugify", () => {
@@ -32,10 +32,10 @@ describe("slugify", () => {
   );
 
   it("caps the slug length without leaving a hyphen at the end", () => {
-    const slug = slugify(`${"a".repeat(CLUB_ID_MAX_LENGTH - 1)} bcd`);
+    const slug = slugify(`${"a".repeat(SLUG_MAX_LENGTH - 1)} bcd`);
 
-    expect(slug).toBe("a".repeat(CLUB_ID_MAX_LENGTH - 1));
-    expect(codePointLength(slugify("x".repeat(200)))).toBe(CLUB_ID_MAX_LENGTH);
+    expect(slug).toBe("a".repeat(SLUG_MAX_LENGTH - 1));
+    expect(codePointLength(slugify("x".repeat(200)))).toBe(SLUG_MAX_LENGTH);
   });
 
   it("always returns a valid id or an empty string", () => {

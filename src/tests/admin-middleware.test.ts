@@ -341,6 +341,54 @@ describe("admin middleware", () => {
       expect(response.status).toBe(403);
     });
 
+    describe.each([
+      ["/admin/jugadores/nuevo", "/admin/jugadores/nuevo"],
+      [
+        "/admin/jugadores/agustin-flores/editar",
+        "/admin/jugadores/[slug]/editar",
+      ],
+    ])("the player form POST to %s", (path, routePattern) => {
+      it("is refused cross-site, before the login is checked", async () => {
+        const { response, next } = await call({
+          url: `${ORIGIN}${path}`,
+          routePattern,
+          method: "POST",
+          headers: { "Sec-Fetch-Site": "cross-site" },
+          authorization: basic("owner@example.com", PASSWORD),
+        });
+
+        expect(next).not.toHaveBeenCalled();
+        expect(response.status).toBe(403);
+        expectSecurityHeaders(response);
+      });
+
+      it("asks for credentials on a same-origin POST without them", async () => {
+        const { response, next } = await call({
+          url: `${ORIGIN}${path}`,
+          routePattern,
+          method: "POST",
+          headers: { "Sec-Fetch-Site": "same-origin" },
+        });
+
+        expect(next).not.toHaveBeenCalled();
+        expectChallenge(response);
+      });
+
+      it("reaches the page for a same-origin admin", async () => {
+        const { response, next } = await call({
+          url: `${ORIGIN}${path}`,
+          routePattern,
+          method: "POST",
+          headers: { "Sec-Fetch-Site": "same-origin" },
+          authorization: basic("owner@example.com", PASSWORD),
+        });
+
+        expect(next).toHaveBeenCalledOnce();
+        expect(response.status).toBe(200);
+        expectSecurityHeaders(response);
+      });
+    });
+
     it.each(["GET", "HEAD", "OPTIONS"])("does not check %s", async method => {
       const { response, next } = await write(
         { "Sec-Fetch-Site": "cross-site" },

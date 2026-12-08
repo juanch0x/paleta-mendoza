@@ -1,12 +1,27 @@
-import { createD1ClubAdminRepository } from "../../data/repositories/d1";
-import type { ClubAdminRepository } from "../../data/repositories/types";
+import {
+  createD1ClubAdminRepository,
+  createD1PlayerAdminRepository,
+} from "../../data/repositories/d1";
+import type {
+  ClubAdminRepository,
+  PlayerAdminRepository,
+} from "../../data/repositories/types";
 
 /**
- * The clubs repository on the Worker's `DB` binding. Imported lazily, as in
- * src/middleware.ts: prerendering runs in Node, where `cloudflare:workers`
- * does not exist.
+ * The Worker's `DB` binding. Imported lazily, as in src/middleware.ts:
+ * prerendering runs in Node, where `cloudflare:workers` does not exist.
  */
-export async function clubAdminRepository(): Promise<ClubAdminRepository> {
+async function database(): Promise<D1Database> {
   const { env } = await import("cloudflare:workers");
-  return createD1ClubAdminRepository((env as { DB: D1Database }).DB);
+  return (env as { DB: D1Database }).DB;
+}
+
+/** The clubs repository on the Worker's `DB` binding. */
+export async function clubAdminRepository(): Promise<ClubAdminRepository> {
+  return createD1ClubAdminRepository(await database());
+}
+
+/** The players repository on the Worker's `DB` binding. */
+export async function playerAdminRepository(): Promise<PlayerAdminRepository> {
+  return createD1PlayerAdminRepository(await database());
 }

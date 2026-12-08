@@ -1,9 +1,10 @@
-// Text helpers for club names and ids. Pure and dependency-free: the server
-// uses them to derive and validate a club's id, and the create form's
-// browser script imports the same module to preview the id while typing.
+// Text helpers for names and their slugs (clubs and players). Pure and
+// dependency-free: the server uses them to derive and validate a slug, and
+// the create forms' browser scripts import the same module to preview the
+// slug while typing.
 
-/** Most code points a club id may have. */
-export const CLUB_ID_MAX_LENGTH = 60;
+/** Most code points a slug may have. */
+export const SLUG_MAX_LENGTH = 60;
 
 /**
  * Removes invisible characters: format characters (`\p{Cf}`: zero-width
@@ -21,10 +22,10 @@ export function codePointLength(value: string): number {
 }
 
 /**
- * The id (slug) for a club name: invisible characters stripped, accents
+ * The slug for a name (a club's id, a player's slug): invisible characters stripped, accents
  * removed (`Maipú` → `maipu`, `ñ` → `n`), lowercase, every run of other
  * characters turned into one hyphen, no hyphen at either end, and at most
- * {@link CLUB_ID_MAX_LENGTH} code points. Empty when the name has no letter
+ * {@link SLUG_MAX_LENGTH} code points. Empty when the name has no letter
  * or digit (for example only emoji or punctuation).
  */
 export function slugify(name: string): string {
@@ -34,6 +35,6 @@ export function slugify(name: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, CLUB_ID_MAX_LENGTH)
+    .slice(0, SLUG_MAX_LENGTH)
     .replace(/-+$/, "");
 }
