@@ -13,12 +13,12 @@ Two things still read the JSON registry and change here:
 
 **Status:** ready-for-agent
 
-- [ ] The owner has applied the 06 and 08 migrations and the 08 import to production, and the counts match (recorded in issue 08); this PR is not merged before that
-- [ ] `main` merged into `feat/d1` and the parity test passed right before the deletion
-- [ ] No file under `src/data/jugadores/`, no `jugadores` collection, no `jsonPlayerRepository`, no import of a player JSON anywhere
-- [ ] Build passes; prerendered tournament pages still validate archives with the player-free rules
-- [ ] `/torneo/diagnostico` reports an archived pair that references an unknown player or plays below the official category (tested with an in-memory repository)
-- [ ] `pnpm freeze` exits non-zero with a message that it is retired on this branch
+- [x] The owner has applied the 06 and 08 migrations and the 08 import to production, and the counts match (recorded in issue 08); this PR is not merged before that
+- [x] `main` merged into `feat/d1` and the parity test passed right before the deletion
+- [x] No file under `src/data/jugadores/`, no `jugadores` collection, no `jsonPlayerRepository`, no import of a player JSON anywhere
+- [x] Build passes; prerendered tournament pages still validate archives with the player-free rules
+- [x] `/torneo/diagnostico` reports an archived pair that references an unknown player or plays below the official category (tested with an in-memory repository)
+- [x] `pnpm freeze` exits non-zero with a message that it is retired on this branch
 - [ ] On the PR's Preview, `/jugadores`, a profile and `/estadisticas` render from the preview database
 
 ## Comments

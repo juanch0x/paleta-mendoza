@@ -126,6 +126,11 @@ references remain visible without breaking the tournament view.
 
 ## Archive a finished tournament
 
+On the `feat/d1` branch `pnpm freeze` is retired: it exits with an error,
+because it resolved Sheet names against the player JSON files, which D1
+replaced. No Sheets tournament runs there; the next tournament is entered in
+D1. The steps below apply to `main`.
+
 When every scheduled match has its final score, run the freeze command from the
 repository root:
 
@@ -302,8 +307,8 @@ nombre" with a link to that player; tell real homonyms apart in the name,
 such as "Juan Pérez (Regatas)". The rules live in
 `src/domain/player-validation.ts` and the request handling in
 `src/server/admin/players.ts`. Edits show on the public player pages within a minute (see
-"Public player pages" below). To try it locally, also run
-`pnpm db:players:local`.
+"Public player pages" below). To try it locally with real players, load them
+as described in "Players" below.
 
 **Category and position (player form).** Categoría and Posición are fields
 of the player form, saved with the name and club in one D1 batch. The edit
@@ -344,26 +349,36 @@ custom migration with `pnpm db:generate --custom --name <name>`, write one
 `src/data/repositories/static.ts`; the parity test fails until both match.
 Never renumber existing orders.
 
-**Players (D1 `players`, `player_categories`, `player_positions`).** The
-player registry is imported from the JSON files in `src/data/jugadores/`
-(public pages read D1; the JSON files are deleted in issue 10). `pnpm db:players:sql` writes
-`.wrangler/seed/players.sql` (gitignored) with `buildPlayerSeedSql` in
-`src/db/seed.ts`; `pnpm db:players:local` and `pnpm db:players:preview` also
-run it. It fails, naming the file, when a category has no `categories` row or
-when an archived pair references a player missing from the registry, and it
-prints the aliases it drops (the schema has no alias column).
+**Players (D1 `players`, `player_categories`, `player_positions`).** D1 is
+the only source of the player registry: players, their category history and
+their positions change only through the players admin (or by hand in D1). The
+JSON files they were imported from, and the one-time import script, were
+deleted after the import (issue 10; the production import is recorded in
+`.scratch/d1-migration/issues/08-players-tables-and-import.md`). Integer
+player ids differ between databases; the slug is the stable key, and archives
+reference players by slug. `src/data/repositories/players.test.ts` tests the
+D1 repository over SQL fixtures.
 
-**The player import is one-time per database.** Every insert does nothing on
-conflict, so it never overwrites a row edited later, but conflicts are only
-detected on keys: after admin edits, a re-run re-inserts stale rows (a
-renamed slug comes back as a second player; a changed `since` or a deleted
-category or position row comes back). So `pnpm db:players:local` and
-`pnpm db:players:preview` count `players` first and refuse to run when it has
-rows; pass `--allow-existing` (`pnpm db:players:local --allow-existing`) only
-when you know nothing was edited. For production, check that the count is 0
-before executing the generated file by hand. Integer player ids differ between
-databases; the slug is the stable key. `src/data/repositories/players-parity.test.ts` checks that D1 returns the
-same players and the same derived output as the JSON files.
+A fresh local D1 has no players. To work with the real ones, copy the clubs
+and players of the preview database into it (a read of the preview database;
+run it instead of `pnpm db:seed:local`, which inserts the same clubs):
+
+```bash
+pnpm db:migrate:local
+npx wrangler d1 export paleta-mendoza-preview --remote --config wrangler.preview-db.jsonc \
+  --no-schema --table clubs --table players --table player_categories --table player_positions \
+  --output .wrangler/seed/preview-players.sql
+npx wrangler d1 execute DB --local --file .wrangler/seed/preview-players.sql
+```
+
+**Archive validation.** The build validates every archived tournament with the
+rules that need no player registry (scores, a final per category, official
+categories; `archiveRules` in `src/data/archive-validation.ts`), because
+prerendered pages have no D1. The rules that check pairs against the players
+(every pair has two registered players, and no one plays below their official
+category on the tournament date; `archivePlayerRules`) run on
+`/torneo/diagnostico` against the D1 players and are listed there as
+problems.
 
 **Public player pages (on demand from D1).** `/jugadores`, every profile
 (`/jugadores/<slug>[/<periodo>]`), `/estadisticas[/<categoria>[/<periodo>]]`,
@@ -381,7 +396,8 @@ detail. Public responses carry
 Worker's own response unless Workers Cache is turned on, which it is not).
 `@astrojs/sitemap` only lists prerendered pages, so `robots.txt` also lists
 `/sitemap-jugadores.xml`. To check that the on-demand pages match a static
-build of `feat/d1`, run `scripts/compare-player-pages.ts` (usage in the file).
+build from before issue 09 (such as `main`), run
+`scripts/compare-player-pages.ts` (usage in the file).
 
 **Never combine the bypass with `astro dev --host`** (or any other way of
 exposing the dev server on the network). The loopback check reads the
@@ -412,7 +428,7 @@ behind club logos.
 | `pnpm test`             | Run tournament logic tests                |
 | `pnpm build`            | Type-check and build the production site  |
 | `pnpm preview`          | Preview the latest local production build |
-| `pnpm freeze -- --help` | Show archive command arguments            |
+| `pnpm freeze -- --help` | Show archive command arguments (`main`)   |
 | `pnpm format:check`     | Check formatting                          |
 | `pnpm lint`             | Run linting                               |
 
@@ -425,7 +441,7 @@ behind club logos.
 | `src/data/torneos/registro.json`                 | Index of historical tournaments                                  |
 | `src/data/torneos/archivos/`                     | Frozen tournament snapshots                                      |
 | `src/data/blog/`                                 | News and champion posts in Markdown                              |
-| `scripts/freeze.ts`                              | Command-line archive workflow                                    |
+| `scripts/freeze.ts`                              | Command-line archive workflow (retired on `feat/d1`)             |
 | `.env.example`                                   | Required active-tournament environment variables                 |
 
 ## Before a tournament starts
@@ -440,7 +456,7 @@ behind club logos.
 ## After a tournament ends
 
 - [ ] Confirm every match has a final score in the Sheet.
-- [ ] Run `pnpm freeze` and inspect the generated JSON diff.
+- [ ] Run `pnpm freeze` (on `main`) and inspect the generated JSON diff.
 - [ ] Commit and push the archive.
 - [ ] Verify the new historical tournament page after deployment.
 - [ ] Create the next active tournament spreadsheet.

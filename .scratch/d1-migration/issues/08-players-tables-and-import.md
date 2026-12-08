@@ -59,3 +59,4 @@ Integer ids are assigned by each database and may differ between local, preview 
     # expect 84, 87, 84
     ```
 - 2026-12-07: PR #39 merged into `feat/d1` (GitHub Actions was in an outage, so the CI check did not run on the final commit; tests, lint, format and build were run locally). Production: backup exported to `.wrangler/backups/`, `0004_create_players` applied, `players` checked empty, import run. Production counts: 84 players, 87 category rows, 84 position rows, no `erik-castro`.
+- 2026-12-08: Issue 10 deleted the JSON registry and the import (`scripts/build-player-seed.ts`, `scripts/import-players.ts`, the `db:players:*` package scripts, `buildPlayerSeedSql`, `playerImportRefusal`) and the parity test. The production commands above are a record of what ran on 2026-12-07; they cannot be run again from `feat/d1`. The import code is in git history (`d583965`). A fresh local D1 gets its players from a copy of the preview database (README, "Players").
