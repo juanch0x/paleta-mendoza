@@ -99,6 +99,7 @@ const missingClub =
   data-official-confirm={mode === "edit" ? "" : undefined}
   data-categories={mode === "edit" ? JSON.stringify(categories) : undefined}
   data-from-category={current?.categoryId}
+  data-from-since={current?.since}
   data-from-position={current?.position}
   data-year={year}
 >
@@ -329,8 +330,10 @@ const missingClub =
       const fromCategory = data.fromCategory ?? "";
       const category = field("categoryId");
       const since = field("since");
-      // An invalid date is refused by the server before any confirmation.
-      if (category && category !== fromCategory && isIsoDate(since)) {
+      // An invalid date, or one before the current category's, is refused
+      // by the server before any confirmation.
+      const valid = isIsoDate(since) && since >= (data.fromSince ?? "");
+      if (category && category !== fromCategory && valid) {
         texts.push(
           ...categoryConfirmation(
             {
