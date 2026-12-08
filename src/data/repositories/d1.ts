@@ -61,8 +61,7 @@ export function createD1CategoryRepository(
  * `player_positions` tables, in the domain `Player` shape: `id` holds the
  * slug and `nombreOficial` the name. Category history is ordered by date and
  * positions by year; a player with no rows has no `categorias` or
- * `posiciones`, like a JSON file without them. Players are ordered by name,
- * as the JSON repository orders them.
+ * `posiciones`. Players are ordered by name (`byNombreOficial`).
  */
 export function createD1PlayerRepository(
   database: D1Database
