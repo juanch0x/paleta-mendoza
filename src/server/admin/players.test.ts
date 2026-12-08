@@ -957,6 +957,60 @@ describe("playerListPage", () => {
     });
   });
 
+  describe("archive player check", () => {
+    const problems = [
+      {
+        slug: "clausura-regatas-2026",
+        nombre: "Clausura Regatas 2026",
+        problems: ["la pareja 3A-1 referencia al jugador desconocido nadie."],
+      },
+    ];
+    const list = (archiveCheck: () => Promise<typeof problems>) =>
+      playerListPage({
+        url: new URL(`${ORIGIN}/admin/jugadores`),
+        ...fakeDb(),
+        archiveCheck,
+        log,
+      });
+
+    it("shows the banner with each tournament and its problems", async () => {
+      const result = await list(async () => problems);
+
+      expect(result).toMatchObject({
+        status: 200,
+        view: {
+          players: [{ slug: "agustin-flores" }, { slug: "alma-astesiano" }],
+          archiveCheck: { kind: "problems", tournaments: problems },
+        },
+      });
+    });
+
+    it("shows no banner when no archive has a problem", async () => {
+      const result = await list(async () => []);
+
+      expect(result.kind === "render" && result.view).not.toHaveProperty(
+        "archiveCheck.kind"
+      );
+      expect(result).toMatchObject({ status: 200 });
+    });
+
+    it("still lists the players, with a notice, when the check fails", async () => {
+      logs.length = 0;
+      const result = await list(async () => {
+        throw new Error("D1_ERROR: SELECT secret FROM players");
+      });
+
+      expect(result).toMatchObject({
+        status: 200,
+        view: {
+          players: [{ slug: "agustin-flores" }, { slug: "alma-astesiano" }],
+          archiveCheck: { kind: "failed" },
+        },
+      });
+      expect(logs).toEqual(["Players admin: archive check failed (Error)."]);
+    });
+  });
+
   it("offers a retry when the list cannot be loaded", async () => {
     const db = fakeDb();
     db.state.fails = true;
