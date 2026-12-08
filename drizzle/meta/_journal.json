@@ -36,6 +36,13 @@
       "when": 1796670627142,
       "tag": "0004_create_players",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796762279726,
+      "tag": "0005_create_tournaments",
+      "breakpoints": true
     }
   ]
 }
