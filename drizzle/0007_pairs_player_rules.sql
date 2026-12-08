@@ -13,11 +13,15 @@ CREATE UNIQUE INDEX `pairs_unordered_players_unique` ON `pairs` (
 -- 2. A player is in at most one pair per tournament and category. A player may
 --    play several categories of one tournament. BEFORE triggers run before the
 --    unique index, so a reversed duplicate pair is reported by this message.
+--    The insert trigger skips the row being written (`IS NOT`, because NEW.id
+--    is NULL when the id is assigned), so an upsert of a pair with its own
+--    players (`INSERT ... ON CONFLICT(id) DO UPDATE`) is not refused.
 CREATE TRIGGER `pairs_one_pair_per_player_insert`
 BEFORE INSERT ON `pairs`
 WHEN EXISTS (
 	SELECT 1 FROM `pairs` AS p
-	WHERE p.`tournament_id` = NEW.`tournament_id`
+	WHERE p.`id` IS NOT NEW.`id`
+		AND p.`tournament_id` = NEW.`tournament_id`
 		AND p.`category_id` = NEW.`category_id`
 		AND (p.`player_1_id` IN (NEW.`player_1_id`, NEW.`player_2_id`)
 			OR p.`player_2_id` IN (NEW.`player_1_id`, NEW.`player_2_id`))
