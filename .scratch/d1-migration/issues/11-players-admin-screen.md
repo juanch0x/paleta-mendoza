@@ -16,7 +16,7 @@ Category history and positions are issue 12. No CLI in this issue.
 
 **Blocked by:** 08, and PR #33 (shared `slugify` in `src/domain/club-slug.ts`, branch `feat/admin-club-slug`), which must be merged into `feat/d1` first
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Admin list of players from D1, with name filter, usable on a phone
 - [ ] Create and edit forms; the Slug field is read-only and derived from the name; a posted slug is ignored; editing the name keeps the slug
@@ -31,3 +31,4 @@ Category history and positions are issue 12. No CLI in this issue.
 ## Comments
 
 - 2026-12-07: Implemented in [PR #40](https://github.com/juanch0x/paleta-mendoza/pull/40) (targets `feat/d1`). Decisions the issue left open: the duplicate-name link goes to the existing player's admin edit page (the public profile still reads JSON, so a player created in D1 has none yet); a name is taken when its slug equals another player's slug or the slug of their current name (a renamed player keeps the old slug); two concurrent renames to the same name are not blocked by the database (only `slug` is UNIQUE).
+- 2026-12-08: PR #40 merged into `feat/d1`. No migration; nothing to run in production. Owner tested it on the preview.
