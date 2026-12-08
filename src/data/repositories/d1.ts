@@ -250,7 +250,7 @@ export function createD1PlayerAdminRepository(
       statements.push(
         db
           .update(playerCategories)
-          .set(category.row)
+          .set({ categoryId: category.categoryId })
           .where(categoryRow(playerId, category.since))
       );
     } else if (category?.kind === "delete") {

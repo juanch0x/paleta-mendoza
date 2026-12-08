@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   categoryConfirmation,
   confirmationParagraphs,
-  isIsoDate,
   OFFICIAL_MESSAGES,
   planOfficialChange,
   positionConfirmation,
@@ -31,163 +30,119 @@ const context = {
   positions: POSITIONS,
   today: TODAY,
 };
-/** The form as loaded: the latest category with its date, and the position. */
-const loaded: OfficialInput = {
-  categoryId: "tercera",
-  since: "2026-01-01",
-  position: "zaguero",
-};
+/** The form as loaded: the latest category and the position. */
+const loaded: OfficialInput = { categoryId: "tercera", position: "zaguero" };
 const plan = (input: Partial<OfficialInput>, overrides = {}) =>
   planOfficialChange({ ...loaded, ...input }, { ...context, ...overrides });
 
-describe("isIsoDate", () => {
-  it.each(["2026-08-28", "2024-02-29"])("accepts %s", date =>
-    expect(isIsoDate(date)).toBe(true)
-  );
-  it.each([
-    "2026-02-30",
-    "2025-02-29",
-    "2026-13-01",
-    "2026-8-28",
-    "28/08/2026",
-  ])("refuses %s", date => expect(isIsoDate(date)).toBe(false));
-});
-
 describe("planOfficialChange: category", () => {
-  it("writes nothing when the category and Desde are left as loaded", () => {
+  it("writes nothing when the category is left as loaded", () => {
     expect(plan({})).toEqual({ ok: true, writes: {}, changes: {} });
   });
 
-  it("writes nothing when Desde is cleared", () => {
-    expect(plan({ since: "" })).toEqual({ ok: true, writes: {}, changes: {} });
-  });
-
-  it("corrects the current row's date to today", () => {
-    expect(plan({ since: TODAY })).toMatchObject({
-      ok: true,
-      writes: {
-        category: {
-          kind: "update",
-          since: "2026-01-01",
-          row: { since: TODAY, categoryId: "tercera" },
-        },
-      },
-      changes: {},
-    });
-  });
-
-  it("plans against the latest row even when it starts after today (imported data)", () => {
-    const history = [
-      ...HISTORY,
-      { since: "2027-01-01", categoryId: "segunda" },
-    ];
-    expect(
-      plan({ categoryId: "segunda", since: "2027-01-01" }, { history })
-    ).toEqual({ ok: true, writes: {}, changes: {} });
-    expect(plan({ categoryId: "primera", since: TODAY }, { history })).toEqual({
-      ok: false,
-      errors: [
-        {
-          field: "since",
-          message: OFFICIAL_MESSAGES.sinceNotAfter("01/01/2027", "Segunda"),
-        },
-      ],
-    });
-  });
-
-  it("inserts a new row when the category changes from a later date", () => {
-    expect(plan({ categoryId: "segunda", since: "2026-08-28" })).toEqual({
+  it("inserts a row from today when the category changes", () => {
+    expect(plan({ categoryId: "segunda" })).toEqual({
       ok: true,
       writes: {
         category: {
           kind: "insert",
-          row: { since: "2026-08-28", categoryId: "segunda" },
+          row: { since: TODAY, categoryId: "segunda" },
         },
       },
-      changes: {
-        category: { fromId: "tercera", toId: "segunda", since: "2026-08-28" },
-      },
+      changes: { category: { fromId: "tercera", toId: "segunda" } },
     });
   });
 
-  it("updates the current row when the category changes on that row's own date", () => {
-    expect(plan({ categoryId: "segunda", since: "2026-01-01" })).toMatchObject({
+  it("inserts a new row when going back to the previous category on a later day", () => {
+    // The current row is from 2026-01-01: going back to Cuarta is a new
+    // descenso from today, not an undo.
+    expect(plan({ categoryId: "cuarta" })).toEqual({
       ok: true,
       writes: {
         category: {
-          kind: "update",
-          since: "2026-01-01",
-          row: { since: "2026-01-01", categoryId: "segunda" },
+          kind: "insert",
+          row: { since: TODAY, categoryId: "cuarta" },
         },
       },
-      changes: { category: { toId: "segunda", mode: "replace" } },
+      changes: { category: { fromId: "tercera", toId: "cuarta" } },
     });
   });
 
-  it("deletes the current row when going back to the previous category on its date (revert)", () => {
-    expect(plan({ categoryId: "cuarta", since: "2026-01-01" })).toMatchObject({
-      ok: true,
-      writes: { category: { kind: "delete", since: "2026-01-01" } },
-      changes: {
-        category: { fromId: "tercera", toId: "cuarta", mode: "revert" },
-      },
+  describe("on the day of the latest row", () => {
+    // Tercera, then promoted to Segunda today.
+    const history: CategoryRow[] = [
+      ...HISTORY,
+      { since: TODAY, categoryId: "segunda" },
+    ];
+
+    it("updates today's row instead of inserting a second one", () => {
+      expect(plan({ categoryId: "primera" }, { history })).toEqual({
+        ok: true,
+        writes: {
+          category: {
+            kind: "update",
+            since: TODAY,
+            categoryId: "primera",
+          },
+        },
+        // The result is a change from the row before today's.
+        changes: { category: { fromId: "tercera", toId: "primera" } },
+      });
+    });
+
+    it("deletes today's row when going back to the previous category (same-day undo)", () => {
+      expect(plan({ categoryId: "tercera" }, { history })).toEqual({
+        ok: true,
+        writes: { category: { kind: "delete", since: TODAY } },
+        changes: {
+          category: { fromId: "segunda", toId: "tercera", mode: "revert" },
+        },
+      });
+    });
+
+    it("updates the player's only row, recorded today", () => {
+      expect(
+        plan(
+          { categoryId: "segunda" },
+          { history: [{ since: TODAY, categoryId: "tercera" }] }
+        )
+      ).toEqual({
+        ok: true,
+        writes: {
+          category: {
+            kind: "update",
+            since: TODAY,
+            categoryId: "segunda",
+          },
+        },
+        changes: {
+          category: { fromId: "tercera", toId: "segunda", mode: "replace" },
+        },
+      });
     });
   });
 
-  it("corrects the current row's date when only Desde changes", () => {
-    expect(plan({ since: "2026-02-15" })).toEqual({
+  it("refuses a change while the latest row starts after today (imported data)", () => {
+    const history = [
+      ...HISTORY,
+      { since: "2027-01-01", categoryId: "segunda" },
+    ];
+    expect(plan({ categoryId: "segunda" }, { history })).toEqual({
       ok: true,
-      writes: {
-        category: {
-          kind: "update",
-          since: "2026-01-01",
-          row: { since: "2026-02-15", categoryId: "tercera" },
-        },
-      },
+      writes: {},
       changes: {},
     });
-  });
-
-  it("refuses a corrected date on or before the previous row's date", () => {
-    for (const since of ["2025-01-01", "2024-06-01"]) {
-      expect(plan({ since })).toEqual({
-        ok: false,
-        errors: [
-          {
-            field: "since",
-            message: OFFICIAL_MESSAGES.sinceNotAfter("01/01/2025", "Cuarta"),
-          },
-        ],
-      });
-    }
-  });
-
-  it("refuses a new category from before the current row's date", () => {
-    expect(plan({ categoryId: "segunda", since: "2025-06-01" })).toEqual({
+    expect(plan({ categoryId: "primera" }, { history })).toEqual({
       ok: false,
       errors: [
         {
-          field: "since",
-          message: OFFICIAL_MESSAGES.sinceNotAfter("01/01/2026", "Tercera"),
+          field: "categoryId",
+          message: OFFICIAL_MESSAGES.categoryStartsLater(
+            "01/01/2027",
+            "Segunda"
+          ),
         },
       ],
-    });
-  });
-
-  it("refuses an invalid, empty or future date when the category changes", () => {
-    const sinceError = (since: string) =>
-      plan({ categoryId: "segunda", since });
-    expect(sinceError("2026-02-30")).toEqual({
-      ok: false,
-      errors: [{ field: "since", message: OFFICIAL_MESSAGES.sinceInvalid }],
-    });
-    expect(sinceError("")).toEqual({
-      ok: false,
-      errors: [{ field: "since", message: OFFICIAL_MESSAGES.sinceRequired }],
-    });
-    expect(sinceError("2026-12-09")).toEqual({
-      ok: false,
-      errors: [{ field: "since", message: OFFICIAL_MESSAGES.sinceInFuture }],
     });
   });
 
@@ -206,33 +161,22 @@ describe("planOfficialChange: category", () => {
     });
   });
 
-  it("for a player without history: no category writes nothing, a category inserts the first row", () => {
+  it("for a player without history: no category writes nothing, a category inserts the first row from today", () => {
     const empty = { history: [], positions: [] };
     expect(plan({ categoryId: "", position: "" }, empty)).toEqual({
       ok: true,
       writes: {},
       changes: {},
     });
-    expect(
-      plan({ categoryId: "cuarta", since: "2026-03-01", position: "" }, empty)
-    ).toEqual({
+    expect(plan({ categoryId: "cuarta", position: "" }, empty)).toEqual({
       ok: true,
       writes: {
         category: {
           kind: "insert",
-          row: { since: "2026-03-01", categoryId: "cuarta" },
+          row: { since: TODAY, categoryId: "cuarta" },
         },
       },
-      changes: {
-        category: { fromId: undefined, toId: "cuarta", since: "2026-03-01" },
-      },
-    });
-  });
-
-  it("never touches rows older than the current one", () => {
-    const result = plan({ categoryId: "primera", since: "2026-06-01" });
-    expect(result).toMatchObject({
-      writes: { category: { kind: "insert" } },
+      changes: { category: { toId: "cuarta" } },
     });
   });
 });
@@ -296,6 +240,24 @@ describe("planOfficialChange: position", () => {
     });
   });
 
+  it("reads the first row as the position before its year", () => {
+    const positions: PositionRow[] = [{ year: 2027, position: "zaguero" }];
+    expect(plan({ position: "zaguero" }, { positions })).toEqual({
+      ok: true,
+      writes: {},
+      changes: {},
+    });
+    expect(plan({ position: "delantero" }, { positions })).toMatchObject({
+      writes: {
+        position: {
+          kind: "upsert",
+          row: { year: 2026, position: "delantero" },
+        },
+      },
+      changes: { position: { from: "zaguero", to: "delantero", year: 2026 } },
+    });
+  });
+
   it("refuses an invalid position, and no position once the player has one", () => {
     expect(plan({ position: "arquero" })).toEqual({
       ok: false,
@@ -321,47 +283,34 @@ describe("planOfficialChange: position", () => {
 });
 
 describe("confirmation texts", () => {
-  it("describes a promotion and a demotion from sort_order", () => {
+  it("describes a promotion and a demotion from sort_order, from today", () => {
     expect(
-      categoryConfirmation(
-        { from: "Tercera", to: "Segunda", since: "2026-08-28" },
-        CATEGORIES
-      )
+      categoryConfirmation({ from: "Tercera", to: "Segunda" }, CATEGORIES)
     ).toEqual([
-      "Vas a registrar un ascenso de Tercera a Segunda desde el 28/08/2026.",
+      "Vas a registrar un ascenso de Tercera a Segunda a partir de hoy.",
       "Esto queda guardado en el historial del jugador y cambia en qué tabla anual aparece. Cambiá la categoría solo si el jugador ascendió o descendió.",
     ]);
     expect(
-      categoryConfirmation(
-        { from: "Segunda", to: "Tercera", since: "2026-08-28" },
-        CATEGORIES
-      )[0]
-    ).toBe(
-      "Vas a registrar un descenso de Segunda a Tercera desde el 28/08/2026."
-    );
+      categoryConfirmation({ from: "Segunda", to: "Tercera" }, CATEGORIES)[0]
+    ).toBe("Vas a registrar un descenso de Segunda a Tercera a partir de hoy.");
   });
 
-  it("describes a revert and a change of the current row", () => {
+  it("describes a same-day undo and a correction of the only row", () => {
     expect(
       categoryConfirmation(
-        { from: "Tercera", to: "Cuarta", since: "2026-08-28", mode: "revert" },
+        { from: "Segunda", to: "Tercera", mode: "revert" },
         CATEGORIES
       )[0]
     ).toBe(
-      "Vas a deshacer el cambio a Tercera (se borra el registro del 28/08/2026). Vuelve a figurar en Cuarta."
+      "Vas a deshacer el cambio a Segunda registrado hoy. Vuelve a figurar en Tercera."
     );
     expect(
       categoryConfirmation(
-        {
-          from: "Tercera",
-          to: "Segunda",
-          since: "2026-08-28",
-          mode: "replace",
-        },
+        { from: "Tercera", to: "Segunda", mode: "replace" },
         CATEGORIES
       )[0]
     ).toBe(
-      "Vas a corregir el registro del 28/08/2026: pasa de Tercera a Segunda."
+      "Vas a corregir la categoría registrada hoy: pasa de Tercera a Segunda."
     );
     expect(
       positionConfirmation({
@@ -376,9 +325,9 @@ describe("confirmation texts", () => {
   });
 
   it("describes a first category", () => {
-    expect(
-      categoryConfirmation({ to: "Cuarta", since: "2026-03-01" }, CATEGORIES)[0]
-    ).toBe("Vas a registrar la categoría Cuarta desde el 01/03/2026.");
+    expect(categoryConfirmation({ to: "Cuarta" }, CATEGORIES)[0]).toBe(
+      "Vas a registrar la categoría Cuarta."
+    );
   });
 
   it("describes a position change and a first position", () => {
@@ -394,15 +343,11 @@ describe("confirmation texts", () => {
   });
 
   it("joins both changes, category first", () => {
-    const result = plan({
-      categoryId: "segunda",
-      since: "2026-08-28",
-      position: "delantero",
-    });
+    const result = plan({ categoryId: "segunda", position: "delantero" });
     expect(
       result.ok && confirmationParagraphs(result.changes, CATEGORIES)
     ).toEqual([
-      "Vas a registrar un ascenso de Tercera a Segunda desde el 28/08/2026.",
+      "Vas a registrar un ascenso de Tercera a Segunda a partir de hoy.",
       expect.stringContaining("tabla anual"),
       "Vas a cambiar la posición de Zaguero a Delantero desde 2026.",
       expect.stringContaining("jugar de delantero"),

@@ -66,25 +66,20 @@ const ASTESIANO: PlayerListEntry = {
 };
 /**
  * Flores's official fields as the edit form loads them: the latest category
- * with its date, and the position.
+ * and the position.
  */
-const LOADED = {
-  categoryId: "tercera",
-  since: "2026-08-28",
-  position: "zaguero",
-};
+const LOADED = { categoryId: "tercera", position: "zaguero" };
 /** A new player's official fields as the form loads them. */
-const EMPTY_OFFICIAL = {
-  categoryId: "",
-  since: TODAY,
-  position: "",
-};
+const EMPTY_OFFICIAL = { categoryId: "", position: "" };
 
 /** In-memory players tables that record writes and can fail. */
-function fakeDb(initial: PlayerListEntry[] = [FLORES, ASTESIANO]) {
+function fakeDb(
+  initial: PlayerListEntry[] = [FLORES, ASTESIANO],
+  floresRows: PlayerOfficialRows = FLORES_ROWS
+) {
   const rows = new Map(initial.map(player => [player.slug, { ...player }]));
   const official = new Map<string, PlayerOfficialRows>([
-    ["agustin-flores", FLORES_ROWS],
+    ["agustin-flores", floresRows],
     ["alma-astesiano", { categories: [], positions: [] }],
   ]);
   const writes: string[] = [];
@@ -192,7 +187,6 @@ describe("newPlayerPage", () => {
       request: post("/admin/jugadores/nuevo", {
         ...typed,
         categoryId: "cuarta",
-        since: "2026-03-01",
         position: "zaguero",
       }),
       ...db,
@@ -200,17 +194,14 @@ describe("newPlayerPage", () => {
 
     expect(result).toMatchObject({ kind: "redirect" });
     expect(db.officialWrites["ana-diaz"]).toEqual({
-      category: {
-        kind: "insert",
-        row: { since: "2026-03-01", categoryId: "cuarta" },
-      },
+      category: { kind: "insert", row: { since: TODAY, categoryId: "cuarta" } },
       position: { kind: "upsert", row: { year: 2026, position: "zaguero" } },
     });
   });
 
-  it("refuses an invalid category date on create, keeping what was typed", async () => {
+  it("refuses an unknown category or position on create, keeping what was typed", async () => {
     const db = fakeDb();
-    const fields = { ...typed, categoryId: "cuarta", since: "2026-02-30" };
+    const fields = { ...typed, categoryId: "quinta", position: "arquero" };
 
     const result = await newPlayerPage({
       request: post("/admin/jugadores/nuevo", fields),
@@ -222,7 +213,10 @@ describe("newPlayerPage", () => {
       status: 422,
       view: {
         values: { ...fields, slug: "ana-diaz" },
-        errors: [{ field: "since", message: OFFICIAL_MESSAGES.sinceInvalid }],
+        errors: [
+          { field: "categoryId", message: OFFICIAL_MESSAGES.categoryUnknown },
+          { field: "position", message: OFFICIAL_MESSAGES.positionInvalid },
+        ],
       },
     });
     expect(db.writes).toEqual([]);
@@ -406,7 +400,7 @@ describe("newPlayerPage", () => {
     });
   });
 
-  it("shows an empty form with clubs by name, categories by order and Desde on today on GET", async () => {
+  it("shows an empty form with clubs by name and categories by order on GET", async () => {
     const db = fakeDb();
 
     await expect(
@@ -491,7 +485,7 @@ describe("editPlayerPage", () => {
 
   it("asks for confirmation of a category change and writes nothing until confirmed", async () => {
     const db = fakeDb();
-    const typed = { categoryId: "segunda", since: "2026-12-01" };
+    const typed = { categoryId: "segunda" };
 
     const result = await edit(typed, db);
 
@@ -501,7 +495,7 @@ describe("editPlayerPage", () => {
       view: {
         values: { ...LOADED, ...typed, name: "Agustín Flores" },
         confirm: [
-          "Vas a registrar un ascenso de Tercera a Segunda desde el 01/12/2026.",
+          "Vas a registrar un ascenso de Tercera a Segunda a partir de hoy.",
           "Esto queda guardado en el historial del jugador y cambia en qué tabla anual aparece. Cambiá la categoría solo si el jugador ascendió o descendió.",
         ],
       },
@@ -509,35 +503,31 @@ describe("editPlayerPage", () => {
     expect(db.writes).toEqual([]);
   });
 
-  it("saves a confirmed category change as a new row in the same save as the player", async () => {
+  it("saves a confirmed category change as a new row from today in the same save as the player", async () => {
     const db = fakeDb();
 
-    const result = await edit(
-      { categoryId: "segunda", since: "2026-12-01", confirmar: "1" },
-      db
-    );
+    const result = await edit({ categoryId: "segunda", confirmar: "1" }, db);
 
     expect(result).toMatchObject({ kind: "redirect" });
     expect(db.writes).toEqual(["update agustin-flores"]);
     expect(db.officialWrites["agustin-flores"]).toEqual({
       category: {
         kind: "insert",
-        row: { since: "2026-12-01", categoryId: "segunda" },
+        row: { since: TODAY, categoryId: "segunda" },
       },
     });
   });
 
   it("asks once for a category and a position change together", async () => {
     const result = await edit({
-      categoryId: "cuarta",
-      since: "2026-12-01",
+      categoryId: "primera",
       position: "delantero",
     });
 
     expect(result).toMatchObject({
       view: {
         confirm: [
-          "Vas a registrar un descenso de Tercera a Cuarta desde el 01/12/2026.",
+          "Vas a registrar un ascenso de Tercera a Primera a partir de hoy.",
           expect.stringContaining("tabla anual"),
           "Vas a cambiar la posición de Zaguero a Delantero desde 2026.",
           "Esto queda guardado en el historial del jugador. Cambiá la posición solo al comenzar el año, si el jugador va a jugar de delantero en el circuito de la FMP.",
@@ -558,7 +548,7 @@ describe("editPlayerPage", () => {
 
   it("goes back to the form from the confirmation page keeping what was typed, without saving", async () => {
     const db = fakeDb();
-    const typed = { categoryId: "segunda", since: "2026-12-01" };
+    const typed = { categoryId: "segunda" };
 
     const result = await edit({ ...typed, volver: "1" }, db);
 
@@ -571,74 +561,78 @@ describe("editPlayerPage", () => {
     expect(db.writes).toEqual([]);
   });
 
-  it("corrects the current category's date, to today included, without a confirmation", async () => {
+  it("records going back to the previous category on a later day as a new row", async () => {
     const db = fakeDb();
 
-    const result = await edit({ since: TODAY }, db);
-
-    expect(result).toMatchObject({ kind: "redirect" });
-    expect(db.officialWrites["agustin-flores"]).toEqual({
-      category: {
-        kind: "update",
-        since: "2026-08-28",
-        row: { since: TODAY, categoryId: "tercera" },
-      },
-    });
-  });
-
-  it("deletes the current row when a confirmed change goes back to the previous category on its date", async () => {
-    const db = fakeDb();
-
-    await edit(
-      { categoryId: "cuarta", since: "2026-08-28", confirmar: "1" },
-      db
-    );
-
-    expect(db.officialWrites["agustin-flores"]).toEqual({
-      category: { kind: "delete", since: "2026-08-28" },
-    });
-  });
-
-  it("asks to undo the change, not to record a demotion, when going back to the previous category on its date", async () => {
-    const result = await edit({ categoryId: "cuarta" });
-
+    const result = await edit({ categoryId: "cuarta" }, db);
     expect(result).toMatchObject({
-      status: 200,
       view: {
         confirm: [
-          "Vas a deshacer el cambio a Tercera (se borra el registro del 28/08/2026). Vuelve a figurar en Cuarta.",
+          "Vas a registrar un descenso de Tercera a Cuarta a partir de hoy.",
           expect.stringContaining("tabla anual"),
         ],
       },
     });
+
+    await edit({ categoryId: "cuarta", confirmar: "1" }, db);
+    expect(db.officialWrites["agustin-flores"]).toEqual({
+      category: { kind: "insert", row: { since: TODAY, categoryId: "cuarta" } },
+    });
   });
 
-  it("refuses an invalid date or one before the current category, before asking to confirm", async () => {
-    const db = fakeDb();
+  describe("after a category change saved today", () => {
+    // Promoted from Tercera to Segunda earlier today.
+    const promotedToday: PlayerOfficialRows = {
+      ...FLORES_ROWS,
+      categories: [
+        ...FLORES_ROWS.categories,
+        { since: TODAY, categoryId: "segunda" },
+      ],
+    };
 
-    await expect(
-      edit({ categoryId: "segunda", since: "2026-02-30", confirmar: "1" }, db)
-    ).resolves.toMatchObject({
-      status: 422,
-      view: {
-        values: { categoryId: "segunda", since: "2026-02-30" },
-        errors: [{ field: "since", message: OFFICIAL_MESSAGES.sinceInvalid }],
-      },
+    it("changes today's row instead of adding a second one", async () => {
+      const db = fakeDb(undefined, promotedToday);
+
+      const result = await edit({ categoryId: "primera" }, db);
+      expect(result).toMatchObject({
+        view: {
+          confirm: [
+            "Vas a registrar un ascenso de Tercera a Primera a partir de hoy.",
+            expect.stringContaining("tabla anual"),
+          ],
+        },
+      });
+
+      await edit({ categoryId: "primera", confirmar: "1" }, db);
+      expect(db.officialWrites["agustin-flores"]).toEqual({
+        category: {
+          kind: "update",
+          since: TODAY,
+          categoryId: "primera",
+        },
+      });
     });
-    await expect(
-      edit({ categoryId: "segunda", since: "2026-05-01" }, db)
-    ).resolves.toMatchObject({
-      status: 422,
-      view: {
-        errors: [
-          {
-            field: "since",
-            message: OFFICIAL_MESSAGES.sinceNotAfter("28/08/2026", "Tercera"),
-          },
-        ],
-      },
+
+    it("asks to undo it when going back to the previous category, and deletes today's row", async () => {
+      const db = fakeDb(undefined, promotedToday);
+
+      const result = await edit({ categoryId: "tercera" }, db);
+      expect(result).toMatchObject({
+        status: 200,
+        view: {
+          confirm: [
+            "Vas a deshacer el cambio a Segunda registrado hoy. Vuelve a figurar en Tercera.",
+            expect.stringContaining("tabla anual"),
+          ],
+        },
+      });
+      expect(db.writes).toEqual([]);
+
+      await edit({ categoryId: "tercera", confirmar: "1" }, db);
+      expect(db.officialWrites["agustin-flores"]).toEqual({
+        category: { kind: "delete", since: TODAY },
+      });
     });
-    expect(db.writes).toEqual([]);
   });
 
   it("shows name and category errors together, keeping what was typed", async () => {
@@ -745,7 +739,7 @@ describe("editPlayerPage", () => {
     expect(db.writes).toEqual([]);
   });
 
-  it("fills the form on GET: the latest category with its date, and this year's position", async () => {
+  it("fills the form on GET: the latest category and this year's position", async () => {
     const db = fakeDb();
 
     await expect(
@@ -762,11 +756,7 @@ describe("editPlayerPage", () => {
         },
         clubs: CLUB_OPTIONS,
         categories: CATEGORY_OPTIONS,
-        current: {
-          categoryId: "tercera",
-          since: "2026-08-28",
-          position: "zaguero",
-        },
+        current: { categoryId: "tercera", position: "zaguero" },
         rows: FLORES_ROWS,
         today: TODAY,
         year: 2026,
@@ -787,7 +777,7 @@ describe("editPlayerPage", () => {
     ).resolves.toMatchObject({
       view: {
         values: { categoryId: "", position: "" },
-        current: { categoryId: "", since: "", position: "" },
+        current: { categoryId: "", position: "" },
       },
     });
   });
@@ -889,7 +879,6 @@ describe("GET never writes", () => {
     name: "Nuevo Jugador",
     clubId: "regatas",
     categoryId: "primera",
-    since: "2026-12-01",
     position: "delantero",
     confirmar: "1",
   });

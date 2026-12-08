@@ -5,7 +5,6 @@ import ErrorSummary from "@/components/admin/ErrorSummary.astro";
 import SelectField from "@/components/admin/SelectField.astro";
 import TextField from "@/components/admin/TextField.astro";
 import {
-  displayDate,
   POSITION_LABELS,
   POSITIONS,
   type OfficialField,
@@ -30,8 +29,9 @@ import {
 // comes from the URL and never changes. On create a small script fills it
 // while the name is typed, with the same `slugify` the server uses.
 //
-// Categoría, Desde and Posición are the official fields: the server turns
-// them into category history and position rows. On edit, a change of
+// Categoría and Posición are the official fields: the server turns them
+// into category history and position rows (a category change is dated
+// today). On edit, a change of
 // category or position needs a confirmation. With JavaScript a dialog asks
 // before posting (and posts `confirmar=1`); without it the server answers
 // with a confirmation page instead of saving.
@@ -48,7 +48,6 @@ const fieldIds: Record<PlayerField | OfficialField, string> = {
   name: "field-name",
   clubId: "field-clubId",
   categoryId: "field-categoryId",
-  since: "field-since",
   position: "field-position",
 };
 const errorFor = (field: PlayerField | OfficialField) =>
@@ -100,7 +99,6 @@ const missingClub =
   data-official={mode === "edit"
     ? JSON.stringify({ categories, rows: view.rows, today: view.today })
     : undefined}
-  data-loaded-since={current?.since}
 >
   <TextField
     name="name"
@@ -189,22 +187,9 @@ const missingClub =
     value={values.categoryId}
     placeholder={hasCategory ? undefined : "Sin categoría"}
     hint={hasCategory
-      ? "Cambiala solo si el jugador ascendió o descendió."
+      ? "Cambiala solo si el jugador ascendió o descendió. El cambio rige a partir de hoy."
       : "La categoría oficial de la Federación."}
     error={errorFor("categoryId")?.message}
-  />
-
-  <TextField
-    id={fieldIds.since}
-    name="since"
-    type="date"
-    label="Desde"
-    value={values.since}
-    required={hasCategory}
-    hint={current?.since
-      ? `Muestra desde cuándo rige la categoría actual (${displayDate(current.since)}). Si cambiás la categoría, poné el día del ascenso o descenso. Si dejás la misma categoría y cambiás esta fecha, corregís ese día.`
-      : "El día desde el que juega en esa categoría."}
-    error={errorFor("since")?.message}
   />
 
   <SelectField
@@ -319,8 +304,7 @@ const missingClub =
       "input[name=confirmar]"
     );
     const paragraphs = dialog.querySelector("[data-paragraphs]");
-    const since = form.querySelector<HTMLInputElement>("[name=since]");
-    if (!confirmed || !paragraphs || !since) return;
+    if (!confirmed || !paragraphs) return;
 
     const { categories, rows, today } = JSON.parse(
       form.dataset.official ?? "{}"
@@ -332,19 +316,11 @@ const missingClub =
     const field = (name: string) =>
       form.querySelector<HTMLInputElement>(`[name=${name}]`)?.value ?? "";
 
-    // A new category starts today unless the admin picks the day: while
-    // "Desde" still shows the current category's date, choosing another
-    // category moves it to today.
-    form.querySelector("[name=categoryId]")?.addEventListener("change", () => {
-      if (since.value === form.dataset.loadedSince) since.value = today;
-    });
-
     /** The confirmation paragraphs of what the form would change. */
     function changes(): string[] {
       const plan = planOfficialChange(
         {
           categoryId: field("categoryId"),
-          since: field("since"),
           position: field("position"),
         },
         {

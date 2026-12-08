@@ -40,9 +40,10 @@ import type { PageResult } from "./clubs";
 //
 // The official category and position are two more fields of the form
 // (owner decision, 2026-12-08); the history rows behind them are planned by
-// `planOfficialChange` and written with the player in one batch. A change
-// of either needs a confirmation: a dialog with JavaScript, otherwise a
-// confirmation page the server answers with.
+// `planOfficialChange` (a category change is dated today) and written with
+// the player in one batch. A change of either needs a confirmation: a
+// dialog with JavaScript, otherwise a confirmation page the server answers
+// with. There is no history screen: older rows are corrected by hand.
 
 export const PLAYERS_PATH = "/admin/jugadores";
 export const NEW_PLAYER_PATH = `${PLAYERS_PATH}/nuevo`;
@@ -71,13 +72,10 @@ export type PlayerFormError = Omit<PlayerFieldError, "field"> & {
 
 /**
  * The latest category and the position in effect this year, as the edit
- * form loads them.
+ * form loads them (`""` for none).
  */
 export type PlayerOfficialCurrent = {
-  /** `""` for none. */
   categoryId: string;
-  /** The date of that category's row; `""` for none. */
-  since: string;
   position: string;
 };
 
@@ -162,7 +160,6 @@ async function readForm(request: Request): Promise<PostedForm> {
       name: text("name"),
       clubId: text("clubId"),
       categoryId: text("categoryId"),
-      since: text("since"),
       position: text("position"),
     },
     confirmed: text("confirmar") === "1",
@@ -276,7 +273,6 @@ function currentOfficial(
   const position = positionRowIn(rows.positions, isoYear(today));
   return {
     categoryId: category?.categoryId ?? "",
-    since: category?.since ?? "",
     position: position?.position ?? "",
   };
 }
@@ -313,13 +309,12 @@ function formView(
   };
 }
 
-/** The empty new-player form: "Desde" starts on today. */
-const emptyValues = (today: string): PlayerFormValues => ({
+/** The empty new-player form. */
+const emptyValues = (): PlayerFormValues => ({
   slug: "",
   name: "",
   clubId: "",
   categoryId: "",
-  since: today,
   position: "",
 });
 
@@ -351,7 +346,7 @@ export async function newPlayerPage(
         kind: "render",
         status: 200,
         view: formView(
-          emptyValues(today),
+          emptyValues(),
           clubs,
           { categories, rows: NO_ROWS },
           today,
@@ -364,7 +359,7 @@ export async function newPlayerPage(
         kind: "render",
         status: 503,
         view: {
-          ...formView(emptyValues(today), [], undefined, today, false),
+          ...formView(emptyValues(), [], undefined, today, false),
           failure: "load",
         },
       };
@@ -453,8 +448,8 @@ export async function newPlayerPage(
 
 /**
  * The edit form of the player `slug`, filled with their stored name and
- * club, their latest category with "Desde" on that row's date, and the
- * position in effect this year. Never writes.
+ * club, their latest category, and the position in effect this year.
+ * Never writes.
  */
 export async function playerFormPage(
   options: Deps & { slug: string }
@@ -477,13 +472,7 @@ export async function playerFormPage(
       kind: "render",
       status: 503,
       view: {
-        ...formView(
-          { ...emptyValues(today), slug },
-          [],
-          undefined,
-          today,
-          false
-        ),
+        ...formView({ ...emptyValues(), slug }, [], undefined, today, false),
         failure: "load",
       },
     };
@@ -499,9 +488,6 @@ export async function playerFormPage(
         name: player.name,
         clubId: player.clubId ?? "",
         categoryId: current.categoryId,
-        // The latest row's date: kept, it writes nothing; changed (today
-        // included), it corrects that date. Today when there is no row.
-        since: current.since || today,
         position: current.position,
       },
       clubs,

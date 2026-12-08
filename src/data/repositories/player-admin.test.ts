@@ -202,12 +202,12 @@ describe("D1 PlayerAdminRepository", () => {
       );
     });
 
-    it("updates and deletes the latest category row, and overwrites or deletes a position row", async () => {
+    it("changes the category of the latest row, deletes it, and overwrites or deletes a position row", async () => {
       await repository().update(flores, {
         category: {
           kind: "update",
           since: "2026-08-28",
-          row: { since: "2026-09-01", categoryId: "segunda" },
+          categoryId: "segunda",
         },
         position: {
           kind: "upsert",
@@ -217,13 +217,13 @@ describe("D1 PlayerAdminRepository", () => {
       expect(await repository().official("agustin-flores")).toEqual({
         categories: [
           { since: "2026-01-01", categoryId: "cuarta" },
-          { since: "2026-09-01", categoryId: "segunda" },
+          { since: "2026-08-28", categoryId: "segunda" },
         ],
         positions: [{ year: 2025, position: "delantero" }],
       });
 
       await repository().update(flores, {
-        category: { kind: "delete", since: "2026-09-01" },
+        category: { kind: "delete", since: "2026-08-28" },
         position: { kind: "delete", year: 2025 },
       });
       expect(await repository().official("agustin-flores")).toEqual({
@@ -236,15 +236,15 @@ describe("D1 PlayerAdminRepository", () => {
     });
 
     it("writes nothing at all when one statement of the batch fails", async () => {
-      // 2026-01-01 is already a row of Flores: the update clashes with it.
+      // 2026-08-28 is already a row of Flores (another save inserted it):
+      // the insert clashes with it.
       await expect(
         repository().update(
           { ...flores, name: "Nombre nuevo" },
           {
             category: {
-              kind: "update",
-              since: "2026-08-28",
-              row: { since: "2026-01-01", categoryId: "segunda" },
+              kind: "insert",
+              row: { since: "2026-08-28", categoryId: "segunda" },
             },
           }
         )
@@ -328,11 +328,7 @@ describe("D1 PlayerAdminRepository", () => {
         repository().update(
           { ...flores, name: "Nombre nuevo" },
           {
-            category: {
-              kind: "update",
-              since,
-              row: { since: "2026-09-01", categoryId: "segunda" },
-            },
+            category: { kind: "update", since, categoryId: "segunda" },
           }
         );
 
