@@ -323,7 +323,9 @@ a registrar un ascenso de Tercera a Segunda a partir de hoy", "Vas a deshacer
 el cambio a Segunda registrado hoy"): a `<dialog>` with JavaScript, otherwise
 the server answers the save with a confirmation page (hidden fields, "Sí,
 guardar" posts `confirmar=1`, "Volver" returns to the form with what was
-typed). If the rows a save changes were changed by another save since they
+typed). Both post the day the confirmation was planned on (`hoy`); if the
+server's day differs by the time it arrives (a tab left open past midnight),
+nothing is written and the confirmation is asked again from today's plan. If the rows a save changes were changed by another save since they
 were read, the batch fails and nothing is written. Categories come from the
 D1 `categories` table in `sort_order`. On create both fields are optional and
 write the first rows (category from today, position for this year), only to
