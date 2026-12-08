@@ -52,3 +52,11 @@ Out of this issue: `tournament_operators` (phase 4), the unofficial tables (phas
     npx wrangler d1 execute paleta-mendoza --remote --command "SELECT (SELECT count(*) FROM stages) AS stages, (SELECT count(*) FROM tournaments) AS tournaments, (SELECT count(*) FROM pairs) AS pairs, (SELECT count(*) FROM matches) AS matches"   # 5, 0, 0, 0
     npx wrangler d1 execute paleta-mendoza --remote --command "SELECT name FROM sqlite_master WHERE type = 'trigger' ORDER BY name"   # the two pairs_one_pair_per_player triggers
     ```
+- 2026-12-08: The owner approved the review fixes on PR #44. Production never had 0005–0007, so those migrations were edited in place:
+  - The pair insert trigger skips the row being written (`p.id IS NOT NEW.id`). An `INSERT ... ON CONFLICT(id) DO UPDATE` of a pair with its own players is accepted.
+  - `scheduled_at` is now checked with `strftime('%Y-%m-%dT%H:%M', scheduled_at) IS scheduled_at`, so impossible dates and times are refused. This replaces the two-GLOB deviation above. Preview D1 confirmed that `strftime` works in a CHECK.
+  - `scoring` must be a JSON object, and `delay_minutes` must be NULL or a whole number of zero or more. The `IS NULL OR` guard keeps a tournament without a delay valid.
+  - Each test now starts from its own fixtures.
+  - ADR 0001 lists the owner's five stages, with a dated note.
+  - Preview was reset first. Its `tournaments`, `pairs` and `matches` had 0 rows, and `stages` had only the 5 seeded rows. The triggers and the four tables were dropped, the 0005–0007 rows were deleted from `d1_migrations`, and the migrations were re-applied. Players (84), clubs (4) and categories (4) are unchanged.
+  - The production commands above still apply as written.
