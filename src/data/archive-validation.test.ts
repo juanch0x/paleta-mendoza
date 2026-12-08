@@ -76,4 +76,20 @@ describe("findArchiveProblems", () => {
       "el jugador ana tiene la categoría Tecera desde el 2026-08-01, que no es una categoría oficial.",
     ]);
   });
+
+  it("checks an older tournament against a first category recorded later: the first row holds from the beginning", () => {
+    // Ana's only row says Primera from 2026-12-01; the final is on 2026-09-10.
+    const registry = players.map(player =>
+      player.id === "ana"
+        ? {
+            ...player,
+            categorias: [{ desde: "2026-12-01", categoria: "Primera" }],
+          }
+        : player
+    );
+
+    expect(problems(archive("Segunda"), registry)).toEqual([
+      "la pareja 2A-1 tiene a ana jugando en Segunda, por debajo de su categoría oficial Primera al 2026-09-10.",
+    ]);
+  });
 });

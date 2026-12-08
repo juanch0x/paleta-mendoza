@@ -282,6 +282,36 @@ describe("buildAnnualTables", () => {
     ).toEqual(["ana", "dani"]);
   });
 
+  it("counts a player in their first category and position for a tournament before both were recorded", () => {
+    // Gabi's first rows came later (Tercera from 2026-11-01, zaguero from
+    // 2027); they hold from the beginning, so the August tournament counts.
+    const gabi: Player = {
+      id: "gabi",
+      nombreOficial: "gabi",
+      categorias: [{ desde: "2026-11-01", categoria: "Tercera" }],
+      posiciones: [{ anio: 2027, posicion: "zaguero" }],
+    };
+    const players = [
+      player("ana"),
+      gabi,
+      player("caro"),
+      player("dani", "zaguero"),
+    ];
+    const t = tournament(
+      "agosto",
+      "2026-08-01",
+      pareja("3A-1", ["ana", "gabi"]),
+      pareja("3A-2", ["caro", "dani"])
+    );
+
+    expect(
+      rows(buildAnnualTables(players, [t], categories), "Tercera", "zaguero")
+    ).toEqual([
+      expect.objectContaining({ id: "gabi", puesto: 1, titulos: 1 }),
+      expect.objectContaining({ id: "dani", puesto: 2, finales: 1 }),
+    ]);
+  });
+
   it("orders by titles, then finals, then matches won", () => {
     const players = ["ana", "beto", "caro", "dani", "eli", "fede"].map(id =>
       player(id)
