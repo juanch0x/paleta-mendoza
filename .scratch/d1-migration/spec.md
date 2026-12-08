@@ -31,7 +31,7 @@ Each phase ends with the old source and the D1 source producing the same output 
 
 1. **Clubs**: Worker setup, D1 and Drizzle, the `clubs` table, Cloudflare Access, and the first admin screen. Broken into issues below.
 2. **Players**: `categories`, `players`, `player_categories`, `player_positions`; import the player JSON files (merge `erik-castro` into `eric-castro` first), move the player pages to on-demand rendering, delete the JSON files, and add the players admin. Broken into issues below.
-3. **Legacy tournaments**: `tournaments`, `pairs`, `matches`; import the archived tournaments as `finished`.
+3. **Legacy tournaments**: `stages`, `tournaments`, `pairs`, `matches`; import the archived tournaments as `finished`, move the tournament pages and stats to D1 on demand, and delete the archive JSON. Broken into issues below.
 4. **Live federation tournament**: operator panel, tournament lifecycle (`draft` → `in_progress` → `finished`), live score, and the header live dot derived from `in_progress`.
 5. **Unofficial tournaments (Eventos)**: the `unofficial_*` tables, `/eventos` index page, and import of Núcleo GYE.
 6. **Sheets code removal**: delete `csv.ts`, the `sheet` source and `freeze` once everything is imported and passes parity.
@@ -71,6 +71,38 @@ Order: 06 → 07 → 08, then 09 → 10 and 11 → 12 in parallel. 11 also needs
 - **Category history and position rows can be deleted.** This is an exception to the rule that only matches can be deleted: these rows are leaves that nothing references, and a row added by mistake would otherwise show a fake promotion or demotion (issue 12).
 - **`freeze` is retired on `feat/d1`** when the player JSON files are deleted (issue 10).
 - **Demotions in annual tables** keep today's behavior; out of scope.
+
+## Issues for the legacy tournaments tramo
+
+13. [13 Stages, tournaments, pairs and matches tables](issues/13-tournaments-pairs-matches-tables.md)
+14. [14 Import the archived tournaments and read them from D1](issues/14-import-archived-tournaments.md)
+15. [15 Tournament pages and /torneos read D1 on demand](issues/15-tournament-pages-on-d1.md)
+16. [16 Player profiles, annual tables and archive diagnostics read tournaments from D1](issues/16-stats-and-profiles-read-tournaments-from-d1.md)
+17. [17 Delete the archive JSON and move archive validation to the database](issues/17-delete-archive-json.md)
+
+Order: 13 → 14, then 15 and 16 in parallel, then 17. Production steps (the 13 migration and the 14 import) are run by the owner after a backup, never by an agent, and must be done before 15 or 16 is merged, because the `feat/d1` Worker reads the production database.
+
+## Out of scope for the legacy tournaments tramo
+
+- The live tournament: lifecycle actions (start, finish), `tournament_operators`, the operator panel, live score, delay and notice, and the header live dot (phase 4). The columns and indexes they need (`status`, the one-`in_progress` index, `version`, `delay_minutes`, `notice`) are created in issue 13 so phase 4 needs no table rebuild.
+- An admin screen for finished tournaments. The ADR gives "edit a finished tournament" to the admin but does not place it in this phase, and phase 4 builds the pair and match screens it would reuse. Until then, a correction to a finished tournament is made by hand in D1 by the owner, after a backup (as with old category rows, issue 12).
+- `/torneo`, `/torneo/agenda`, `/torneo/export` and the Sheets source of the active tournament (phases 4 and 6).
+- Unofficial tournaments and Núcleo GYE (phase 5).
+- Renaming the domain stage value `semi` to `semifinal` (the read model maps it until the Sheets parsing is gone, phase 6).
+- Storing any stats aggregate. Stats stay computed on read unless a measurement in 15 or 16 says otherwise.
+
+## Decisions for the legacy tournaments tramo
+
+- **Archived tournaments are imported as `finished`** with the default federation scoring, and their display date, host club, logo and `alcance` are derived, not stored (ADR, ERD "derived archive fields").
+- **Pair names are derived from the player registry** (ADR). 24 of the 109 archived pairs were typed in the Sheet without accents ("Isaias", "Hernan"), so the tournament pages show the registry spelling after the switch. The parity test lists these differences.
+- **The stage `semifinal` is stored as the ADR says;** the archives and the domain say `semi`, so the import maps `semi` → `semifinal` and the read model maps it back.
+- **The tournament import is one-time per database,** like the player import (issue 08).
+- **Archive rules become constraints** where they can (categories and players are FKs) and stay functions where they cannot: the finish checks (complete results, a final per category), reused by phase 4, and the below-official-category diagnostic on `/admin/jugadores`.
+- **No per-isolate cache of D1 tournaments;** the public cache stays `max-age=60` (issue 09).
+
+- **Edition on the tournament page** (owner, 2026-12-08): derived as the part of `name` before " · " (issue 14).
+- **`freeze` is deleted in issue 17** (owner, 2026-12-08): it only writes archive JSON that nothing reads. `csv.ts` and the `sheet` source still wait for phase 6.
+- **Stages** (owner, 2026-12-08): grupo 10, repechaje 20, cuartos 30, semifinal 40, final 50. A new stage is one `INSERT` migration.
 
 ## Out of scope for the clubs tramo
 
