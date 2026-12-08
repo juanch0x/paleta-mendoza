@@ -43,6 +43,13 @@
       "when": 1796762279726,
       "tag": "0005_create_tournaments",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1796762280068,
+      "tag": "0006_seed_stages",
+      "breakpoints": true
     }
   ]
 }
