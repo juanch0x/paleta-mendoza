@@ -5,50 +5,34 @@ import RecordFiguresTable from "@/components/players/RecordFiguresTable.astro";
 import Header from "@/components/Header.astro";
 import Layout from "@/layouts/Layout.astro";
 import {
-  jsonArchivedTournamentRepository,
-  jsonPlayerRepository,
-} from "@/data/repositories/json";
-import { staticCategoryRepository } from "@/data/repositories/static";
-import type { ArchiveRecord } from "@/data/repositories/types";
-import { buildPeriodViews, type PeriodView } from "@/domain/period-filters";
-import { isoYear } from "@/domain/archived-tournament";
-import type { Player } from "@/domain/player";
-import {
   buildOfficialProfile,
   describeCategoryChange,
 } from "@/domain/player-official";
 import { buildPlayerStats } from "@/domain/player-record";
+import { isoYear } from "@/domain/archived-tournament";
+import { setPublicCache } from "@/server/public/cache";
+import { resolveProfilePage } from "@/server/public/pages";
+import { failedPage, notFoundPage } from "@/server/public/responses";
+import { publicSources } from "@/server/public/sources";
+import { trailingSlashRedirect } from "@/server/public/urls";
 
-// One pre-rendered route per player and period of the tournaments they played;
-// every year together at /jugadores/[id], down to a single tournament.
-export async function getStaticPaths() {
-  const [players, tournaments] = await Promise.all([
-    jsonPlayerRepository.list(),
-    jsonArchivedTournamentRepository.list(),
-  ]);
-  return players.flatMap(player => {
-    const played = tournaments.filter(tournament =>
-      tournament.parejas.some(pareja => pareja.jugadores.includes(player.id))
-    );
-    return buildPeriodViews(played, {
-      todosLosAnios: true,
-      porTorneo: true,
-    }).map(view => ({
-      params: { id: player.id, periodo: view.path || undefined },
-      props: { player, view },
-    }));
-  });
-}
+// Rendered on demand from D1, so an admin edit shows without a deploy. Every
+// year together at /jugadores/[id]/, down to a single tournament; an unknown
+// player or period, or a player without a public profile, answers 404.
+export const prerender = false;
 
-const { player, view } = Astro.props as {
-  player: Player;
-  view: PeriodView<ArchiveRecord>;
-};
-const categories = await staticCategoryRepository.list();
+const slashed = trailingSlashRedirect(Astro.url);
+if (slashed) return Astro.redirect(slashed, 301);
+
+const page = await resolveProfilePage(await publicSources(), Astro.params);
+if (page.kind === "not-found") return notFoundPage();
+if (page.kind === "unavailable") return failedPage();
+setPublicCache(Astro.response.headers);
+const { player, view, categories } = page;
 const [stats] = buildPlayerStats([player], view.torneos, categories);
 const { historial } = stats;
 
-// Official category and position as of the build date in Mendoza.
+// Official category and position as of the request date in Mendoza.
 const hoy = new Intl.DateTimeFormat("en-CA", {
   timeZone: "America/Argentina/Mendoza",
 }).format(new Date());

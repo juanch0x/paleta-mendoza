@@ -1,14 +1,14 @@
+import type { PlayerRepository } from "../data/repositories/types";
 import {
   diagnoseTournamentSheets,
   fetchTournamentSheetGrids,
+  type GoogleSheetsFetch,
 } from "../data/tournament-diagnostics";
 import { FEDERATION_SCORING_RULE } from "../domain/parse-sets";
 import type { Player } from "../domain/player";
 
 /** The subset of the Worker environment this endpoint reads. */
 export type TournamentDiagnosticsEnv = {
-  /** Cloudflare Workers static assets binding. */
-  ASSETS?: { fetch: (input: URL) => Promise<Response> };
   GOOGLE_SHEETS_API_KEY?: string;
   GOOGLE_SHEETS_SPREADSHEET_ID?: string;
   TOURNAMENT_DIAGNOSTICS_TOKEN?: string;
@@ -17,21 +17,21 @@ export type TournamentDiagnosticsEnv = {
 type Context = {
   env: TournamentDiagnosticsEnv;
   request: Request;
+  /** The whole player registry (D1 in the Worker) for the name checks. */
+  players: PlayerRepository;
+  /** Google Sheets client; tests pass a fake one. */
+  fetcher?: GoogleSheetsFetch;
 };
 
 /**
- * The registry is published at build time as a static asset. Name checks are
- * non-blocking warnings, so a missing registry only skips them.
+ * Name checks are non-blocking warnings, so a registry that fails to load
+ * only skips them.
  */
 const loadPlayerRegistry = async (
-  env: TournamentDiagnosticsEnv,
-  request: Request
+  players: PlayerRepository
 ): Promise<Player[] | undefined> => {
   try {
-    const response = await env.ASSETS?.fetch(
-      new URL("/jugadores/registro.json", request.url)
-    );
-    return response?.ok ? ((await response.json()) as Player[]) : undefined;
+    return await players.list();
   } catch {
     return undefined;
   }
@@ -40,6 +40,8 @@ const loadPlayerRegistry = async (
 export const handleTournamentDiagnostics = async ({
   env,
   request,
+  players,
+  fetcher,
 }: Context): Promise<Response> => {
   const token = env.TOURNAMENT_DIAGNOSTICS_TOKEN;
   const authorization = request.headers.get("Authorization");
@@ -63,13 +65,13 @@ export const handleTournamentDiagnostics = async ({
   }
 
   try {
-    const [grids, players] = await Promise.all([
-      fetchTournamentSheetGrids(spreadsheetId, apiKey),
-      loadPlayerRegistry(env, request),
+    const [grids, registry] = await Promise.all([
+      fetchTournamentSheetGrids(spreadsheetId, apiKey, fetcher),
+      loadPlayerRegistry(players),
     ]);
     return Response.json(
       diagnoseTournamentSheets(grids, FEDERATION_SCORING_RULE, undefined, {
-        players,
+        players: registry,
       }),
       { headers: { "Cache-Control": "no-store" } }
     );

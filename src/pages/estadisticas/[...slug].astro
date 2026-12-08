@@ -3,69 +3,40 @@ import Footer from "@/components/Footer.astro";
 import Header from "@/components/Header.astro";
 import Layout from "@/layouts/Layout.astro";
 import { STATISTICS_PAGE_PUBLISHED } from "@/config";
-import {
-  jsonArchivedTournamentRepository,
-  jsonPlayerRepository,
-} from "@/data/repositories/json";
-import { staticCategoryRepository } from "@/data/repositories/static";
 import CategoryTabs from "@/components/players/CategoryTabs.astro";
 import PeriodFilters from "@/components/players/PeriodFilters.astro";
 import ScrollTable from "@/components/players/ScrollTable.astro";
-import type { ArchiveRecord } from "@/data/repositories/types";
-import { buildPeriodViews, type PeriodView } from "@/domain/period-filters";
-import { buildAnnualTables, type AnnualTable } from "@/domain/annual-table";
-import { byCategoryOrder, categorySlug } from "@/domain/categories";
+import { categorySlug } from "@/domain/categories";
+import { setPublicCache } from "@/server/public/cache";
+import { resolveStatisticsPage } from "@/server/public/pages";
+import { failedPage, notFoundPage } from "@/server/public/responses";
+import { publicSources } from "@/server/public/sources";
+import { trailingSlashRedirect, withTrailingSlash } from "@/server/public/urls";
 
-// One pre-rendered route per category and period, at
-// /estadisticas/<categoria>[/<periodo>]. /estadisticas shows the highest
-// category of the latest period. Every period gets a page for every category
-// that appears in any period, so tab and filter links never break. Nothing is
-// built while STATISTICS_PAGE_PUBLISHED is off.
-export async function getStaticPaths() {
-  if (!STATISTICS_PAGE_PUBLISHED) return [];
-  const [archives, players, categories] = await Promise.all([
-    jsonArchivedTournamentRepository.list(),
-    jsonPlayerRepository.list(),
-    staticCategoryRepository.list(),
-  ]);
-  const views = buildPeriodViews(archives).map(view => ({
-    view,
-    tables: buildAnnualTables(players, view.torneos, categories),
-  }));
-  const categorias = [
-    ...new Set(views.flatMap(v => v.tables.map(t => t.categoria))),
-  ].sort(byCategoryOrder(categories));
+// Rendered on demand from D1, at /estadisticas/<categoria>[/<periodo>]/.
+// /estadisticas/ shows the highest category of the latest period. Category
+// tabs are the D1 categories in `sort_order`. An unknown category or period
+// answers 404, and every URL does while STATISTICS_PAGE_PUBLISHED is off.
+export const prerender = false;
 
-  return views.flatMap(({ view, tables }) => {
-    const page = (categoria: string | undefined) => ({
-      view,
-      categorias,
-      categoria,
-      tables: tables.filter(t => t.categoria === categoria),
-    });
-    return [
-      ...(view.path === ""
-        ? [{ params: { slug: undefined }, props: page(categorias[0]) }]
-        : []),
-      ...categorias.map(categoria => ({
-        params: {
-          slug: [categorySlug(categoria), view.path].filter(Boolean).join("/"),
-        },
-        props: page(categoria),
-      })),
-    ];
-  });
-}
+const slashed = trailingSlashRedirect(Astro.url);
+if (slashed) return Astro.redirect(slashed, 301);
 
-const { view, categorias, categoria, tables } = Astro.props as {
-  view: PeriodView<ArchiveRecord>;
-  categorias: string[];
-  categoria: string | undefined;
-  tables: AnnualTable[];
-};
+const page = await resolveStatisticsPage(
+  await publicSources(),
+  Astro.params.slug,
+  { published: STATISTICS_PAGE_PUBLISHED }
+);
+if (page.kind === "not-found") return notFoundPage();
+if (page.kind === "unavailable") return failedPage();
+setPublicCache(Astro.response.headers);
+const { view, categorias, categoria, tables } = page;
 
+// Page URLs end in a slash, as the pages are served.
 const categoryPath = (cat: string) =>
-  `/estadisticas/${categorySlug(cat)}${view.path ? `/${view.path}` : ""}`;
+  withTrailingSlash(
+    `/estadisticas/${categorySlug(cat)}${view.path ? `/${view.path}` : ""}`
+  );
 const canonicalURL =
   categoria && new URL(categoryPath(categoria), Astro.site).href;
 
@@ -182,7 +153,7 @@ const POSICION_LABEL = {
                           </td>
                           <td class="col-jugador px-4 py-3">
                             <a
-                              href={`/jugadores/${fila.player.id}`}
+                              href={`/jugadores/${fila.player.id}/`}
                               class="font-semibold underline underline-offset-4"
                             >
                               {fila.player.nombreOficial}

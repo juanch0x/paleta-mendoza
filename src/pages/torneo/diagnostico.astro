@@ -10,15 +10,24 @@ import {
 } from "@/data/tournament-diagnostics";
 import { FEDERATION_SCORING_RULE } from "@/domain/parse-sets";
 import Layout from "@/layouts/Layout.astro";
-import {
-  jsonArchivedTournamentRepository,
-  jsonPlayerRepository,
-} from "@/data/repositories/json";
-import { staticCategoryRepository } from "@/data/repositories/static";
 import { hasActiveTournament } from "@/data/tournament-availability";
 import { isoYear } from "@/domain/archived-tournament";
+import { publicPlayers } from "@/domain/public-profile";
+import { publicSources } from "@/server/public/sources";
+
+// Rendered on demand: the registry sections read D1 players, so an admin
+// edit shows without a deploy. Never cached (operational page).
+export const prerender = false;
 
 if (!hasActiveTournament()) return Astro.redirect("/torneos/");
+Astro.response.headers.set("Cache-Control", "no-store");
+
+const sources = await publicSources();
+const [allPlayers, archives, categories] = await Promise.all([
+  sources.players.list(),
+  sources.archives.list(),
+  sources.categories.list(),
+]);
 
 let localDiagnostics: TournamentDiagnostics | undefined;
 let localError: string | undefined;
@@ -36,7 +45,7 @@ if (import.meta.env.DEV) {
       await fetchTournamentSheetGrids(spreadsheetId, apiKey),
       FEDERATION_SCORING_RULE,
       undefined,
-      { players: await jsonPlayerRepository.list() }
+      { players: allPlayers }
     );
   } catch {
     localError =
@@ -45,17 +54,18 @@ if (import.meta.env.DEV) {
 }
 
 // Player registry: players still missing official category or position.
+// This page is public, so only players with a public profile are named.
 const registryDate = new Intl.DateTimeFormat("en-CA", {
   timeZone: "America/Argentina/Mendoza",
 }).format(new Date());
-const registryPlayers = await jsonPlayerRepository.list();
+const registryPlayers = publicPlayers(allPlayers, archives);
 const pendingPlayers = diagnosePlayerRegistry(registryPlayers, registryDate);
 
 // Three consecutive titles in a category with no promotion recorded after them.
 const likelyPromotions = diagnoseLikelyPromotions(
   registryPlayers,
-  await jsonArchivedTournamentRepository.list(),
-  await staticCategoryRepository.list()
+  archives,
+  categories
 );
 const pendingLabel = (player: (typeof pendingPlayers)[number]) =>
   [
