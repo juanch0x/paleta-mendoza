@@ -26,3 +26,21 @@
 - [ ] Checked by hand on `astro dev` against local D1 and on the PR's Preview against the preview database
 
 ## Comments
+
+- 2026-12-09: Implemented in [PR #46](https://github.com/juanch0x/paleta-mendoza/pull/46) (draft), which targets `feat/d1`. **It stops here because of CPU (see below).** Not merged.
+  - On demand from D1: `/torneos` and `/torneos/<slug>` (`prerender = false`) read `createD1ArchivedTournamentRepository` through `src/server/public/tournaments.ts`. The D1 source is in `tournament-sources.ts`, so `sources.ts` stays free for issue 16. The active-tournament card still reads `activeTournamentConfig` and `hasActiveTournament()`. An unknown slug, a draft and a tournament in progress answer an empty 404. The other URL form gets a 301 to the trailing-slash URL. A failed D1 read shows the uncached 500 page, or an uncached 503 for the sitemap, with no detail. Public responses carry `public, max-age=60`. Tests cover the in-memory repositories and the D1 repository on local D1 for the draft and in-progress cases.
+  - Sitemap: `/sitemap-torneos.xml`, a sibling of `/sitemap-jugadores.xml`, is listed in `robots.txt`. The static sitemap no longer lists the four tournament pages. `/torneos/` stays in it, as `/jugadores/` does, because `@astrojs/sitemap` also lists on-demand routes without parameters.
+  - HTML: `scripts/compare-tournament-pages.ts` compared the 5 static `/torneos` pages with the built Worker on local D1 and found 0 differences. It accepts only the pair ids (matched by category and players) and the 24 pair names of issue 14; all 24 were seen. The list moved to `src/data/repositories/expected-pair-name-changes.ts`, which the parity test also uses. Key order inside the island props is ignored, because the Regatas JSON lists `sets` before `nota`.
+  - Rows read (D1 `meta.rows_read`, local D1, 4 tournaments): 8 + 545 + 642 = **1,195 rows per request** for the 3 batched queries. That figure is the same for `/torneos`, any `/torneos/<slug>` and the sitemap, because each one reads every finished tournament. It grows with every tournament (about 300 per tournament at this size).
+  - CPU and request time: a V8 CPU profile of the built Worker under `wrangler dev` (inspector, 40 requests per page, minimum of 5 runs) counts the non-idle time per request. The machine was under load (load average 5 to 19), and runs varied up to 2x, so these figures are rough.
+
+    | Page | Busy time per request | Wall time (median) |
+    | --- | --- | --- |
+    | `/torneos/clausura-villa-emilia-2026/` (61 matches) | ~8.2 ms (~10 ms before the fix below) | ~10 ms |
+    | `/torneos/clausura-regatas-2026/` (61 matches) | ~8.1 ms | ~9.5 ms |
+    | `/torneos/` | ~4.3 ms | ~5 ms |
+    | `/sitemap-torneos.xml` | ~3.6 ms | ~3.9 ms |
+    | `/jugadores/` (reference, issue 09) | ~3.8 ms | ~3.9 ms |
+
+    The largest single cost was `ActiveTournament`'s `formatDateTime`, which built an `Intl.DateTimeFormat` for every match (about 22% of the page). It is now built once, and the output is unchanged (the comparison passes). What remains is spread across Astro rendering, the island's props serialization and hashing (about 100 KB of props for 61 matches), React SSR (about 1.8 ms in Node with production React), D1 row decoding and GC. **The two largest tournament pages are near the Workers Free plan limit of 10 ms CPU.** No stored aggregate was added, as this issue asks. This needs an owner decision before merge. The options are measuring real CPU on the Preview (dashboard: Observability, CPU), turning on Workers Cache, rendering less on the server, or a paid plan.
+  - Deviations: the comparison is a sibling script, not an extension of `compare-player-pages.ts`, because pair ids live in the island props and need structural matching. `compare-player-pages.ts` only learns to ignore the trailing slash on `/torneos` links, because the header now links to `/torneos/`.
