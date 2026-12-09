@@ -2,9 +2,26 @@
 import Footer from "@/components/Footer.astro";
 import Header from "@/components/Header.astro";
 import Layout from "@/layouts/Layout.astro";
-import registry from "@/data/torneos/registro.json";
 import { activeTournamentConfig } from "@/data/active-tournament-config";
 import { hasActiveTournament } from "@/data/tournament-availability";
+import { setPublicCache } from "@/server/public/cache";
+import { isUnavailable } from "@/server/public/pages";
+import { failedPage } from "@/server/public/responses";
+import { tournamentSources } from "@/server/public/tournament-sources";
+import { listFinishedTournaments } from "@/server/public/tournaments";
+import { trailingSlashRedirect } from "@/server/public/urls";
+
+// Rendered on demand from D1: the finished tournaments, newest first. The
+// active-tournament card still reads the Sheets tournament configuration
+// until the live tournament moves to D1 (phase 4).
+export const prerender = false;
+
+const slashed = trailingSlashRedirect(Astro.url);
+if (slashed) return Astro.redirect(slashed, 301);
+
+const tournaments = await listFinishedTournaments(await tournamentSources());
+if (isUnavailable(tournaments)) return failedPage();
+setPublicCache(Astro.response.headers);
 
 const tournamentIsActive = hasActiveTournament();
 ---
@@ -52,9 +69,9 @@ const tournamentIsActive = hasActiveTournament();
 
       <div class:list={["space-y-4", { "mt-4": tournamentIsActive }]}>
         {
-          registry.map(torneo => (
+          tournaments.map(torneo => (
             <a
-              href={`/torneos/${torneo.slug}`}
+              href={`/torneos/${torneo.slug}/`}
               class="border-border bg-muted/30 hover:border-accent relative block min-h-44 overflow-hidden rounded-2xl border p-6 transition hover:shadow-md"
             >
               <img
