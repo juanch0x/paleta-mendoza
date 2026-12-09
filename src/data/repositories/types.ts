@@ -117,6 +117,45 @@ export interface ArchivedTournamentRepository {
 }
 
 /**
+ * A finished tournament without its matches: what periods
+ * (`buildPeriodViews`) and the public profile rule (`hasPublicProfile`) read.
+ * `partidos` holds only the first match's date, which is all
+ * `tournamentDate` reads, or nothing when no match is dated.
+ */
+export type TournamentOutline = {
+  slug: string;
+  nombre: string;
+  edition: string;
+  partidos: { fecha: string }[];
+  /** The two player slugs of each pair the outline was read with. */
+  parejas: { jugadores: [string, string] }[];
+};
+
+/**
+ * What the public player and statistics pages read, so each page reads only
+ * what it shows: outlines to resolve periods and public profiles, then the
+ * full records of the period shown. Outlines come newest first, in `list()`
+ * order.
+ */
+export interface PublicTournamentRepository {
+  /**
+   * Every finished tournament as an outline. `parejas` lists every pair with
+   * `withPlayers`, and is empty otherwise.
+   */
+  outlines(options?: { withPlayers?: boolean }): Promise<TournamentOutline[]>;
+  /**
+   * The finished tournaments the player with this slug played, as outlines
+   * whose `parejas` are that player's own pairs.
+   */
+  outlinesOf(playerSlug: string): Promise<TournamentOutline[]>;
+  /**
+   * The finished tournaments with these slugs, in full, in the order given.
+   * Unknown or not finished slugs are left out.
+   */
+  records(slugs: readonly string[]): Promise<ArchiveRecord[]>;
+}
+
+/**
  * A finished tournament without its pairs and matches, as the `/torneos`
  * list and a tournament page's server shell show it.
  */

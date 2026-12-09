@@ -18,6 +18,13 @@ import { buildPlayerStats } from "../../domain/player-record";
 import { buildStandings } from "../../domain/standings";
 import { findFinishProblems } from "../../domain/tournament-finish";
 import type { Participante } from "../../domain/types";
+import {
+  listOnDemandPaths,
+  listPublicPlayers,
+  resolveProfilePage,
+  resolveStatisticsPage,
+  type PublicSources,
+} from "../../server/public/pages";
 import { createMigratedLocalD1 } from "../../tests/local-d1";
 import {
   createD1ArchivedTournamentRepository,
@@ -26,6 +33,7 @@ import {
 } from "./d1";
 import { EXPECTED_PAIR_NAME_CHANGES } from "./expected-pair-name-changes";
 import { jsonArchivedTournamentRepository } from "./json";
+import { createInMemoryTournamentRepository } from "./memory";
 import { listStaticClubs } from "./static";
 import type { ArchiveRecord, Category } from "./types";
 
@@ -297,5 +305,61 @@ describe(`ArchivedTournamentRepository parity (JSON and D1, ${hasPreviewPlayers 
         findArchivePlayerProblems(fromJson[i], { players, categories })
       );
     }
+  });
+
+  // The player and statistics pages read outlines and then only the records
+  // of the period shown (issue 16). Every page must come out as it does from
+  // the whole list.
+  describe("the public player and statistics pages", () => {
+    const sourcesOver = (
+      archives: PublicSources["archives"]
+    ): PublicSources => ({
+      players: { list: async () => players },
+      categories: { list: async () => categories },
+      archives,
+    });
+    let d1: PublicSources;
+    let memory: PublicSources;
+    let paths: string[];
+
+    beforeAll(async () => {
+      d1 = sourcesOver(createD1ArchivedTournamentRepository(proxy.env.DB));
+      memory = sourcesOver(createInMemoryTournamentRepository(fromD1));
+      paths = (await listOnDemandPaths(d1, {
+        statisticsPublished: true,
+      })) as string[];
+    });
+
+    it("lists the same players and sitemap paths as the whole list gives", async () => {
+      expect(await listPublicPlayers(d1)).toEqual(
+        await listPublicPlayers(memory)
+      );
+      expect(paths).toEqual(
+        await listOnDemandPaths(memory, { statisticsPublished: true })
+      );
+      expect(paths.length).toBeGreaterThan(players.length);
+    });
+
+    it("resolves every profile and statistics page of the sitemap as the whole list does", async () => {
+      for (const path of paths) {
+        const [section, first, ...rest] = path.split("/").filter(Boolean);
+        const resolve = (sources: PublicSources) =>
+          section === "jugadores"
+            ? first === undefined
+              ? listPublicPlayers(sources)
+              : resolveProfilePage(sources, {
+                  id: first,
+                  periodo: rest.join("/") || undefined,
+                })
+            : resolveStatisticsPage(
+                sources,
+                [first, ...rest].filter(Boolean).join("/") || undefined,
+                { published: true }
+              );
+        const page = await resolve(d1);
+        expect(page, path).not.toMatchObject({ kind: "not-found" });
+        expect(page, path).toEqual(await resolve(memory));
+      }
+    });
   });
 });

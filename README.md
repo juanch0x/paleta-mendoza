@@ -438,7 +438,12 @@ both rule sets (`validateArchiveWithPlayers`).
 `/sitemap-jugadores.xml` render on demand in the Worker and read players,
 categories and the finished tournaments from D1 (`src/server/public/`), with
 no per-isolate memo, so a correction to a finished tournament shows without a
-deploy. An unknown player, period or category answers 404, and so does a
+deploy. Each page reads only what it shows: tournament outlines (name and
+first match date, no match; `outlines`, `outlinesOf`) to resolve periods and
+public profiles, then the pairs and matches of the period shown only
+(`records`). Statistics read one year at most; a profile reads the
+tournaments its player played; `/jugadores`, `registro.json` and the sitemap
+read no match. An unknown player, period or category answers 404, and so does a
 player without a public profile (no official category entry and no
 federation tournament, `src/domain/public-profile.ts`). The pages answer only
 at their trailing-slash URL (`/jugadores/<slug>/`) and redirect the other form

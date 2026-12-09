@@ -11,7 +11,12 @@ const failingSources = vi.hoisted(
   (): PublicSources => ({
     players: { list: () => Promise.reject(new Error("D1_ERROR: detail")) },
     categories: { list: () => Promise.reject(new Error("D1_ERROR: detail")) },
-    archives: { list: async () => [] },
+    archives: {
+      list: async () => [],
+      outlines: async () => [],
+      outlinesOf: async () => [],
+      records: async () => [],
+    },
   })
 );
 vi.mock("@/server/public/sources", () => ({

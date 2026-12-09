@@ -4,8 +4,10 @@ import {
   eq,
   exists,
   gt,
+  inArray,
   not,
   notExists,
+  or,
   sql,
   type SQL,
 } from "drizzle-orm";
@@ -52,6 +54,8 @@ import type {
   FinishedTournamentRepository,
   PlayerAdminRepository,
   PlayerRepository,
+  PublicTournamentRepository,
+  TournamentOutline,
   TournamentSummary,
 } from "./types.js";
 
@@ -427,7 +431,9 @@ export function createD1PlayerAdminRepository(
  */
 export function createD1ArchivedTournamentRepository(
   database: D1Database
-): ArchivedTournamentRepository & FinishedTournamentRepository {
+): ArchivedTournamentRepository &
+  FinishedTournamentRepository &
+  PublicTournamentRepository {
   const db = drizzle(database);
   const player1 = alias(players, "player_1");
   const player2 = alias(players, "player_2");
@@ -596,7 +602,100 @@ export function createD1ArchivedTournamentRepository(
     });
   }
 
+  /**
+   * Outlines of the finished tournaments that match `where`, newest first,
+   * in at most two queries: the tournaments with their first match date (an
+   * indexed `min()` per tournament, no match rows), and, with `withPairs`, the
+   * players of their pairs (only those that match `withPairs.only`, if given).
+   */
+  async function readOutlines(
+    where: SQL,
+    withPairs: false | { only?: SQL }
+  ): Promise<TournamentOutline[]> {
+    const tournamentQuery = db
+      .select({
+        id: tournaments.id,
+        slug: tournaments.slug,
+        name: tournaments.name,
+        // Written out: in a one-table select Drizzle leaves column names
+        // unqualified, so `tournaments.id` would bind to `matches.id`.
+        firstMatch: sql<string | null>`${sql.raw(
+          `(SELECT min("scheduled_at") FROM "matches" WHERE "matches"."tournament_id" = "tournaments"."id")`
+        )}`.as("first_match"),
+      })
+      .from(tournaments)
+      .where(where);
+    const [tournamentRows, pairRows] = withPairs
+      ? await db.batch([
+          tournamentQuery,
+          db
+            .select({
+              tournamentId: pairs.tournamentId,
+              slug1: sql<string>`${player1.slug}`.as("slug_1"),
+              slug2: sql<string>`${player2.slug}`.as("slug_2"),
+            })
+            .from(pairs)
+            .innerJoin(tournaments, eq(tournaments.id, pairs.tournamentId))
+            .innerJoin(player1, eq(player1.id, pairs.player1Id))
+            .innerJoin(player2, eq(player2.id, pairs.player2Id))
+            .where(and(where, withPairs.only))
+            .orderBy(asc(pairs.id)),
+        ])
+      : [await tournamentQuery, []];
+
+    const parejasBy = new Map<number, TournamentOutline["parejas"]>();
+    for (const { tournamentId, slug1, slug2 } of pairRows) {
+      const list = parejasBy.get(tournamentId) ?? [];
+      list.push({ jugadores: [slug1, slug2] });
+      parejasBy.set(tournamentId, list);
+    }
+
+    return tournamentRows
+      .map(row => {
+        // The first match's date, as `tournamentDate` takes it from `fecha`.
+        const fecha = row.firstMatch?.slice(0, 10);
+        const outline: TournamentOutline = {
+          slug: row.slug,
+          nombre: row.name,
+          edition: editionOf(row.name),
+          partidos: fecha ? [{ fecha }] : [],
+          parejas: parejasBy.get(row.id) ?? [],
+        };
+        return { outline, date: fecha };
+      })
+      .sort((a, b) => newestFirst(a.outline, b.outline, a.date, b.date))
+      .map(({ outline }) => outline);
+  }
+
+  /** Whether a pair has the player with this slug. */
+  const pairOf = (playerSlug: string) => {
+    const id = sql<number>`(SELECT ${players.id} FROM ${players} WHERE ${players.slug} = ${playerSlug})`;
+    return or(eq(pairs.player1Id, id), eq(pairs.player2Id, id))!;
+  };
+
   return {
+    async outlines({ withPlayers = false } = {}) {
+      return readOutlines(finished, withPlayers && {});
+    },
+    async outlinesOf(playerSlug) {
+      const played = inArray(
+        tournaments.id,
+        db
+          .select({ id: pairs.tournamentId })
+          .from(pairs)
+          .where(pairOf(playerSlug))
+      );
+      return readOutlines(and(finished, played)!, { only: pairOf(playerSlug) });
+    },
+    async records(slugs) {
+      if (slugs.length === 0) return [];
+      const bySlug = new Map(
+        (await read(and(finished, inArray(tournaments.slug, [...slugs]))!)).map(
+          record => [record.slug, record]
+        )
+      );
+      return slugs.flatMap(slug => bySlug.get(slug) ?? []);
+    },
     async list() {
       return (await read(finished))
         .map(record => ({ record, date: tournamentDate(record) }))

@@ -1,8 +1,12 @@
-import type { ArchivedTournament } from "./archived-tournament.js";
 import type { Player } from "./player.js";
 
-/** What the public profile rule needs from a federation tournament. */
-type FederationTournament = Pick<ArchivedTournament, "parejas">;
+/**
+ * What the public profile rule needs from a federation tournament: the
+ * players of its pairs.
+ */
+type FederationTournament = {
+  parejas: readonly { jugadores: readonly string[] }[];
+};
 
 /**
  * Whether `player` has a public profile (ADR 0001): they have an official

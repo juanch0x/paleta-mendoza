@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createInMemoryTournamentRepository } from "../../data/repositories/memory";
 import type { ArchiveRecord, Category } from "../../data/repositories/types";
 import type { ArchivedPareja } from "../../domain/archived-tournament";
 import type { Player } from "../../domain/player";
@@ -85,7 +86,7 @@ const archives = [
 const sources: PublicSources = {
   players: { list: async () => players },
   categories: { list: async () => categories },
-  archives: { list: async () => archives },
+  archives: createInMemoryTournamentRepository(archives),
 };
 
 describe("listPublicPlayers", () => {
@@ -237,6 +238,54 @@ describe("listOnDemandPaths", () => {
             );
       expect(page.kind, path).not.toBe("not-found");
     }
+  });
+});
+
+describe("what each page reads in full", () => {
+  /** The sources, recording the slugs whose full records were read. */
+  const recording = () => {
+    const read: string[][] = [];
+    const repository = createInMemoryTournamentRepository(archives);
+    return {
+      read,
+      sources: {
+        ...sources,
+        archives: {
+          ...repository,
+          list: () => Promise.reject(new Error("list() is not for pages")),
+          records: async (slugs: readonly string[]) => {
+            read.push([...slugs]);
+            return repository.records(slugs);
+          },
+        },
+      } satisfies PublicSources,
+    };
+  };
+
+  it("the annual tables read only the tournaments of the period shown", async () => {
+    const { read, sources } = recording();
+    await resolveStatisticsPage(sources, "tercera/2025", { published: true });
+    expect(read).toEqual([["clausura-2025"]]);
+  });
+
+  it("a profile reads only the tournaments of the period shown", async () => {
+    const { read, sources } = recording();
+    await resolveProfilePage(sources, { id: "ana-alfa", periodo: "2026" });
+    expect(read).toEqual([["clausura-2026"]]);
+  });
+
+  it("the player list and the sitemap read no tournament in full", async () => {
+    const { read, sources } = recording();
+    await listPublicPlayers(sources);
+    await listOnDemandPaths(sources, { statisticsPublished: true });
+    expect(read).toEqual([]);
+  });
+
+  it("an unknown period reads no tournament in full", async () => {
+    const { read, sources } = recording();
+    await resolveStatisticsPage(sources, "tercera/1999", { published: true });
+    await resolveProfilePage(sources, { id: "ana-alfa", periodo: "1999" });
+    expect(read).toEqual([]);
   });
 });
 
