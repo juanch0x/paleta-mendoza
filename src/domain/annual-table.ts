@@ -22,8 +22,11 @@ export type TableFigures = {
   partidosPerdidos: number;
 };
 
+/** A player as a table row shows them: the profile link and the name. */
+export type TablePlayer = Pick<Player, "id" | "nombreOficial">;
+
 export type AnnualTableRow = TableFigures & {
-  player: Player;
+  player: TablePlayer;
   /** Rank among regular rows (ties share it); undefined for promoted rows. */
   puesto: number | undefined;
   /**
@@ -69,10 +72,15 @@ const addTableFigures = (into: TableFigures, from: TableFigures) => {
 
 /** A player's figures under one category and position, before ranking. */
 export type AnnualTableEntry = {
-  player: Player;
+  player: TablePlayer;
   categoria: string;
   posicion: Posicion;
   figures: TableFigures;
+  /**
+   * The player's official category at the end of the period (the last match
+   * date of its tournaments); undefined when none applies.
+   */
+  categoriaFinal: string | undefined;
 };
 
 /**
@@ -93,11 +101,7 @@ export function buildAnnualTables(
   tournaments: readonly ArchivedTournament[],
   categories: readonly OrderedCategory[]
 ): AnnualTable[] {
-  return annualTablesOf(
-    annualTableEntries(players, tournaments),
-    latestEndDate(tournaments),
-    categories
-  );
+  return annualTablesOf(annualTableEntries(players, tournaments), categories);
 }
 
 /**
@@ -112,6 +116,7 @@ export function annualTableEntries(
 ): AnnualTableEntry[] {
   const entries = new Map<string, AnnualTableEntry>();
   const byId = new Map(players.map(p => [p.id, p]));
+  const periodEnd = latestEndDate(tournaments);
 
   for (const tournament of tournaments) {
     const fecha = tournamentDate(tournament);
@@ -126,10 +131,11 @@ export function annualTableEntries(
 
         const key = `${pareja.categoria}|${posicion.posicion}|${id}`;
         const entry = entries.get(key) ?? {
-          player,
+          player: { id: player.id, nombreOficial: player.nombreOficial },
           categoria: pareja.categoria,
           posicion: posicion.posicion,
           figures: emptyTableFigures(),
+          categoriaFinal: periodEnd && categoryOn(player, periodEnd)?.categoria,
         };
         entries.set(key, entry);
         addTableFigures(entry.figures, figures);
@@ -141,12 +147,11 @@ export function annualTableEntries(
 
 /**
  * The annual tables of these entries: one per category and position, rows
- * ranked, promoted rows (official category on `periodEnd` higher than the
- * table's) unranked. Ordered by `categories`, then delanteros first.
+ * ranked, promoted rows (`categoriaFinal` higher than the table's) unranked.
+ * Ordered by `categories`, then delanteros first.
  */
 export function annualTablesOf(
   entries: readonly AnnualTableEntry[],
-  periodEnd: string | undefined,
   categories: readonly OrderedCategory[]
 ): AnnualTable[] {
   const tables = new Map<string, AnnualTable>();
@@ -158,15 +163,13 @@ export function annualTablesOf(
       filas: [],
     };
     tables.set(key, table);
-    const finalCategory =
-      periodEnd && categoryOn(entry.player, periodEnd)?.categoria;
     table.filas.push({
       player: entry.player,
       ...entry.figures,
       puesto: undefined,
       ascendio:
-        !!finalCategory &&
-        isLowerCategory(entry.categoria, finalCategory, categories),
+        !!entry.categoriaFinal &&
+        isLowerCategory(entry.categoria, entry.categoriaFinal, categories),
     });
   }
 

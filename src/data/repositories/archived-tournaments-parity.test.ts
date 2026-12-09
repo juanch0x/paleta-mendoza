@@ -30,10 +30,14 @@ import {
   createD1ArchivedTournamentRepository,
   createD1CategoryRepository,
   createD1PlayerRepository,
+  createD1PublicReads,
 } from "./d1";
 import { EXPECTED_PAIR_NAME_CHANGES } from "./expected-pair-name-changes";
 import { jsonArchivedTournamentRepository } from "./json";
-import { createInMemoryTournamentRepository } from "./memory";
+import {
+  createInMemoryPublicReads,
+  createInMemoryTournamentRepository,
+} from "./memory";
 import { listStaticClubs } from "./static";
 import type { ArchiveRecord, Category } from "./types";
 
@@ -312,19 +316,27 @@ describe(`ArchivedTournamentRepository parity (JSON and D1, ${hasPreviewPlayers 
   // the whole list.
   describe("the public player and statistics pages", () => {
     const sourcesOver = (
-      archives: PublicSources["archives"]
+      archives: PublicSources["archives"],
+      pages: PublicSources["pages"]
     ): PublicSources => ({
       players: { list: async () => players },
       categories: { list: async () => categories },
       archives,
+      pages,
     });
     let d1: PublicSources;
     let memory: PublicSources;
     let paths: string[];
 
     beforeAll(async () => {
-      d1 = sourcesOver(createD1ArchivedTournamentRepository(proxy.env.DB));
-      memory = sourcesOver(createInMemoryTournamentRepository(fromD1, players));
+      d1 = sourcesOver(
+        createD1ArchivedTournamentRepository(proxy.env.DB),
+        createD1PublicReads(proxy.env.DB)
+      );
+      memory = sourcesOver(
+        createInMemoryTournamentRepository(fromD1),
+        createInMemoryPublicReads({ records: fromD1, players, categories })
+      );
       paths = (await listOnDemandPaths(d1, {
         statisticsPublished: true,
       })) as string[];
@@ -359,6 +371,31 @@ describe(`ArchivedTournamentRepository parity (JSON and D1, ${hasPreviewPlayers 
         const page = await resolve(d1);
         expect(page, path).not.toMatchObject({ kind: "not-found" });
         expect(page, path).toEqual(await resolve(memory));
+        // A profile's figures, aggregated per pair, are the record the
+        // tournaments in full give.
+        if (page && "kind" in page && page.kind === "profile") {
+          const torneos = page.view.torneos.map(
+            ({ slug }) => fromD1.find(record => record.slug === slug)!
+          );
+          const [whole] = buildPlayerStats([page.player], torneos, categories);
+          expect(page.stats, path).toEqual({
+            titulos: whole.titulos,
+            subcampeonatos: whole.subcampeonatos,
+            historial: whole.historial,
+          });
+        }
+        // A statistics page's tables, aggregated in the store, are the ones
+        // the tournaments in full give.
+        if (page && "kind" in page && page.kind === "statistics") {
+          const torneos = page.view.torneos.map(
+            ({ slug }) => fromD1.find(record => record.slug === slug)!
+          );
+          expect(page.tables, path).toEqual(
+            buildAnnualTables(players, torneos, categories).filter(
+              table => table.categoria === page.categoria
+            )
+          );
+        }
       }
     });
   });

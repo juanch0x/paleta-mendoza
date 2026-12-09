@@ -17,7 +17,12 @@ const failingSources = vi.hoisted(
       outlinesOf: async () => [],
       playerSlugs: async () => [],
       records: async () => [],
-      annualFigures: async () => ({ filas: [], periodEnd: undefined }),
+    },
+    pages: {
+      statistics: () => Promise.reject(new Error("D1_ERROR: detail")),
+      annualFigures: () => Promise.reject(new Error("D1_ERROR: detail")),
+      profile: () => Promise.reject(new Error("D1_ERROR: detail")),
+      sitemap: () => Promise.reject(new Error("D1_ERROR: detail")),
     },
   })
 );

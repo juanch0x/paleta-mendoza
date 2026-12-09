@@ -8,7 +8,6 @@ import {
   buildOfficialProfile,
   describeCategoryChange,
 } from "@/domain/player-official";
-import { buildPlayerStats } from "@/domain/player-record";
 import { isoYear } from "@/domain/archived-tournament";
 import { setPublicCache } from "@/server/public/cache";
 import { resolveProfilePage } from "@/server/public/pages";
@@ -28,8 +27,7 @@ const page = await resolveProfilePage(await publicSources(), Astro.params);
 if (page.kind === "not-found") return notFoundPage();
 if (page.kind === "unavailable") return failedPage();
 setPublicCache(Astro.response.headers);
-const { player, view, categories } = page;
-const [stats] = buildPlayerStats([player], view.torneos, categories);
+const { player, view, categories, stats } = page;
 const { historial } = stats;
 
 // Official category and position as of the request date in Mendoza.

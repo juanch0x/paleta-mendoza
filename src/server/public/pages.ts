@@ -1,35 +1,30 @@
 import type {
   ArchivedTournamentRepository,
-  ArchiveRecord,
   Category,
   CategoryRepository,
   PlayerRepository,
+  PublicPageReads,
   PublicTournamentRepository,
   TournamentOutline,
 } from "../../data/repositories/types";
-import {
-  annualTablesOf,
-  type AnnualTable,
-  type AnnualTableEntry,
-} from "../../domain/annual-table";
+import { annualTablesOf, type AnnualTable } from "../../domain/annual-table";
+import { tournamentYear } from "../../domain/archived-tournament";
 import { categorySlug } from "../../domain/categories";
 import { buildPeriodViews, type PeriodView } from "../../domain/period-filters";
 import type { Player } from "../../domain/player";
-import {
-  hasPublicProfile,
-  publicPlayers,
-  publicPlayersAmong,
-} from "../../domain/public-profile";
+import { historialOf, type PlayerHistorial } from "../../domain/player-record";
+import { publicPlayersAmong } from "../../domain/public-profile";
 
 /**
- * What the public player pages read: players, categories and the finished
- * tournaments, all from D1. Pages pass the D1 repositories (see `./sources`);
- * tests pass in-memory ones.
+ * What the public player pages read, all from D1: players, categories and
+ * the finished tournaments, plus `pages`, the reads shaped for each page.
+ * Pages pass the D1 adapters (see `./sources`); tests pass in-memory ones.
  */
 export type PublicSources = {
   players: PlayerRepository;
   categories: CategoryRepository;
   archives: ArchivedTournamentRepository & PublicTournamentRepository;
+  pages: PublicPageReads;
 };
 
 /** The URL names nothing: the page answers 404. */
@@ -62,34 +57,10 @@ export function isUnavailable(value: object): value is Unavailable {
 }
 
 /**
- * `view` with its outlines replaced by the full records of the same
- * tournaments, in the same order: the only tournaments a page reads in full.
- */
-async function withRecords(
-  sources: PublicSources,
-  view: PeriodView<TournamentOutline>
-): Promise<PeriodView<ArchiveRecord>> {
-  const torneos = await sources.archives.records(
-    view.torneos.map(torneo => torneo.slug)
-  );
-  return { ...view, torneos };
-}
-
-/** The tournaments `player` played, in the order given. */
-function tournamentsOf(
-  player: Player,
-  outlines: readonly TournamentOutline[]
-): TournamentOutline[] {
-  return outlines.filter(tournament =>
-    tournament.parejas.some(pareja => pareja.jugadores.includes(player.id))
-  );
-}
-
-/**
  * Every period view of a profile, the default (path "") first, over the
  * outlines of the tournaments the player played.
  */
-function profileViews(player: Player, played: readonly TournamentOutline[]) {
+function profileViews(played: readonly TournamentOutline[]) {
   return buildPeriodViews(played, { todosLosAnios: true, porTorneo: true });
 }
 
@@ -109,43 +80,62 @@ export async function listPublicPlayers(
   return publicPlayersAmong(players, new Set(played));
 }
 
+/** A player's titles, runner-up places and record over the period shown. */
+export type ProfileStats = {
+  titulos: number;
+  subcampeonatos: number;
+  historial: PlayerHistorial;
+};
+
 export type ProfilePage = {
   kind: "profile";
   player: Player;
-  view: PeriodView<ArchiveRecord>;
+  view: PeriodView<TournamentOutline>;
   categories: Category[];
+  stats: ProfileStats;
 };
 
 /**
  * The profile at `/jugadores/<id>[/<periodo>]`. Not found when no player has
  * that slug, the player has no public profile, or the period is not one of
- * the player's period views; unavailable when the data cannot be read. Only
- * the tournaments of the period shown are read in full.
+ * the player's period views; unavailable when the data cannot be read. The
+ * store sends the player's figures per pair and tournament, never a match;
+ * the page keeps those of the period shown.
  */
 export async function resolveProfilePage(
   sources: PublicSources,
   params: { id?: string; periodo?: string }
 ): Promise<ProfilePage | NotFound | Unavailable> {
-  const id = params.id ?? "";
-  const loaded = await load(() =>
-    Promise.all([
-      sources.players.list(),
-      sources.archives.outlinesOf(id),
-      sources.categories.list(),
-    ])
-  );
+  const loaded = await load(() => sources.pages.profile(params.id ?? ""));
   if (isUnavailable(loaded)) return loaded;
-  const [players, played, categories] = loaded;
-
-  const player = players.find(candidate => candidate.id === params.id);
-  if (!player || !hasPublicProfile(player, played)) return NOT_FOUND;
+  const { player, played, categories, records } = loaded;
+  // `played` lists only the tournaments the player played in.
+  const playedAny = new Set(played.length ? [player?.id ?? ""] : []);
+  if (!player || !publicPlayersAmong([player], playedAny).length)
+    return NOT_FOUND;
 
   const path = params.periodo ?? "";
-  const outlineView = profileViews(player, played).find(v => v.path === path);
-  if (!outlineView) return NOT_FOUND;
-  const view = await load(() => withRecords(sources, outlineView));
-  if (isUnavailable(view)) return view;
-  return { kind: "profile", player, view, categories };
+  const view = profileViews(played).find(v => v.path === path);
+  if (!view) return NOT_FOUND;
+  const years = new Map(
+    view.torneos.map(torneo => [torneo.slug, tournamentYear(torneo)])
+  );
+  const historial = historialOf(
+    records.flatMap(record =>
+      years.has(record.torneo)
+        ? [{ ...record, anio: years.get(record.torneo) }]
+        : []
+    ),
+    categories
+  );
+  const { titulos, subcampeonatos } = historial.total;
+  return {
+    kind: "profile",
+    player,
+    view,
+    categories,
+    stats: { titulos, subcampeonatos, historial },
+  };
 }
 
 export type StatisticsPage = {
@@ -158,13 +148,20 @@ export type StatisticsPage = {
   tables: AnnualTable[];
 };
 
+/** Whether two lists hold the same strings, in any order. */
+const sameSet = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length &&
+  [...a].sort().join("\n") === [...b].sort().join("\n");
+
 /**
  * The annual tables at `/estadisticas[/<categoria>[/<periodo>]]`.
  * `/estadisticas` shows the highest category of the latest period. Not found
  * when the page is unpublished, or the category or period is unknown;
  * unavailable when the data cannot be read. No tournament is read in full:
- * D1 aggregates the shown category's figures over the period's tournaments
- * (`annualFigures`), and only ranking happens here.
+ * the store aggregates the shown category's figures, one row per player, in
+ * the same round trip as the periods and categories (`statistics`). Only
+ * when that guess is not the period and category resolved here does the
+ * page ask for them again (`annualFigures`).
  */
 export async function resolveStatisticsPage(
   sources: PublicSources,
@@ -172,24 +169,19 @@ export async function resolveStatisticsPage(
   { published }: { published: boolean }
 ): Promise<StatisticsPage | NotFound | Unavailable> {
   if (!published) return NOT_FOUND;
+  const [first, ...rest] = slug?.split("/") ?? [];
+  const path = rest.join("/");
   const loaded = await load(() =>
-    Promise.all([
-      sources.players.list(),
-      sources.archives.outlines(),
-      sources.categories.list(),
-    ])
+    sources.pages.statistics({ categoria: first, periodo: path })
   );
   if (isUnavailable(loaded)) return loaded;
-  const [players, outlines, categories] = loaded;
+  const { outlines, categories, guess } = loaded;
   const categorias = categories.map(category => category.name);
 
   let categoria: string | undefined = categorias[0];
-  let path = "";
   if (slug !== undefined) {
-    const [first, ...rest] = slug.split("/");
     categoria = categorias.find(name => categorySlug(name) === first);
     if (!categoria) return NOT_FOUND;
-    path = rest.join("/");
   }
 
   const view = buildPeriodViews(outlines).find(v => v.path === path);
@@ -197,22 +189,14 @@ export async function resolveStatisticsPage(
   if (categoria === undefined)
     return { kind: "statistics", view, categorias, categoria, tables: [] };
 
+  const slugs = view.torneos.map(torneo => torneo.slug);
   const shown = categoria;
-  const figures = await load(() =>
-    sources.archives.annualFigures(
-      view.torneos.map(torneo => torneo.slug),
-      shown
-    )
-  );
-  if (isUnavailable(figures)) return figures;
-  const byId = new Map(players.map(player => [player.id, player]));
-  const entries = figures.filas.flatMap(({ jugador, posicion, figures }) => {
-    const player = byId.get(jugador);
-    return player
-      ? [{ player, categoria: shown, posicion, figures } as AnnualTableEntry]
-      : [];
-  });
-  const tables = annualTablesOf(entries, figures.periodEnd, categories);
+  const filas =
+    guess.categoria === categoria && sameSet(guess.slugs, slugs)
+      ? guess.filas
+      : await load(() => sources.pages.annualFigures(slugs, shown));
+  if (isUnavailable(filas)) return filas;
+  const tables = annualTablesOf(filas, categories);
   return { kind: "statistics", view, categorias, categoria, tables };
 }
 
@@ -221,28 +205,28 @@ export async function resolveStatisticsPage(
  * every public profile in every period, and `/estadisticas/` in every
  * category and period (none while statistics are unpublished). Paths end in
  * a slash, as the pages are served. Unavailable when the data cannot be read.
- * Reads no match.
+ * Reads no pair and no match: only who played which tournament.
  */
 export async function listOnDemandPaths(
   sources: PublicSources,
   { statisticsPublished }: { statisticsPublished: boolean }
 ): Promise<string[] | Unavailable> {
-  const loaded = await load(() =>
-    Promise.all([
-      sources.players.list(),
-      sources.archives.outlines({ withPlayers: true }),
-      sources.categories.list(),
-    ])
-  );
+  const loaded = await load(() => sources.pages.sitemap());
   if (isUnavailable(loaded)) return loaded;
-  const [players, outlines, categories] = loaded;
+  const { players, outlines, played, categories } = loaded;
   const withSlash = (...segments: string[]) =>
     `/${segments.filter(Boolean).join("/")}/`;
 
-  const profiles = publicPlayers(players, outlines).flatMap(player =>
-    profileViews(player, tournamentsOf(player, outlines)).map(view =>
-      withSlash("jugadores", player.id, view.path)
-    )
+  const playedBy = new Map<string, Set<string>>();
+  for (const [player, torneo] of played) {
+    const set = playedBy.get(player) ?? new Set();
+    set.add(torneo);
+    playedBy.set(player, set);
+  }
+  const profiles = players.flatMap(id =>
+    profileViews(
+      outlines.filter(outline => playedBy.get(id)?.has(outline.slug))
+    ).map(view => withSlash("jugadores", id, view.path))
   );
   const statistics = statisticsPublished
     ? [

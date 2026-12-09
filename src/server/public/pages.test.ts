@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createInMemoryTournamentRepository } from "../../data/repositories/memory";
+import {
+  createInMemoryPublicReads,
+  createInMemoryTournamentRepository,
+} from "../../data/repositories/memory";
 import type { ArchiveRecord, Category } from "../../data/repositories/types";
 import type { ArchivedPareja } from "../../domain/archived-tournament";
 import type { Player } from "../../domain/player";
@@ -86,7 +89,8 @@ const archives = [
 const sources: PublicSources = {
   players: { list: async () => players },
   categories: { list: async () => categories },
-  archives: createInMemoryTournamentRepository(archives, players),
+  archives: createInMemoryTournamentRepository(archives),
+  pages: createInMemoryPublicReads({ records: archives, players, categories }),
 };
 
 describe("listPublicPlayers", () => {
@@ -241,70 +245,113 @@ describe("listOnDemandPaths", () => {
   });
 });
 
-describe("what each page reads in full", () => {
-  /** The sources, recording the slugs whose full records were read. */
+describe("what each page reads", () => {
+  /**
+   * The sources, recording each page read. The tournament repository is
+   * off limits to these pages, except who played for the player list.
+   */
   const recording = () => {
-    const read: string[][] = [];
-    const repository = createInMemoryTournamentRepository(archives, players);
+    const calls: string[] = [];
+    const pages = createInMemoryPublicReads({
+      records: archives,
+      players,
+      categories,
+    });
+    const refuse = () => Promise.reject(new Error("not for these pages"));
     return {
-      read,
+      calls,
       sources: {
         ...sources,
         archives: {
-          ...repository,
-          list: () => Promise.reject(new Error("list() is not for pages")),
-          records: async (slugs: readonly string[]) => {
-            read.push([...slugs]);
-            return repository.records(slugs);
+          list: refuse,
+          outlines: refuse,
+          outlinesOf: refuse,
+          records: refuse,
+          playerSlugs: sources.archives.playerSlugs,
+        },
+        pages: {
+          statistics: async request => {
+            calls.push(`statistics ${request.categoria} "${request.periodo}"`);
+            return pages.statistics(request);
+          },
+          annualFigures: async (slugs, categoria) => {
+            calls.push(`annualFigures ${slugs.join(",")} ${categoria}`);
+            return pages.annualFigures(slugs, categoria);
+          },
+          profile: async slug => {
+            calls.push(`profile ${slug}`);
+            return pages.profile(slug);
+          },
+          sitemap: async () => {
+            calls.push("sitemap");
+            return pages.sitemap();
           },
         },
       } satisfies PublicSources,
     };
   };
 
-  it("the annual tables read no tournament in full, only the shown category's figures over the period", async () => {
-    const { read, sources } = recording();
-    const asked: [string[], string][] = [];
-    const figures: PublicSources = {
+  it("the annual tables read once when the guessed period and category are the ones shown", async () => {
+    const { calls, sources } = recording();
+    await resolveStatisticsPage(sources, "tercera/2025", { published: true });
+    await resolveStatisticsPage(sources, undefined, { published: true });
+    expect(calls).toEqual([
+      'statistics tercera "2025"',
+      'statistics undefined ""',
+    ]);
+  });
+
+  it("the annual tables ask for the figures again when the guess is not the period shown", async () => {
+    const { calls, sources } = recording();
+    const wrong: PublicSources = {
       ...sources,
-      archives: {
-        ...sources.archives,
-        annualFigures: async (slugs, categoria) => {
-          asked.push([[...slugs], categoria]);
-          return sources.archives.annualFigures(slugs, categoria);
-        },
+      pages: {
+        ...sources.pages,
+        statistics: async request => ({
+          ...(await sources.pages.statistics(request)),
+          guess: { categoria: "Tercera", slugs: ["otro"], filas: [] },
+        }),
       },
     };
-    await resolveStatisticsPage(figures, "tercera/2025", { published: true });
-    expect(read).toEqual([]);
-    expect(asked).toEqual([[["clausura-2025"], "Tercera"]]);
+    const page = await resolveStatisticsPage(wrong, "tercera/2025", {
+      published: true,
+    });
+    expect(calls).toEqual([
+      'statistics tercera "2025"',
+      "annualFigures clausura-2025 Tercera",
+    ]);
+    expect(page).toEqual(
+      await resolveStatisticsPage(sources, "tercera/2025", { published: true })
+    );
   });
 
-  it("a profile reads only the tournaments of the period shown", async () => {
-    const { read, sources } = recording();
+  it("a profile and the sitemap read once each, and no tournament", async () => {
+    const { calls, sources } = recording();
     await resolveProfilePage(sources, { id: "ana-alfa", periodo: "2026" });
-    expect(read).toEqual([["clausura-2026"]]);
-  });
-
-  it("the player list and the sitemap read no tournament in full", async () => {
-    const { read, sources } = recording();
-    await listPublicPlayers(sources);
     await listOnDemandPaths(sources, { statisticsPublished: true });
-    expect(read).toEqual([]);
+    await listPublicPlayers(sources);
+    expect(calls).toEqual(["profile ana-alfa", "sitemap"]);
   });
 
-  it("an unknown period reads no tournament in full", async () => {
-    const { read, sources } = recording();
+  it("an unknown period reads nothing more", async () => {
+    const { calls, sources } = recording();
     await resolveStatisticsPage(sources, "tercera/1999", { published: true });
     await resolveProfilePage(sources, { id: "ana-alfa", periodo: "1999" });
-    expect(read).toEqual([]);
+    expect(calls).toEqual(['statistics tercera "1999"', "profile ana-alfa"]);
   });
 });
 
 describe("when D1 fails", () => {
+  const fail = () => Promise.reject(new Error("D1_ERROR"));
   const failing: PublicSources = {
     ...sources,
-    players: { list: () => Promise.reject(new Error("D1_ERROR")) },
+    players: { list: fail },
+    pages: {
+      statistics: fail,
+      annualFigures: fail,
+      profile: fail,
+      sitemap: fail,
+    },
   };
   const unavailable = { kind: "unavailable" };
   let logged: ReturnType<typeof vi.spyOn>;

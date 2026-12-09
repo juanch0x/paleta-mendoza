@@ -1,12 +1,15 @@
-import {
-  annualTableEntries,
-  latestEndDate,
-} from "../../domain/annual-table.js";
+import { annualTableEntries } from "../../domain/annual-table.js";
 import { tournamentDate } from "../../domain/archived-tournament.js";
+import { categorySlug } from "../../domain/categories.js";
+import { buildPeriodViews } from "../../domain/period-filters.js";
 import type { Player } from "../../domain/player.js";
+import { playerPairRecords } from "../../domain/player-record.js";
+import { publicPlayersAmong } from "../../domain/public-profile.js";
 import type {
   ArchivedTournamentRepository,
   ArchiveRecord,
+  Category,
+  PublicPageReads,
   PublicTournamentRepository,
   TournamentOutline,
 } from "./types.js";
@@ -26,18 +29,31 @@ export function outlineOf(
   };
 }
 
+/** The tournaments with these slugs, in the order given. */
+const recordsWith = (
+  records: readonly ArchiveRecord[],
+  slugs: readonly string[]
+) => slugs.flatMap(slug => records.filter(r => r.slug === slug));
+
+/** The outlines of the tournaments `playerSlug` played, with their own pairs. */
+const outlinesPlayedBy = (
+  records: readonly ArchiveRecord[],
+  playerSlug: string
+) =>
+  records.flatMap(record => {
+    const own = record.parejas.filter(pareja =>
+      pareja.jugadores.includes(playerSlug)
+    );
+    return own.length ? [outlineOf(record, own)] : [];
+  });
+
 /**
  * Finished tournaments held in memory, already newest first: the reference
  * the D1 repository is tested against, and the tests' stand-in for it.
- * `players` is what `annualFigures` counts with (category history and
- * positions), as D1 reads it from its own tables.
  */
 export function createInMemoryTournamentRepository(
-  records: readonly ArchiveRecord[],
-  players: readonly Player[] = []
+  records: readonly ArchiveRecord[]
 ): ArchivedTournamentRepository & PublicTournamentRepository {
-  const recordsOf = (slugs: readonly string[]) =>
-    slugs.flatMap(slug => records.filter(r => r.slug === slug));
   return {
     async list() {
       return [...records];
@@ -48,12 +64,7 @@ export function createInMemoryTournamentRepository(
       );
     },
     async outlinesOf(playerSlug) {
-      return records.flatMap(record => {
-        const own = record.parejas.filter(pareja =>
-          pareja.jugadores.includes(playerSlug)
-        );
-        return own.length ? [outlineOf(record, own)] : [];
-      });
+      return outlinesPlayedBy(records, playerSlug);
     },
     async playerSlugs() {
       return [
@@ -65,19 +76,79 @@ export function createInMemoryTournamentRepository(
       ];
     },
     async records(slugs) {
-      return recordsOf(slugs);
+      return recordsWith(records, slugs);
+    },
+  };
+}
+
+/**
+ * The public page reads over data held in memory: the reference every
+ * adapter is tested against (contract tests), computed with the domain.
+ * `records` are the finished tournaments, newest first; `players` and
+ * `categories` are in their repositories' order.
+ */
+export function createInMemoryPublicReads({
+  records,
+  players,
+  categories,
+}: {
+  records: readonly ArchiveRecord[];
+  players: readonly Player[];
+  categories: readonly Category[];
+}): PublicPageReads {
+  const outlines = () => records.map(record => outlineOf(record, []));
+  const annualFigures = (slugs: readonly string[], categoria: string) =>
+    annualTableEntries(players, recordsWith(records, slugs)).filter(
+      entry => entry.categoria === categoria
+    );
+
+  return {
+    async statistics({ categoria: slug, periodo }) {
+      // The reference resolves the request exactly as the page does.
+      const categoria =
+        slug === undefined
+          ? categories[0]?.name
+          : categories.find(c => categorySlug(c.name) === slug)?.name;
+      const view = buildPeriodViews(outlines()).find(v => v.path === periodo);
+      const slugs = view?.torneos.map(torneo => torneo.slug) ?? [];
+      return {
+        outlines: outlines(),
+        categories: [...categories],
+        guess: {
+          categoria,
+          slugs,
+          filas: categoria === undefined ? [] : annualFigures(slugs, categoria),
+        },
+      };
     },
     async annualFigures(slugs, categoria) {
-      const tournaments = recordsOf(slugs);
+      return annualFigures(slugs, categoria);
+    },
+    async profile(playerSlug) {
       return {
-        filas: annualTableEntries(players, tournaments)
-          .filter(entry => entry.categoria === categoria)
-          .map(({ player, posicion, figures }) => ({
-            jugador: player.id,
-            posicion,
-            figures,
-          })),
-        periodEnd: latestEndDate(tournaments),
+        player: players.find(player => player.id === playerSlug),
+        played: outlinesPlayedBy(records, playerSlug).map(outline => ({
+          ...outline,
+          parejas: [],
+        })),
+        categories: [...categories],
+        records: playerPairRecords(playerSlug, records),
+      };
+    },
+    async sitemap() {
+      const played = records.flatMap(record =>
+        [...new Set(record.parejas.flatMap(pareja => pareja.jugadores))].map(
+          (player): [string, string] => [player, record.slug]
+        )
+      );
+      return {
+        players: publicPlayersAmong(
+          players,
+          new Set(played.map(([player]) => player))
+        ).map(player => player.id),
+        outlines: outlines(),
+        played,
+        categories: [...categories],
       };
     },
   };

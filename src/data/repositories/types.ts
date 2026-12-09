@@ -1,11 +1,8 @@
 import type { ClubId } from "../clubs.js";
 import type { ArchivedTournament } from "../../domain/archived-tournament.js";
-import type { TableFigures } from "../../domain/annual-table.js";
-import type {
-  CategoriaOficial,
-  Player,
-  Posicion,
-} from "../../domain/player.js";
+import type { AnnualTableEntry } from "../../domain/annual-table.js";
+import type { PairRecord } from "../../domain/player-record.js";
+import type { CategoriaOficial, Player } from "../../domain/player.js";
 import type {
   CategoryRow,
   OfficialWrites,
@@ -137,20 +134,9 @@ export type TournamentOutline = {
 };
 
 /**
- * The figures one category's annual tables rank, aggregated where the
- * tournaments are stored: one row per player and position, never a match.
- */
-export type AnnualFigures = {
-  filas: { jugador: string; posicion: Posicion; figures: TableFigures }[];
-  /** The last match date of the tournaments; undefined when none is dated. */
-  periodEnd: string | undefined;
-};
-
-/**
- * What the public player and statistics pages read, so each page reads only
- * what it shows: outlines to resolve periods and public profiles, then the
- * full records of the period shown. Outlines come newest first, in `list()`
- * order.
+ * Finished tournaments as outlines, slugs and full records. Outlines come
+ * newest first, in `list()` order. The public pages read through
+ * `PublicPageReads` instead; `/jugadores` still reads `playerSlugs`.
  */
 export interface PublicTournamentRepository {
   /**
@@ -170,15 +156,78 @@ export interface PublicTournamentRepository {
    * Unknown or not finished slugs are left out.
    */
   records(slugs: readonly string[]): Promise<ArchiveRecord[]>;
+}
+
+/**
+ * The statistics page's request, as the URL names it: a category slug
+ * (undefined for the first category) and a period path ("" for the default).
+ */
+export type StatisticsRequest = {
+  categoria: string | undefined;
+  periodo: string;
+};
+
+/** What the statistics page reads, in one round trip where the store allows. */
+export type StatisticsReads = {
+  /** Every finished tournament, newest first, without pairs. */
+  outlines: TournamentOutline[];
+  categories: Category[];
   /**
-   * The annual table figures of `categoria` over the finished tournaments
-   * with these slugs, counted as `annualTableEntries` counts them (the
-   * official category on the tournament date, the position of its year).
+   * The annual table rows of the category and tournaments the request most
+   * likely names, read in the same round trip. The page resolves the
+   * request itself and uses these rows only when `categoria` and `slugs`
+   * match; otherwise it asks `annualFigures`.
+   */
+  guess: {
+    categoria: string | undefined;
+    slugs: string[];
+    filas: AnnualTableEntry[];
+  };
+};
+
+/** What a profile page reads, in one round trip where the store allows. */
+export type ProfileReads = {
+  /** The player with this slug, with their category and position history. */
+  player: Player | undefined;
+  /** The finished tournaments they played, newest first, without pairs. */
+  played: TournamentOutline[];
+  categories: Category[];
+  /** Their pairs in those tournaments, with each pair's figures. */
+  records: PairRecord[];
+};
+
+/** What the on-demand sitemap reads, in one round trip where the store allows. */
+export type SitemapReads = {
+  /** The players with a public profile, by `byNombreOficial`. */
+  players: string[];
+  /** Every finished tournament, newest first, without pairs. */
+  outlines: TournamentOutline[];
+  /** Who played which finished tournament: [player slug, tournament slug]. */
+  played: [string, string][];
+  categories: Category[];
+};
+
+/**
+ * Reads shaped for one public page each, aggregated where the data is
+ * stored, so a page receives about one row per thing it shows and never a
+ * match. An adapter may run a page's reads in one round trip (D1 batches
+ * them). Every adapter must give what the in-memory reference gives
+ * (`createInMemoryPublicReads`); the contract tests check it.
+ */
+export interface PublicPageReads {
+  statistics(request: StatisticsRequest): Promise<StatisticsReads>;
+  /**
+   * The annual table rows of `categoria` over the finished tournaments with
+   * these slugs, counted as `annualTableEntries` counts them (the official
+   * category on the tournament date, the position of its year, the official
+   * category at the period's last match date). Any order.
    */
   annualFigures(
     slugs: readonly string[],
     categoria: string
-  ): Promise<AnnualFigures>;
+  ): Promise<AnnualTableEntry[]>;
+  profile(playerSlug: string): Promise<ProfileReads>;
+  sitemap(): Promise<SitemapReads>;
 }
 
 /**

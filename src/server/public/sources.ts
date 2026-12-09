@@ -2,6 +2,7 @@ import {
   createD1ArchivedTournamentRepository,
   createD1CategoryRepository,
   createD1PlayerRepository,
+  createD1PublicReads,
 } from "../../data/repositories/d1";
 import type { PublicSources } from "./pages";
 
@@ -25,5 +26,6 @@ export async function publicSources(): Promise<PublicSources> {
     players: createD1PlayerRepository(db),
     categories: createD1CategoryRepository(db),
     archives: createD1ArchivedTournamentRepository(db),
+    pages: createD1PublicReads(db),
   };
 }
