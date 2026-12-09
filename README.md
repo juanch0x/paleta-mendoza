@@ -454,7 +454,9 @@ build from before issue 09 (such as `main`), run
 **Public tournament pages (on demand from D1).** `/torneos` and
 `/torneos/<slug>` render on demand in the Worker and read the finished
 tournaments through `createD1ArchivedTournamentRepository`
-(`src/server/public/tournaments.ts`), so a finished tournament added or
+(`src/server/public/tournaments.ts`): a tournament page reads only that
+tournament (`get`), and the list and its sitemap read only summaries
+(`summaries`, no pairs or matches). So a finished tournament added or
 corrected in D1 shows without a deploy. An unknown slug, a draft and a
 tournament in progress answer 404. The active-tournament card on `/torneos`
 still reads the Sheets configuration (`activeTournamentConfig`,
