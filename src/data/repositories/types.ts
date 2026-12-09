@@ -1,6 +1,11 @@
 import type { ClubId } from "../clubs.js";
 import type { ArchivedTournament } from "../../domain/archived-tournament.js";
-import type { CategoriaOficial, Player } from "../../domain/player.js";
+import type { TableFigures } from "../../domain/annual-table.js";
+import type {
+  CategoriaOficial,
+  Player,
+  Posicion,
+} from "../../domain/player.js";
 import type {
   CategoryRow,
   OfficialWrites,
@@ -132,6 +137,16 @@ export type TournamentOutline = {
 };
 
 /**
+ * The figures one category's annual tables rank, aggregated where the
+ * tournaments are stored: one row per player and position, never a match.
+ */
+export type AnnualFigures = {
+  filas: { jugador: string; posicion: Posicion; figures: TableFigures }[];
+  /** The last match date of the tournaments; undefined when none is dated. */
+  periodEnd: string | undefined;
+};
+
+/**
  * What the public player and statistics pages read, so each page reads only
  * what it shows: outlines to resolve periods and public profiles, then the
  * full records of the period shown. Outlines come newest first, in `list()`
@@ -155,6 +170,15 @@ export interface PublicTournamentRepository {
    * Unknown or not finished slugs are left out.
    */
   records(slugs: readonly string[]): Promise<ArchiveRecord[]>;
+  /**
+   * The annual table figures of `categoria` over the finished tournaments
+   * with these slugs, counted as `annualTableEntries` counts them (the
+   * official category on the tournament date, the position of its year).
+   */
+  annualFigures(
+    slugs: readonly string[],
+    categoria: string
+  ): Promise<AnnualFigures>;
 }
 
 /**

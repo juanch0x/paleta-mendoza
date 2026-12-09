@@ -17,6 +17,7 @@ const failingSources = vi.hoisted(
       outlinesOf: async () => [],
       playerSlugs: async () => [],
       records: async () => [],
+      annualFigures: async () => ({ filas: [], periodEnd: undefined }),
     },
   })
 );

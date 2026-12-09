@@ -7,7 +7,11 @@ import type {
   PublicTournamentRepository,
   TournamentOutline,
 } from "../../data/repositories/types";
-import { buildAnnualTables, type AnnualTable } from "../../domain/annual-table";
+import {
+  annualTablesOf,
+  type AnnualTable,
+  type AnnualTableEntry,
+} from "../../domain/annual-table";
 import { categorySlug } from "../../domain/categories";
 import { buildPeriodViews, type PeriodView } from "../../domain/period-filters";
 import type { Player } from "../../domain/player";
@@ -146,7 +150,7 @@ export async function resolveProfilePage(
 
 export type StatisticsPage = {
   kind: "statistics";
-  view: PeriodView<ArchiveRecord>;
+  view: PeriodView<TournamentOutline>;
   /** Category tabs: every official category, highest first. */
   categorias: string[];
   /** The category shown; undefined when there are no categories. */
@@ -158,8 +162,9 @@ export type StatisticsPage = {
  * The annual tables at `/estadisticas[/<categoria>[/<periodo>]]`.
  * `/estadisticas` shows the highest category of the latest period. Not found
  * when the page is unpublished, or the category or period is unknown;
- * unavailable when the data cannot be read. Only the requested period's
- * tournaments are read in full and its tables computed.
+ * unavailable when the data cannot be read. No tournament is read in full:
+ * D1 aggregates the shown category's figures over the period's tournaments
+ * (`annualFigures`), and only ranking happens here.
  */
 export async function resolveStatisticsPage(
   sources: PublicSources,
@@ -187,14 +192,27 @@ export async function resolveStatisticsPage(
     path = rest.join("/");
   }
 
-  const outlineView = buildPeriodViews(outlines).find(v => v.path === path);
-  if (!outlineView) return NOT_FOUND;
-  const view = await load(() => withRecords(sources, outlineView));
-  if (isUnavailable(view)) return view;
+  const view = buildPeriodViews(outlines).find(v => v.path === path);
+  if (!view) return NOT_FOUND;
+  if (categoria === undefined)
+    return { kind: "statistics", view, categorias, categoria, tables: [] };
 
-  const tables = buildAnnualTables(players, view.torneos, categories).filter(
-    table => table.categoria === categoria
+  const shown = categoria;
+  const figures = await load(() =>
+    sources.archives.annualFigures(
+      view.torneos.map(torneo => torneo.slug),
+      shown
+    )
   );
+  if (isUnavailable(figures)) return figures;
+  const byId = new Map(players.map(player => [player.id, player]));
+  const entries = figures.filas.flatMap(({ jugador, posicion, figures }) => {
+    const player = byId.get(jugador);
+    return player
+      ? [{ player, categoria: shown, posicion, figures } as AnnualTableEntry]
+      : [];
+  });
+  const tables = annualTablesOf(entries, figures.periodEnd, categories);
   return { kind: "statistics", view, categorias, categoria, tables };
 }
 

@@ -86,7 +86,7 @@ const archives = [
 const sources: PublicSources = {
   players: { list: async () => players },
   categories: { list: async () => categories },
-  archives: createInMemoryTournamentRepository(archives),
+  archives: createInMemoryTournamentRepository(archives, players),
 };
 
 describe("listPublicPlayers", () => {
@@ -245,7 +245,7 @@ describe("what each page reads in full", () => {
   /** The sources, recording the slugs whose full records were read. */
   const recording = () => {
     const read: string[][] = [];
-    const repository = createInMemoryTournamentRepository(archives);
+    const repository = createInMemoryTournamentRepository(archives, players);
     return {
       read,
       sources: {
@@ -262,10 +262,22 @@ describe("what each page reads in full", () => {
     };
   };
 
-  it("the annual tables read only the tournaments of the period shown", async () => {
+  it("the annual tables read no tournament in full, only the shown category's figures over the period", async () => {
     const { read, sources } = recording();
-    await resolveStatisticsPage(sources, "tercera/2025", { published: true });
-    expect(read).toEqual([["clausura-2025"]]);
+    const asked: [string[], string][] = [];
+    const figures: PublicSources = {
+      ...sources,
+      archives: {
+        ...sources.archives,
+        annualFigures: async (slugs, categoria) => {
+          asked.push([[...slugs], categoria]);
+          return sources.archives.annualFigures(slugs, categoria);
+        },
+      },
+    };
+    await resolveStatisticsPage(figures, "tercera/2025", { published: true });
+    expect(read).toEqual([]);
+    expect(asked).toEqual([[["clausura-2025"], "Tercera"]]);
   });
 
   it("a profile reads only the tournaments of the period shown", async () => {

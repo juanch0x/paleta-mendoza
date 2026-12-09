@@ -324,7 +324,7 @@ describe(`ArchivedTournamentRepository parity (JSON and D1, ${hasPreviewPlayers 
 
     beforeAll(async () => {
       d1 = sourcesOver(createD1ArchivedTournamentRepository(proxy.env.DB));
-      memory = sourcesOver(createInMemoryTournamentRepository(fromD1));
+      memory = sourcesOver(createInMemoryTournamentRepository(fromD1, players));
       paths = (await listOnDemandPaths(d1, {
         statisticsPublished: true,
       })) as string[];

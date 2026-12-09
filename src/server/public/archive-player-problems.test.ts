@@ -66,7 +66,7 @@ const sourcesWith = (
 ): PublicSources => ({
   players: { list: async () => players },
   categories: { list: async () => categories },
-  archives: createInMemoryTournamentRepository(archives),
+  archives: createInMemoryTournamentRepository(archives, players),
 });
 
 const tercera = ["ana", "bea", "carla", "dora"].map(id =>

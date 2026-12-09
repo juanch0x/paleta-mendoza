@@ -35,7 +35,11 @@ import {
   tournamentScope,
   type ArchivedPareja,
 } from "../../domain/archived-tournament.js";
-import type { CategoriaOficial, PosicionAnual } from "../../domain/player.js";
+import type {
+  CategoriaOficial,
+  Posicion,
+  PosicionAnual,
+} from "../../domain/player.js";
 import type { OfficialWrites } from "../../domain/player-official-change.js";
 import { byNombreOficial } from "../../domain/player-names.js";
 import type {
@@ -706,6 +710,31 @@ export function createD1ArchivedTournamentRepository(
       );
       return slugs.flatMap(slug => bySlug.get(slug) ?? []);
     },
+    async annualFigures(slugs, categoria) {
+      if (slugs.length === 0) return { filas: [], periodEnd: undefined };
+      const rows = await db.all<{
+        jugador: string;
+        posicion: Posicion;
+        titulos: number;
+        finales: number;
+        ganados: number;
+        perdidos: number;
+        period_end: string | null;
+      }>(annualFiguresQuery(slugs, categoria));
+      return {
+        filas: rows.map(row => ({
+          jugador: row.jugador,
+          posicion: row.posicion,
+          figures: {
+            titulos: row.titulos,
+            finales: row.finales,
+            partidosGanados: row.ganados,
+            partidosPerdidos: row.perdidos,
+          },
+        })),
+        periodEnd: rows[0]?.period_end ?? undefined,
+      };
+    },
     async list() {
       return (await read(finished))
         .map(record => ({ record, date: tournamentDate(record) }))
@@ -728,6 +757,111 @@ export function createD1ArchivedTournamentRepository(
       return found?.summary;
     },
   };
+}
+
+/**
+ * The annual table figures of one category over the finished tournaments
+ * with these slugs, aggregated in SQL: one row per player and position, so
+ * no match row reaches the Worker. It counts as `annualTableEntries` (the
+ * reference, tested against this):
+ * - a match has a winner when both sides are pairs and one side won more
+ *   sets (`matchResult`); a set goes to side a only when it scored more;
+ * - a pair reached the final when it played a `final` match, scored or not,
+ *   and won the title when it won it;
+ * - every pair of the category gives its two players a row, even without a
+ *   match;
+ * - a tournament counts for a player on its first match date
+ *   (`tournamentDate`), only in the official category held that day and
+ *   under the position of that year (`categoryOn`, `positionIn`: the latest
+ *   entry on or before, else the first). Undated tournaments count nowhere.
+ * `period_end` is the last match date of the tournaments, on every row.
+ */
+function annualFiguresQuery(slugs: readonly string[], categoria: string) {
+  const slugList = sql.join(
+    slugs.map(slug => sql`${slug}`),
+    sql`, `
+  );
+  return sql`
+WITH
+cat AS (SELECT "id" FROM "categories" WHERE "name" = ${categoria}),
+t AS (
+  SELECT "tournaments"."id" AS "id",
+    (SELECT substr(min("matches"."scheduled_at"), 1, 10) FROM "matches"
+      WHERE "matches"."tournament_id" = "tournaments"."id") AS "fecha"
+  FROM "tournaments"
+  WHERE "tournaments"."status" = 'finished' AND "tournaments"."slug" IN (${slugList})
+),
+results AS (
+  SELECT "side_a_pair_id" AS "a", "side_b_pair_id" AS "b",
+    "stage_id" = 'final' AS "final",
+    (SELECT count(*) FROM json_each("matches"."sets")
+      WHERE json_extract("value", '$[0]') > json_extract("value", '$[1]')) AS "sets_a",
+    coalesce(json_array_length("matches"."sets"), 0) AS "sets"
+  FROM "matches"
+  WHERE "matches"."tournament_id" IN (SELECT "id" FROM t)
+    AND "matches"."category_id" = (SELECT "id" FROM cat)
+    AND "side_a_pair_id" IS NOT NULL AND "side_b_pair_id" IS NOT NULL
+),
+sides AS (
+  SELECT "a" AS "pair_id", "final",
+    CASE WHEN 2 * "sets_a" = "sets" THEN NULL ELSE 2 * "sets_a" > "sets" END AS "won"
+  FROM results
+  UNION ALL
+  SELECT "b", "final",
+    CASE WHEN 2 * "sets_a" = "sets" THEN NULL ELSE 2 * "sets_a" < "sets" END
+  FROM results
+),
+pair_figures AS (
+  SELECT "pairs"."tournament_id" AS "tournament_id",
+    "pairs"."player_1_id" AS "player_1_id", "pairs"."player_2_id" AS "player_2_id",
+    coalesce(max(sides."final"), 0) AS "finales",
+    coalesce(sum(sides."won" AND sides."final"), 0) AS "titulos",
+    coalesce(sum(sides."won" = 1), 0) AS "ganados",
+    coalesce(sum(sides."won" = 0), 0) AS "perdidos"
+  FROM "pairs" LEFT JOIN sides ON sides."pair_id" = "pairs"."id"
+  WHERE "pairs"."tournament_id" IN (SELECT "id" FROM t)
+    AND "pairs"."category_id" = (SELECT "id" FROM cat)
+  GROUP BY "pairs"."id"
+),
+player_figures AS (
+  SELECT "player_1_id" AS "player_id", "tournament_id", "finales", "titulos", "ganados", "perdidos"
+  FROM pair_figures
+  UNION ALL
+  SELECT "player_2_id", "tournament_id", "finales", "titulos", "ganados", "perdidos"
+  FROM pair_figures
+),
+counted AS (
+  SELECT pf."player_id" AS "player_id", pf."finales" AS "finales", pf."titulos" AS "titulos",
+    pf."ganados" AS "ganados", pf."perdidos" AS "perdidos",
+    coalesce(
+      (SELECT "category_id" FROM "player_categories"
+        WHERE "player_categories"."player_id" = pf."player_id" AND "since" <= t."fecha"
+        ORDER BY "since" DESC LIMIT 1),
+      (SELECT "category_id" FROM "player_categories"
+        WHERE "player_categories"."player_id" = pf."player_id"
+        ORDER BY "since" LIMIT 1)
+    ) AS "official",
+    coalesce(
+      (SELECT "position" FROM "player_positions"
+        WHERE "player_positions"."player_id" = pf."player_id"
+          AND "year" <= CAST(substr(t."fecha", 1, 4) AS INTEGER)
+        ORDER BY "year" DESC LIMIT 1),
+      (SELECT "position" FROM "player_positions"
+        WHERE "player_positions"."player_id" = pf."player_id"
+        ORDER BY "year" LIMIT 1)
+    ) AS "posicion"
+  FROM player_figures pf INNER JOIN t ON t."id" = pf."tournament_id"
+  WHERE t."fecha" IS NOT NULL
+)
+SELECT "players"."slug" AS "jugador", counted."posicion" AS "posicion",
+  sum(counted."titulos") AS "titulos", sum(counted."finales") AS "finales",
+  sum(counted."ganados") AS "ganados", sum(counted."perdidos") AS "perdidos",
+  (SELECT substr(max("matches"."scheduled_at"), 1, 10) FROM "matches"
+    WHERE "matches"."tournament_id" IN (SELECT "id" FROM t)) AS "period_end"
+FROM counted INNER JOIN "players" ON "players"."id" = counted."player_id"
+WHERE counted."posicion" IS NOT NULL AND counted."official" = (SELECT "id" FROM cat)
+GROUP BY counted."player_id", counted."posicion"
+ORDER BY "players"."slug"`;
 }
 
 /** Admins backed by the D1 `admins` table, read through the `DB` binding. */

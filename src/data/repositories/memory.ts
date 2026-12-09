@@ -1,4 +1,9 @@
+import {
+  annualTableEntries,
+  latestEndDate,
+} from "../../domain/annual-table.js";
 import { tournamentDate } from "../../domain/archived-tournament.js";
+import type { Player } from "../../domain/player.js";
 import type {
   ArchivedTournamentRepository,
   ArchiveRecord,
@@ -24,10 +29,15 @@ export function outlineOf(
 /**
  * Finished tournaments held in memory, already newest first: the reference
  * the D1 repository is tested against, and the tests' stand-in for it.
+ * `players` is what `annualFigures` counts with (category history and
+ * positions), as D1 reads it from its own tables.
  */
 export function createInMemoryTournamentRepository(
-  records: readonly ArchiveRecord[]
+  records: readonly ArchiveRecord[],
+  players: readonly Player[] = []
 ): ArchivedTournamentRepository & PublicTournamentRepository {
+  const recordsOf = (slugs: readonly string[]) =>
+    slugs.flatMap(slug => records.filter(r => r.slug === slug));
   return {
     async list() {
       return [...records];
@@ -55,7 +65,20 @@ export function createInMemoryTournamentRepository(
       ];
     },
     async records(slugs) {
-      return slugs.flatMap(slug => records.filter(r => r.slug === slug));
+      return recordsOf(slugs);
+    },
+    async annualFigures(slugs, categoria) {
+      const tournaments = recordsOf(slugs);
+      return {
+        filas: annualTableEntries(players, tournaments)
+          .filter(entry => entry.categoria === categoria)
+          .map(({ player, posicion, figures }) => ({
+            jugador: player.id,
+            posicion,
+            figures,
+          })),
+        periodEnd: latestEndDate(tournaments),
+      };
     },
   };
 }
