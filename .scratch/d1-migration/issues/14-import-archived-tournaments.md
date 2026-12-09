@@ -36,7 +36,7 @@ Expected pair-name changes (archive text from the Sheet versus registry name; 24
 
 ## Comments
 
-- 2026-12-09: Implemented on `feat/d1-import-tournaments` (PR against `feat/d1`). Waiting for human review and merge.
+- 2026-12-09: Implemented in [PR #45](https://github.com/juanch0x/paleta-mendoza/pull/45), which targets `feat/d1`. Waiting for human review and merge.
   - Counts recomputed from the JSON: 4 tournaments, 109 pairs (24 + 24 + 30 + 31), 214 matches (48 + 44 + 61 + 61), as expected.
   - Loaded into local D1 and `paleta-mendoza-preview` only (preview had 0 tournaments before): 4 finished tournaments, 109 pairs, 214 matches, no match without sets or sides. A second run refuses ("tournaments already has 4 rows").
   - Parity passes with exactly the 24 expected pair-name changes, all accent-only, none in Regatas (listed in `src/data/repositories/archived-tournaments-parity.test.ts`). The test needs the preview copy in `.wrangler/seed/preview-players.sql` and is skipped without it (CI).
