@@ -11,12 +11,16 @@ import {
 import type { PlatformProxy } from "wrangler";
 
 import { createD1ArchivedTournamentRepository } from "../../data/repositories/d1";
-import type { ArchiveRecord } from "../../data/repositories/types";
+import type {
+  ArchiveRecord,
+  TournamentSummary,
+} from "../../data/repositories/types";
 import { createMigratedLocalD1 } from "../../tests/local-d1";
 import {
   listFinishedTournaments,
   listTournamentPaths,
-  resolveTournamentPage,
+  resolveTournamentData,
+  resolveTournamentShell,
   type TournamentSources,
 } from "./tournaments";
 
@@ -34,20 +38,25 @@ const tournament = (slug: string): ArchiveRecord =>
     partidos: [],
   }) as ArchiveRecord;
 
+const summaryOf = (record: ArchiveRecord): TournamentSummary => ({
+  slug: record.slug,
+  nombre: record.nombre,
+  fecha: record.fecha,
+  hostClubName: record.hostClubName,
+  clubId: record.clubId,
+  clubLogo: record.clubLogo ?? "",
+});
+
 // In repository order: newest first.
 const archives = [
   tournament("clausura-villa-emilia-2026"),
   tournament("clausura-regatas-2026"),
 ];
-const summaries = archives.map(({ slug, nombre, fecha, clubLogo }) => ({
-  slug,
-  nombre,
-  fecha,
-  clubLogo: clubLogo ?? "",
-}));
+const summaries = archives.map(summaryOf);
 const sources: TournamentSources = {
   tournaments: {
     summaries: async () => summaries,
+    summary: async slug => summaries.find(t => t.slug === slug),
     get: async slug => archives.find(t => t.slug === slug),
   },
 };
@@ -58,21 +67,41 @@ describe("listFinishedTournaments", () => {
   });
 });
 
-describe("resolveTournamentPage", () => {
+describe("resolveTournamentShell", () => {
+  it("resolves the summary of a finished tournament by its slug", async () => {
+    expect(
+      await resolveTournamentShell(sources, "clausura-regatas-2026")
+    ).toEqual({ kind: "shell", summary: summaries[1] });
+  });
+
+  it("answers not found for an unknown slug", async () => {
+    expect(
+      await resolveTournamentShell(sources, "apertura-nadie-2026")
+    ).toEqual({ kind: "not-found" });
+  });
+
+  it("answers not found without a slug", async () => {
+    expect(await resolveTournamentShell(sources, undefined)).toEqual({
+      kind: "not-found",
+    });
+  });
+});
+
+describe("resolveTournamentData", () => {
   it("resolves a finished tournament by its slug", async () => {
     expect(
-      await resolveTournamentPage(sources, "clausura-regatas-2026")
+      await resolveTournamentData(sources, "clausura-regatas-2026")
     ).toEqual({ kind: "tournament", tournament: archives[1] });
   });
 
   it("answers not found for an unknown slug", async () => {
-    expect(await resolveTournamentPage(sources, "apertura-nadie-2026")).toEqual(
+    expect(await resolveTournamentData(sources, "apertura-nadie-2026")).toEqual(
       { kind: "not-found" }
     );
   });
 
   it("answers not found without a slug", async () => {
-    expect(await resolveTournamentPage(sources, undefined)).toEqual({
+    expect(await resolveTournamentData(sources, undefined)).toEqual({
       kind: "not-found",
     });
   });
@@ -93,7 +122,7 @@ describe("when D1 fails", () => {
     throw new Error("D1_ERROR: no such table: tournaments");
   };
   const failing: TournamentSources = {
-    tournaments: { summaries: fail, get: fail },
+    tournaments: { summaries: fail, summary: fail, get: fail },
   };
   const unavailable = { kind: "unavailable" };
   let logged: ReturnType<typeof vi.spyOn>;
@@ -107,9 +136,15 @@ describe("when D1 fails", () => {
     expect(await listFinishedTournaments(failing)).toEqual(unavailable);
   });
 
-  it("a tournament page is unavailable, not a 404", async () => {
+  it("a tournament page shell is unavailable, not a 404", async () => {
     expect(
-      await resolveTournamentPage(failing, "clausura-regatas-2026")
+      await resolveTournamentShell(failing, "clausura-regatas-2026")
+    ).toEqual(unavailable);
+  });
+
+  it("a tournament's data is unavailable, not a 404", async () => {
+    expect(
+      await resolveTournamentData(failing, "clausura-regatas-2026")
     ).toEqual(unavailable);
   });
 
@@ -149,9 +184,15 @@ describe("with the D1 repository", () => {
     await proxy?.dispose();
   });
 
-  it("resolves a finished tournament", async () => {
+  it("resolves the shell and the data of a finished tournament", async () => {
     expect(
-      await resolveTournamentPage(d1, "clausura-regatas-2026")
+      await resolveTournamentShell(d1, "clausura-regatas-2026")
+    ).toMatchObject({
+      kind: "shell",
+      summary: { slug: "clausura-regatas-2026", hostClubName: "Regatas" },
+    });
+    expect(
+      await resolveTournamentData(d1, "clausura-regatas-2026")
     ).toMatchObject({
       kind: "tournament",
       tournament: { slug: "clausura-regatas-2026" },
@@ -159,13 +200,19 @@ describe("with the D1 repository", () => {
   });
 
   it("answers not found for a tournament in progress", async () => {
-    expect(await resolveTournamentPage(d1, "apertura-regatas-2027")).toEqual({
+    expect(await resolveTournamentShell(d1, "apertura-regatas-2027")).toEqual({
+      kind: "not-found",
+    });
+    expect(await resolveTournamentData(d1, "apertura-regatas-2027")).toEqual({
       kind: "not-found",
     });
   });
 
   it("answers not found for a draft", async () => {
-    expect(await resolveTournamentPage(d1, "clausura-regatas-2027")).toEqual({
+    expect(await resolveTournamentShell(d1, "clausura-regatas-2027")).toEqual({
+      kind: "not-found",
+    });
+    expect(await resolveTournamentData(d1, "clausura-regatas-2027")).toEqual({
       kind: "not-found",
     });
   });

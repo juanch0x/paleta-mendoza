@@ -48,16 +48,42 @@ export async function listFinishedTournaments(
   return read(() => sources.tournaments.summaries());
 }
 
-export type TournamentPage = { kind: "tournament"; tournament: ArchiveRecord };
+export type TournamentShell = {
+  kind: "shell";
+  summary: TournamentSummary;
+};
 
 /**
- * The tournament at `/torneos/<slug>`. Not found when no finished tournament
- * has that slug; unavailable when the data cannot be read.
+ * The server shell of `/torneos/<slug>`: the tournament's name and club, in
+ * one query that returns no pair or match. The fixture is fetched by the browser from
+ * `/api/torneos/<slug>.json`. Not found when no finished tournament has that
+ * slug; unavailable when the data cannot be read.
  */
-export async function resolveTournamentPage(
+export async function resolveTournamentShell(
   sources: TournamentSources,
   slug: string | undefined
-): Promise<TournamentPage | NotFound | Unavailable> {
+): Promise<TournamentShell | NotFound | Unavailable> {
+  if (!slug) return { kind: "not-found" };
+  const summary = await read(() => sources.tournaments.summary(slug));
+  if (isUnavailable(summary)) return summary;
+  if (!summary) return { kind: "not-found" };
+  return { kind: "shell", summary };
+}
+
+export type TournamentData = {
+  kind: "tournament";
+  tournament: ArchiveRecord;
+};
+
+/**
+ * The whole tournament behind `/api/torneos/<slug>.json`. Not found when no
+ * finished tournament has that slug; unavailable when the data cannot be
+ * read.
+ */
+export async function resolveTournamentData(
+  sources: TournamentSources,
+  slug: string | undefined
+): Promise<TournamentData | NotFound | Unavailable> {
   if (!slug) return { kind: "not-found" };
   const tournament = await read(() => sources.tournaments.get(slug));
   if (isUnavailable(tournament)) return tournament;
