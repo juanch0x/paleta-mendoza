@@ -42,12 +42,14 @@ Expected pair-name changes (archive text from the Sheet versus registry name; 24
   - Parity passes with exactly the 24 expected pair-name changes, all accent-only, none in Regatas (listed in `src/data/repositories/archived-tournaments-parity.test.ts`). The test needs the preview copy in `.wrangler/seed/preview-players.sql` and is skipped without it (CI).
   - Deviations: `buildTournamentSeedSql(archives, categories, playerSlugs)` takes the target database's player slugs as a third argument, so a missing player fails before the SQL runs and names the tournament (in SQL it would only be a NOT NULL error). `db:tournaments:local|preview` read them from the target; `db:tournaments:sql` takes them as `--players <file>`. The script loads the archives with `loadArchivesOf` (same registry, files and player-free rules as `loadRegisteredArchives`), because `import.meta.glob` only works inside Vite.
   - `wrangler d1 execute --file` runs the file atomically: checked on local D1 with a failing last statement (0 rows left), and Wrangler states it for remote ("your DB will return to its original state").
-  - Owner commands for production (not run). Migrations 0005 to 0007 are already applied there. Check that `tournaments` is empty before the import:
+  - Owner commands for production (not run). Migrations 0005 to 0007 are already applied there. Check that `tournaments` is empty before the import. `d1 export` blocks other queries to the database while it runs (seconds at this size), so run it when nobody is using the admin. Note the bookmark from `time-travel info` before the execute step: if anything looks wrong afterwards, one command restores the database to it.
     ```sh
     mkdir -p .wrangler/backups && npx wrangler d1 export paleta-mendoza --remote --output .wrangler/backups/backup-paleta-mendoza-$(date +%Y%m%d).sql
     npx wrangler d1 execute paleta-mendoza --remote --command "SELECT count(*) AS n FROM tournaments"   # must be 0; otherwise stop
     mkdir -p .wrangler/seed && npx wrangler d1 execute paleta-mendoza --remote --json --command "SELECT slug FROM players" > .wrangler/seed/players-production.json
     pnpm db:tournaments:sql --players .wrangler/seed/players-production.json   # expect "4 tournaments, 109 pairs, 214 matches"
+    npx wrangler d1 time-travel info paleta-mendoza   # note the bookmark
+    # Restore, only if needed: npx wrangler d1 time-travel restore paleta-mendoza --bookmark=<bookmark>
     npx wrangler d1 execute paleta-mendoza --remote --file .wrangler/seed/tournaments.sql
     npx wrangler d1 execute paleta-mendoza --remote --command "SELECT (SELECT count(*) FROM tournaments WHERE status = 'finished') AS tournaments, (SELECT count(*) FROM pairs) AS pairs, (SELECT count(*) FROM matches) AS matches"
     # expect 4, 109, 214
