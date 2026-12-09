@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import TournamentFromEndpoint, {
+  TournamentGone,
   TournamentLoadError,
 } from "./TournamentFromEndpoint";
 
@@ -14,6 +15,7 @@ describe("TournamentFromEndpoint", () => {
     expect(html).toContain('aria-busy="true"');
     expect(html).toContain("Cargando torneo…");
     expect(html).toContain("motion-reduce:animate-none");
+    expect(html).toContain('tabindex="-1"');
     expect(html).not.toContain("clausura-regatas-2026");
   });
 
@@ -23,7 +25,18 @@ describe("TournamentFromEndpoint", () => {
     );
 
     expect(html).toContain('role="alert"');
-    expect(html).toContain("No pudimos cargar el torneo.");
+    expect(html).toContain(
+      "No pudimos cargar el torneo. Revisá tu conexión y probá de nuevo."
+    );
     expect(html).toContain(">Reintentar</button>");
+  });
+
+  it("links to the tournaments, without a retry, when the tournament is gone", () => {
+    const html = renderToStaticMarkup(<TournamentGone />);
+
+    expect(html).toContain("Este torneo ya no está disponible.");
+    expect(html).toContain('href="/torneos/"');
+    expect(html).toContain(">Ver torneos</a>");
+    expect(html).not.toContain("Reintentar");
   });
 });
