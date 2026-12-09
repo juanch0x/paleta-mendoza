@@ -79,6 +79,24 @@ export class TournamentImportError extends Error {
   }
 }
 
+/**
+ * A real `YYYY-MM-DD` date, as the `matches_scheduled_at` CHECK requires
+ * (`strftime` turns 2026-02-30 into another day, so the round trip fails).
+ */
+function isCalendarDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return (
+    !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+  );
+}
+
+/** A real `HH:MM` time, 00:00 to 23:59. */
+function isClockTime(value: string): boolean {
+  const match = /^(\d{2}):(\d{2})$/.exec(value);
+  return !!match && Number(match[1]) < 24 && Number(match[2]) < 60;
+}
+
 /** The problems of one archive and its pair and match rows when there are none. */
 function tournamentRows(
   tournament: TournamentToImport,
@@ -94,11 +112,23 @@ function tournamentRows(
   };
 
   const pairs = new Map(tournament.parejas.map(pareja => [pareja.id, pareja]));
+  // One pair per player per category (the `pairs_one_pair_per_player`
+  // triggers), checked here so the error names the tournament.
+  const pairOfPlayer = new Map<string, string>();
   const pairRows = tournament.parejas.map(pareja => {
     const categoryId = categoryIdOf(pareja.categoria, `pair ${pareja.id}`);
     for (const slug of pareja.jugadores) {
       if (!playerSlugs.has(slug))
         problems.push(`pair ${pareja.id}: the player "${slug}" has no row.`);
+    }
+    for (const slug of new Set(pareja.jugadores)) {
+      const key = `${pareja.categoria}|${slug}`;
+      const other = pairOfPlayer.get(key);
+      if (other)
+        problems.push(
+          `pair ${pareja.id}: the player "${slug}" is already in pair ${other} of ${pareja.categoria}.`
+        );
+      else pairOfPlayer.set(key, pareja.id);
     }
     const [first, second] = pareja.jugadores;
     return `  (${tournamentId}, ${sqlString(categoryId)}, ${sqlNullable(pareja.zona)}, ${playerIdOf(first)}, ${playerIdOf(second)})`;
@@ -149,6 +179,16 @@ function tournamentRows(
       problems.push(`${where}: the stage "${partido.fase}" has no row.`);
     if ((partido.fecha === undefined) !== (partido.hora === undefined))
       problems.push(`${where}: it has a date without a time, or the reverse.`);
+    if (partido.fecha !== undefined && !isCalendarDate(partido.fecha))
+      problems.push(
+        `${where}: the date "${partido.fecha}" is not a real YYYY-MM-DD date.`
+      );
+    if (partido.hora !== undefined && !isClockTime(partido.hora))
+      problems.push(
+        `${where}: the time "${partido.hora}" is not a real HH:MM time.`
+      );
+    if (stageId === "grupo" && partido.zona === undefined)
+      problems.push(`${where}: a group match needs a zone.`);
     const scheduledAt =
       partido.fecha !== undefined && partido.hora !== undefined
         ? `${partido.fecha}T${partido.hora}`
@@ -181,7 +221,10 @@ function tournamentRows(
  * Throws a `TournamentImportError` naming each tournament and every problem:
  * a category, stage or player slug with no row, a match side that is a
  * label or an unknown pair, or a failed finish check (`findFinishProblems`
- * under the federation scoring).
+ * under the federation scoring). It also checks what only the database
+ * would refuse, so the error names the tournament instead of a constraint:
+ * a date or time that is not real, a group match without a zone, and a
+ * player in two pairs of one category.
  */
 export function buildTournamentSeedStatements(
   tournaments: readonly TournamentToImport[],

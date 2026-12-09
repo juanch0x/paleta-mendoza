@@ -278,6 +278,73 @@ describe("buildTournamentSeedSql", () => {
     );
   });
 
+  it.each([
+    [
+      "2026-8-17",
+      "17:30",
+      /match 1: the date "2026-8-17" is not a real YYYY-MM-DD date/,
+    ],
+    [
+      "2026-02-30",
+      "17:30",
+      /match 1: the date "2026-02-30" is not a real YYYY-MM-DD date/,
+    ],
+    ["2026-08-17", "9:30", /match 1: the time "9:30" is not a real HH:MM time/],
+    [
+      "2026-08-17",
+      "24:00",
+      /match 1: the time "24:00" is not a real HH:MM time/,
+    ],
+    [
+      "2026-08-17",
+      "17:30:00",
+      /match 1: the time "17:30:00" is not a real HH:MM time/,
+    ],
+  ])(
+    "fails, naming the tournament, on a match scheduled at %s %s",
+    (fecha, hora, message) => {
+      const t = tournament();
+      const [first, ...rest] = t.partidos;
+
+      expect(() =>
+        build([{ ...t, partidos: [{ ...first, fecha, hora }, ...rest] }])
+      ).toThrow(new RegExp(`clausura-regatas-2026 .*${message.source}`));
+    }
+  );
+
+  it("fails, naming the tournament, on a group match without a zone", () => {
+    const t = tournament();
+    const [first, ...rest] = t.partidos;
+
+    expect(() =>
+      build([{ ...t, partidos: [{ ...first, zona: undefined }, ...rest] }])
+    ).toThrow(/clausura-regatas-2026 .*match 1: a group match needs a zone\./);
+  });
+
+  it("fails, naming the tournament, on a player in two pairs of one category", () => {
+    const t = tournament();
+
+    expect(() =>
+      build([
+        { ...t, parejas: [...t.parejas, pareja("3A-3", ["dani", "ana"])] },
+      ])
+    ).toThrow(
+      /clausura-regatas-2026 .*pair 3A-3: the player "dani" is already in pair 3A-2 of Tercera\. pair 3A-3: the player "ana" is already in pair 3A-1 of Tercera\./
+    );
+  });
+
+  it("allows a player in pairs of two categories", () => {
+    const t = tournament();
+    const cuarta = { ...pareja("4A-1", ["ana", "caro"]), categoria: "Cuarta" };
+
+    expect(() => build([{ ...t, parejas: [...t.parejas, cuarta] }])).toThrow(
+      /la categoría Cuarta no tiene final/
+    );
+    expect(() =>
+      build([{ ...t, parejas: [...t.parejas, cuarta] }])
+    ).not.toThrow(/is already in pair/);
+  });
+
   it("lists the problems of every tournament in one error", () => {
     const a = { ...tournament(), slug: "a-2026", partidos: [] };
     const b = { ...tournament(), slug: "b-2026", partidos: [] };
