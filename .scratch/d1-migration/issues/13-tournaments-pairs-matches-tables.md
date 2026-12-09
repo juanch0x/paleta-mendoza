@@ -26,7 +26,7 @@ Out of this issue: `tournament_operators` (phase 4), the unofficial tables (phas
 
 **Blocked by:** None (can start immediately; issues 06 and 08 are in production)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Drizzle schema for `stages`, `tournaments`, `pairs`, `matches` as above; generated, hand-reviewed migration plus the custom migrations (stage seed, triggers, any index drizzle-kit cannot express)
 - [x] Migrations apply cleanly to local D1 and to the preview database; `migrations list` shows nothing pending
@@ -60,3 +60,5 @@ Out of this issue: `tournament_operators` (phase 4), the unofficial tables (phas
   - ADR 0001 lists the owner's five stages, with a dated note.
   - Preview was reset first. Its `tournaments`, `pairs` and `matches` had 0 rows, and `stages` had only the 5 seeded rows. The triggers and the four tables were dropped, the 0005–0007 rows were deleted from `d1_migrations`, and the migrations were re-applied. Players (84), clubs (4) and categories (4) are unchanged.
   - The production commands above still apply as written.
+
+Resolved 2026-12-09: PR #44 merged. Production migrated (0005-0007) after a backup in `.wrangler/backups/`; verified 5 stages, 2 pair triggers, empty tournaments/pairs/matches, 84 players intact.
