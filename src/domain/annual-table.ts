@@ -67,6 +67,14 @@ const addTableFigures = (into: TableFigures, from: TableFigures) => {
   into.partidosPerdidos += from.partidosPerdidos;
 };
 
+/** A player's figures under one category and position, before ranking. */
+export type AnnualTableEntry = {
+  player: Player;
+  categoria: string;
+  posicion: Posicion;
+  figures: TableFigures;
+};
+
 /**
  * Annual tables per category and position over the given tournaments. The
  * caller picks the set (a year, an edition, a single tournament).
@@ -85,15 +93,25 @@ export function buildAnnualTables(
   tournaments: readonly ArchivedTournament[],
   categories: readonly OrderedCategory[]
 ): AnnualTable[] {
-  type Entry = {
-    player: Player;
-    categoria: string;
-    posicion: Posicion;
-    figures: TableFigures;
-  };
-  const entries = new Map<string, Entry>();
+  return annualTablesOf(
+    annualTableEntries(players, tournaments),
+    latestEndDate(tournaments),
+    categories
+  );
+}
+
+/**
+ * Each player's figures per category and position over the tournaments, as
+ * `buildAnnualTables` counts them: the reference the SQL aggregation in D1
+ * is tested against. Every pair of a counted tournament gives its players an
+ * entry, even without a match.
+ */
+export function annualTableEntries(
+  players: readonly Player[],
+  tournaments: readonly ArchivedTournament[]
+): AnnualTableEntry[] {
+  const entries = new Map<string, AnnualTableEntry>();
   const byId = new Map(players.map(p => [p.id, p]));
-  const periodEnd = latestEndDate(tournaments);
 
   for (const tournament of tournaments) {
     const fecha = tournamentDate(tournament);
@@ -118,9 +136,21 @@ export function buildAnnualTables(
       }
     }
   }
+  return [...entries.values()];
+}
 
+/**
+ * The annual tables of these entries: one per category and position, rows
+ * ranked, promoted rows (official category on `periodEnd` higher than the
+ * table's) unranked. Ordered by `categories`, then delanteros first.
+ */
+export function annualTablesOf(
+  entries: readonly AnnualTableEntry[],
+  periodEnd: string | undefined,
+  categories: readonly OrderedCategory[]
+): AnnualTable[] {
   const tables = new Map<string, AnnualTable>();
-  for (const entry of entries.values()) {
+  for (const entry of entries) {
     const key = `${entry.categoria}|${entry.posicion}`;
     const table = tables.get(key) ?? {
       categoria: entry.categoria,
@@ -173,7 +203,7 @@ function rankRows(filas: AnnualTableRow[]): void {
 }
 
 /** The last match date over every tournament; undefined when none is dated. */
-function latestEndDate(
+export function latestEndDate(
   tournaments: readonly ArchivedTournament[]
 ): string | undefined {
   let latest: string | undefined;
