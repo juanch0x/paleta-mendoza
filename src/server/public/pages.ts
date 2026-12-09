@@ -12,10 +12,9 @@ import type { Player } from "../../domain/player";
 import { publicPlayers } from "../../domain/public-profile";
 
 /**
- * What the public player pages read: players and categories from D1, and the
- * archived tournaments still bundled as JSON until the legacy tournaments
- * phase. Pages pass the D1 repositories (see `./sources`); tests pass
- * in-memory ones.
+ * What the public player pages read: players, categories and the finished
+ * tournaments, all from D1. Pages pass the D1 repositories (see `./sources`);
+ * tests pass in-memory ones.
  */
 export type PublicSources = {
   players: PlayerRepository;

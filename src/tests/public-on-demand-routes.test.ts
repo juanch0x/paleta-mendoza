@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import type { APIContext } from "astro";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -53,6 +53,25 @@ describe("public routes that read D1", () => {
       expect(page).toContain("return failedPage();");
     }
   );
+
+  it("reads the finished tournaments from D1, never from the archive JSON", async () => {
+    const sources = await source("../server/public/sources.ts");
+    expect(sources).toContain(
+      "archives: createD1ArchivedTournamentRepository("
+    );
+    const files = await readdir(new URL("../", import.meta.url), {
+      recursive: true,
+    });
+    const readers = [];
+    for (const file of files) {
+      if (!/^(pages|server)\//.test(file)) continue;
+      if (!/\.(astro|ts|tsx)$/.test(file) || file.endsWith(".test.ts"))
+        continue;
+      if ((await source(`../${file}`)).includes("repositories/json"))
+        readers.push(file);
+    }
+    expect(readers).toEqual([]);
+  });
 
   it("the diagnostics page renders on demand from D1 and is never cached", async () => {
     const page = await source("../pages/torneo/diagnostico.astro");
