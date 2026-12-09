@@ -15,7 +15,7 @@
 
 **Blocked by:** 14. Do not merge before the owner has applied the 13 migration and the 14 import to production (the `feat/d1` Worker reads the production database).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `/torneos` and `/torneos/<slug>` render on demand from D1; neither imports `registro.json` nor `jsonArchivedTournamentRepository`
 - [ ] Unknown slugs and non-finished tournaments answer 404 (tested with in-memory repositories)
@@ -124,3 +124,4 @@
 
     That is in line with the shell without the header (p50 3.5 to 5.2 ms). The HTML grew from 14,851 to 15,157 B.
   - **Checks:** lint, the format check, `astro check`, `pnpm build`, and `pnpm vitest run --exclude '.claude/**'` all pass (71 files, 743 tests passed, 0 skipped).
+- 2026-12-09: PR #46 merged. No production data step needed (13 and 14 already applied).
