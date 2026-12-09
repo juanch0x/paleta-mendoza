@@ -207,3 +207,37 @@ Affected, with no change to their own code expected:
     5. **Response cache** (Workers Cache, or the Cache API keyed by URL with the current `max-age=60`). Hits come close to the 0.9 ms floor; a correction shows within 60 s. That is staleness by design, which the issue's "no memo" intent may or may not accept.
 
     Levers 1 and 2 together should bring the statistics p50 to about 2.5 ms in quiet periods and about 4.5 ms in noisy ones. The p90 would then be about 5–8 ms: under 10 ms, but not reliably under 7 ms in noisy periods.
+
+- 2026-12-09: SQL rollout to the stats, profile and sitemap pages (owner approved), with a portable data layer. Local only: remote D1 reads are blocked until 2026-12-10 00:00 UTC. In [PR #47](https://github.com/juanch0x/paleta-mendoza/pull/47) (draft), commit `9397722`.
+  - **Change:**
+    - `PublicPageReads` (in `types.ts`) is a new store-neutral interface with one method per page: `statistics(request)`, `annualFigures(slugs, categoria)`, `profile(slug)` and `sitemap()`. Pages and server modules depend only on it.
+    - `createD1PublicReads` (`d1.ts`) runs each page's reads as one D1 batch. Drizzle's `db.batch` cannot bind parameters of raw `sql` queries (0.45), so a small `batchRows` helper compiles them and calls `D1Database.batch`.
+    - `createInMemoryPublicReads` (`memory.ts`) computes the same results with the domain. It is the reference.
+    - **Statistics:** `players.list()` is gone. The annual rows carry the player's name and their category at the period's end (the promoted mark). The one batch also guesses the requested period and category from the URL in SQL and reads that guess's figures. The page still resolves the request with the domain. It uses the guess only when its category and tournaments match, and otherwise asks `annualFigures` again: a second round trip, never a wrong table.
+    - **Profile:** the player, their history, the tournaments they played, the categories and one aggregated row per own pair and tournament (`PairRecord`), all in one batch. The domain's `historialOf` adds up those rows. `buildPlayerStats` now uses the same path (`playerPairRecords`).
+    - **Sitemap:** players, category holders, outlines, `pairs (tournament_id, player_1_id, player_2_id)` and categories, joined in the Worker. Each table is read once.
+  - **Parity:**
+    - `public-page-reads.test.ts` is a contract suite written against the interface. In-memory and D1 run the same tests: equality with the reference, pinned tables, a pinned pair record (walkover, unscored match, semifinal, won final), every statistics URL's guess, and the sitemap.
+    - The real-data parity test now also checks every profile's figures against `buildPlayerStats`, and every statistics table against `buildAnnualTables` over the full records.
+    - Local 269-URL snapshot: byte-identical to the previous build.
+    - Tests: 784 passed, 0 skipped. Lint, `format:check`, `astro check` and `build` are clean.
+  - **Rows read** per request (local D1, `meta.rows_read`):
+
+    | Page | Before (this PR, previous commit) | Now, 4 tournaments | Before, 50 synthetic | Now, 50 synthetic |
+    | --- | --- | --- | --- | --- |
+    | `/estadisticas/` | 1,664 | 1,305 | 3,976 | 3,597 |
+    | `/estadisticas/tercera/` | 2,173 | 1,804 | 5,335 | 4,906 |
+    | `/estadisticas/tercera/2025/` | — | — | 5,241 | 4,607 |
+    | Profile `alvaro-zulueta` (plays every tournament) | 1,628 | 228 | 16,569 | 2,452 |
+    | `/jugadores/`, `registro.json` (unchanged) | 594 | 594 | 930 | 930 |
+    | `/sitemap-jugadores.xml` | 790 | 292 | 6,230 | 1,637 |
+
+    D1 calls per page: statistics 1 batch of 4 queries (was 6 calls), profile 1 batch of 6, sitemap 1 batch of 5.
+  - **Query plans** (`EXPLAIN QUERY PLAN`, local D1, at 4 and at 50 tournaments): every lookup on `matches`, `pairs`, `players`, `player_categories` and `player_positions` uses an existing index. The remaining scans are `tournaments` (one row per tournament), the CTEs themselves, `json_each` over one match's sets, and the sitemap's single pass over `pairs`, which it needs in full. In statistics, `period AS MATERIALIZED` stopped four re-evaluations of the period (about 10% fewer rows). Materializing the profile's `own` CTE made it 3.5x worse, so it is not used. **No index and no migration are needed.**
+  - **Porting to Postgres** (or another SQL store). What would change:
+    1. A new adapter that implements `PublicPageReads` and adds itself to `ADAPTERS` in `public-page-reads.test.ts`. Pages, server modules and the domain stay as they are.
+    2. The three helpers in the `SQLITE` object in `d1.ts`, which the comment there spells out. Set counts from the JSON sets: `jsonb_array_elements` and `jsonb_array_length` instead of `json_each`, `json_extract` and `json_array_length`. The year of a date: `EXTRACT(YEAR FROM ...)` instead of `substr` and `CAST`.
+    3. `batchRows`: D1's batch becomes a single transaction, or a pipeline of the same queries.
+    4. Schema types: `scheduled_at` and `since` would be `timestamp` and `date` instead of ISO text. They are only compared, so the queries stay the same. `MATERIALIZED` CTEs need Postgres 12 or newer.
+    5. Everything else is standard SQL: CTEs, `GROUP BY` with every selected column, `CASE ... THEN 1 ELSE 0 END` instead of boolean sums, `COALESCE`, `UNION`, joins, a bound `LIKE` pattern instead of `||`, and correlated `ORDER BY ... LIMIT 1` subqueries.
+  - **Not done yet** (blocked until 2026-12-10 00:00 UTC): the real Preview CPU (1 warm-up plus 15 requests per page, 2 rounds, for `/estadisticas/`, primera, `alvaro-zulueta`, the sitemap and `/jugadores/`, against `i16-sql`), and one remote snapshot on the final Preview. Budget: 5 pages × 16 requests × 2 rounds × 2 versions = 320 requests, plus one 269-URL snapshot = 589 of the 600-request cap. The previews `i16-before`, `i16-final` and `i16-probe` were deleted. `i16-sql` is kept until the new numbers are in.
