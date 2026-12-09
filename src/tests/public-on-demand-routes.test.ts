@@ -15,6 +15,7 @@ const failingSources = vi.hoisted(
       list: async () => [],
       outlines: async () => [],
       outlinesOf: async () => [],
+      playerSlugs: async () => [],
       records: async () => [],
     },
   })

@@ -148,6 +148,8 @@ export interface PublicTournamentRepository {
    * whose `parejas` are that player's own pairs.
    */
   outlinesOf(playerSlug: string): Promise<TournamentOutline[]>;
+  /** The slugs of the players who played a finished tournament, any order. */
+  playerSlugs(): Promise<string[]>;
   /**
    * The finished tournaments with these slugs, in full, in the order given.
    * Unknown or not finished slugs are left out.

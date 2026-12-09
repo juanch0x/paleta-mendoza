@@ -45,6 +45,15 @@ export function createInMemoryTournamentRepository(
         return own.length ? [outlineOf(record, own)] : [];
       });
     },
+    async playerSlugs() {
+      return [
+        ...new Set(
+          records.flatMap(record =>
+            record.parejas.flatMap(pareja => pareja.jugadores)
+          )
+        ),
+      ];
+    },
     async records(slugs) {
       return slugs.flatMap(slug => records.filter(r => r.slug === slug));
     },

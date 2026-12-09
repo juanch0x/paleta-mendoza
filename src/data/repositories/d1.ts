@@ -687,6 +687,16 @@ export function createD1ArchivedTournamentRepository(
       );
       return readOutlines(and(finished, played)!, { only: pairOf(playerSlug) });
     },
+    async playerSlugs() {
+      // One indexed lookup per player that stops at the first pair, instead
+      // of reading every pair. Written out, for the correlated `players`.
+      const rows = await db.all<{ slug: string }>(
+        sql.raw(
+          `SELECT "slug" FROM "players" WHERE EXISTS (SELECT 1 FROM "pairs" INNER JOIN "tournaments" ON "tournaments"."id" = "pairs"."tournament_id" WHERE "tournaments"."status" = 'finished' AND ("pairs"."player_1_id" = "players"."id" OR "pairs"."player_2_id" = "players"."id"))`
+        )
+      );
+      return rows.map(row => row.slug);
+    },
     async records(slugs) {
       if (slugs.length === 0) return [];
       const bySlug = new Map(

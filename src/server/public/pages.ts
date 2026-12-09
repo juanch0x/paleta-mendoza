@@ -11,7 +11,11 @@ import { buildAnnualTables, type AnnualTable } from "../../domain/annual-table";
 import { categorySlug } from "../../domain/categories";
 import { buildPeriodViews, type PeriodView } from "../../domain/period-filters";
 import type { Player } from "../../domain/player";
-import { hasPublicProfile, publicPlayers } from "../../domain/public-profile";
+import {
+  hasPublicProfile,
+  publicPlayers,
+  publicPlayersAmong,
+} from "../../domain/public-profile";
 
 /**
  * What the public player pages read: players, categories and the finished
@@ -87,20 +91,18 @@ function profileViews(player: Player, played: readonly TournamentOutline[]) {
 
 /**
  * Players listed on `/jugadores` (and published in `registro.json`);
- * unavailable when the data cannot be read. Reads no match.
+ * unavailable when the data cannot be read. Reads only who played, no
+ * tournament.
  */
 export async function listPublicPlayers(
   sources: PublicSources
 ): Promise<Player[] | Unavailable> {
   const loaded = await load(() =>
-    Promise.all([
-      sources.players.list(),
-      sources.archives.outlines({ withPlayers: true }),
-    ])
+    Promise.all([sources.players.list(), sources.archives.playerSlugs()])
   );
   if (isUnavailable(loaded)) return loaded;
-  const [players, outlines] = loaded;
-  return publicPlayers(players, outlines);
+  const [players, played] = loaded;
+  return publicPlayersAmong(players, new Set(played));
 }
 
 export type ProfilePage = {
