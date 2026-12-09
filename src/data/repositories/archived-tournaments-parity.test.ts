@@ -1,7 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PlatformProxy } from "wrangler";
 
+import ActiveTournament from "../../components/tournament/ActiveTournament";
+import type { ActiveTournament as ActiveTournamentData } from "../active-tournament";
+import { tournamentDataOf } from "../tournament-data";
 import { findArchivePlayerProblems } from "../archive-validation";
 import registry from "../torneos/registro.json";
 import { buildClubSeedSql, buildTournamentSeedStatements } from "../../db/seed";
@@ -225,6 +230,64 @@ describe(`ArchivedTournamentRepository parity (JSON and D1, ${hasPreviewPlayers 
       }
     }
   );
+
+  // The tournament page's island renders what /api/torneos/<slug>.json
+  // answers (D1 `get`, through JSON), where it used to render the archive.
+  describe("the tournament page island", () => {
+    const render = (tournament: ActiveTournamentData) =>
+      renderToStaticMarkup(
+        createElement(ActiveTournament, {
+          initialTournament: tournament,
+          showHeader: false,
+          showSearch: false,
+        })
+      );
+    const endpointData = async (slug: string) => {
+      const record = await createD1ArchivedTournamentRepository(
+        proxy.env.DB
+      ).get(slug);
+      if (!record) throw new Error(`${slug}: not found in D1.`);
+      // What the browser gets: the endpoint body after JSON.
+      return {
+        record,
+        data: JSON.parse(
+          JSON.stringify(tournamentDataOf(record))
+        ) as ActiveTournamentData,
+      };
+    };
+
+    it("renders the endpoint data as the archive, once pair ids and names are mapped back", async () => {
+      for (const json of fromJson) {
+        const { record, data } = await endpointData(json.slug);
+        // The endpoint keeps each pair's `jugadores`, which `normalize` reads.
+        const served = { ...record, ...data } as unknown as ArchiveRecord;
+        const { record: mapped } = normalize(served, json);
+        const archiveHtml = render(tournamentDataOf(json));
+
+        expect(archiveHtml).toContain(json.parejas[0].nombre);
+        expect(render(tournamentDataOf(mapped))).toBe(archiveHtml);
+      }
+    });
+
+    // Needs the real player names.
+    it.skipIf(!hasPreviewPlayers)(
+      "renders the endpoint data as the archive except the expected pair names",
+      async () => {
+        for (const json of fromJson) {
+          const { data } = await endpointData(json.slug);
+          const html = EXPECTED_PAIR_NAME_CHANGES.filter(
+            ([slug]) => slug === json.slug
+          ).reduce(
+            (text, [, , archiveName, registryName]) =>
+              text.split(registryName).join(archiveName),
+            render(data)
+          );
+
+          expect(html).toBe(render(tournamentDataOf(json)));
+        }
+      }
+    );
+  });
 
   it("gives the same archive player problems", () => {
     for (const [i, { record }] of normalized.entries()) {

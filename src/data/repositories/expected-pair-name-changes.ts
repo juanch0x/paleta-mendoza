@@ -2,8 +2,8 @@
  * Pair names the D1 read model derives from the registry and that differ
  * from the text typed in the Sheet, by tournament and archive pair id: all
  * accents, none in Regatas. A new difference fails the parity test
- * (`archived-tournaments-parity.test.ts`) and the tournament page
- * comparison (`scripts/compare-player-pages.ts`).
+ * (`archived-tournaments-parity.test.ts`) and the tournament data
+ * comparison (`scripts/compare-tournament-data.ts`).
  */
 export const EXPECTED_PAIR_NAME_CHANGES: readonly (readonly [
   slug: string,
