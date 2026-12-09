@@ -39,11 +39,22 @@ const archives = [
   tournament("clausura-villa-emilia-2026"),
   tournament("clausura-regatas-2026"),
 ];
-const sources: TournamentSources = { archives: { list: async () => archives } };
+const summaries = archives.map(({ slug, nombre, fecha, clubLogo }) => ({
+  slug,
+  nombre,
+  fecha,
+  clubLogo: clubLogo ?? "",
+}));
+const sources: TournamentSources = {
+  tournaments: {
+    summaries: async () => summaries,
+    get: async slug => archives.find(t => t.slug === slug),
+  },
+};
 
 describe("listFinishedTournaments", () => {
   it("lists the finished tournaments in repository order, newest first", async () => {
-    expect(await listFinishedTournaments(sources)).toEqual(archives);
+    expect(await listFinishedTournaments(sources)).toEqual(summaries);
   });
 });
 
@@ -78,12 +89,11 @@ describe("listTournamentPaths", () => {
 });
 
 describe("when D1 fails", () => {
+  const fail = async (): Promise<never> => {
+    throw new Error("D1_ERROR: no such table: tournaments");
+  };
   const failing: TournamentSources = {
-    archives: {
-      list: async () => {
-        throw new Error("D1_ERROR: no such table: tournaments");
-      },
-    },
+    tournaments: { summaries: fail, get: fail },
   };
   const unavailable = { kind: "unavailable" };
   let logged: ReturnType<typeof vi.spyOn>;
@@ -132,7 +142,7 @@ describe("with the D1 repository", () => {
           "(3, 'clausura-regatas-2027', 'Clausura · Regatas', 'regatas', 'draft')",
       ].map(sql => proxy.env.DB.prepare(sql))
     );
-    d1 = { archives: createD1ArchivedTournamentRepository(proxy.env.DB) };
+    d1 = { tournaments: createD1ArchivedTournamentRepository(proxy.env.DB) };
   }, 30_000);
 
   afterAll(async () => {

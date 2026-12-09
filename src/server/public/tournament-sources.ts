@@ -10,7 +10,7 @@ import type { TournamentSources } from "./tournaments";
 export async function tournamentSources(): Promise<TournamentSources> {
   const { env } = await import("cloudflare:workers");
   return {
-    archives: createD1ArchivedTournamentRepository(
+    tournaments: createD1ArchivedTournamentRepository(
       (env as { DB: D1Database }).DB
     ),
   };
