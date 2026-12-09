@@ -116,23 +116,31 @@ export interface ArchivedTournamentRepository {
   list(): Promise<ArchiveRecord[]>;
 }
 
-/** A finished tournament as the `/torneos` list shows it. */
+/**
+ * A finished tournament without its pairs and matches, as the `/torneos`
+ * list and a tournament page's server shell show it.
+ */
 export type TournamentSummary = {
   slug: string;
   nombre: string;
   /** Display date: month and year of the first match ("Noviembre 2026"). */
   fecha: string;
+  hostClubName: string;
+  clubId: ClubId;
   /** The host club's logo path. */
   clubLogo: string;
 };
 
 /**
- * Finished tournaments read for one page: the list without pairs or
- * matches, or a single tournament. Never a draft or a tournament in progress.
+ * Finished tournaments read for one page: summaries without pairs or
+ * matches, or a single whole tournament. Never a draft or a tournament in
+ * progress.
  */
 export interface FinishedTournamentRepository {
   /** Every finished tournament, newest first by its first match. */
   summaries(): Promise<TournamentSummary[]>;
+  /** The summary of the finished tournament with this slug, or `undefined`. */
+  summary(slug: string): Promise<TournamentSummary | undefined>;
   /** The finished tournament with this slug, or `undefined`. */
   get(slug: string): Promise<ArchiveRecord | undefined>;
 }

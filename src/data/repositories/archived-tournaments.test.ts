@@ -220,6 +220,23 @@ describe("D1 ArchivedTournamentRepository", () => {
     expect(getRows).toBeLessThan(listRows);
   });
 
+  const villaEmiliaSummary = {
+    slug: "clausura-villa-emilia-2026",
+    nombre: "Clausura · Villa Emilia",
+    fecha: "Octubre 2026",
+    hostClubName: "Villa Emilia",
+    clubId: "villa-emilia",
+    clubLogo: "/images/clubs/villa-emilia.png",
+  };
+  const regatasSummary = {
+    slug: "clausura-regatas-2026",
+    nombre: "Clausura · Regatas",
+    fecha: "Agosto 2026",
+    hostClubName: "Regatas",
+    clubId: "regatas",
+    clubLogo: "/images/clubs/regatas.png",
+  };
+
   it("summarizes the finished tournaments in one query, as the list shows them", async () => {
     const { db, calls } = counted(proxy.env.DB);
     const repository = createD1ArchivedTournamentRepository(db);
@@ -227,27 +244,18 @@ describe("D1 ArchivedTournamentRepository", () => {
     const summaries = await repository.summaries();
 
     expect(calls()).toBe(1);
-    expect(summaries).toEqual([
-      {
-        slug: "clausura-villa-emilia-2026",
-        nombre: "Clausura · Villa Emilia",
-        fecha: "Octubre 2026",
-        clubLogo: "/images/clubs/villa-emilia.png",
-      },
-      {
-        slug: "clausura-regatas-2026",
-        nombre: "Clausura · Regatas",
-        fecha: "Agosto 2026",
-        clubLogo: "/images/clubs/regatas.png",
-      },
-    ]);
+    expect(summaries).toEqual([villaEmiliaSummary, regatasSummary]);
     expect(summaries).toEqual(
-      (await repository.list()).map(({ slug, nombre, fecha, clubLogo }) => ({
-        slug,
-        nombre,
-        fecha,
-        clubLogo,
-      }))
+      (await repository.list()).map(
+        ({ slug, nombre, fecha, hostClubName, clubId, clubLogo }) => ({
+          slug,
+          nombre,
+          fecha,
+          hostClubName,
+          clubId,
+          clubLogo,
+        })
+      )
     );
   });
 
@@ -263,10 +271,29 @@ describe("D1 ArchivedTournamentRepository", () => {
     ).run();
 
     expect(summaries.at(-1)).toEqual({
+      ...regatasSummary,
       slug: "clausura-regatas-2027",
-      nombre: "Clausura · Regatas",
       fecha: "",
-      clubLogo: "/images/clubs/regatas.png",
     });
+  });
+
+  it("summarizes one finished tournament by slug in one query", async () => {
+    const { db, calls } = counted(proxy.env.DB);
+    const repository = createD1ArchivedTournamentRepository(db);
+
+    expect(await repository.summary("clausura-regatas-2026")).toEqual(
+      regatasSummary
+    );
+    expect(calls()).toBe(1);
+  });
+
+  it("summarizes nothing for an unknown slug, a tournament in progress or a draft", async () => {
+    const repository = createD1ArchivedTournamentRepository(proxy.env.DB);
+
+    expect(await repository.summary("apertura-nadie-2026")).toBeUndefined();
+    expect(
+      await repository.summary("apertura-villa-emilia-2027")
+    ).toBeUndefined();
+    expect(await repository.summary("clausura-regatas-2027")).toBeUndefined();
   });
 });

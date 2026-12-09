@@ -52,6 +52,7 @@ import type {
   FinishedTournamentRepository,
   PlayerAdminRepository,
   PlayerRepository,
+  TournamentSummary,
 } from "./types.js";
 
 /** Clubs backed by the D1 `clubs` table, read through the `DB` binding. */
@@ -555,6 +556,45 @@ export function createD1ArchivedTournamentRepository(
     });
   }
 
+  /**
+   * Summaries of the tournaments that match `where`, with the date the list
+   * sorts by, in one query: no pair or match row is returned, only the first
+   * match's `scheduled_at`.
+   */
+  async function readSummaries(where: SQL) {
+    const rows = await db
+      .select({
+        slug: tournaments.slug,
+        name: tournaments.name,
+        clubId: tournaments.clubId,
+        clubName: sql<string>`${clubs.name}`.as("club_name"),
+        clubLogo: clubs.logoPath,
+        firstMatch: sql<string | null>`min(${matches.scheduledAt})`.as(
+          "first_match"
+        ),
+      })
+      .from(tournaments)
+      .innerJoin(clubs, eq(clubs.id, tournaments.clubId))
+      .leftJoin(matches, eq(matches.tournamentId, tournaments.id))
+      .where(where)
+      .groupBy(tournaments.id);
+    return rows.map(row => {
+      // The first match's date, as `tournamentDate` takes it from `fecha`.
+      const partidos = row.firstMatch
+        ? [{ fecha: row.firstMatch.slice(0, 10) }]
+        : [];
+      const summary: TournamentSummary = {
+        slug: row.slug,
+        nombre: row.name,
+        fecha: tournamentDisplayDate({ partidos }),
+        hostClubName: row.clubName,
+        clubId: row.clubId as ClubId,
+        clubLogo: row.clubLogo,
+      };
+      return { summary, date: tournamentDate({ partidos }) };
+    });
+  }
+
   return {
     async list() {
       return (await read(finished))
@@ -567,38 +607,15 @@ export function createD1ArchivedTournamentRepository(
       return record;
     },
     async summaries() {
-      const rows = await db
-        .select({
-          slug: tournaments.slug,
-          name: tournaments.name,
-          clubLogo: clubs.logoPath,
-          firstMatch: sql<string | null>`min(${matches.scheduledAt})`.as(
-            "first_match"
-          ),
-        })
-        .from(tournaments)
-        .innerJoin(clubs, eq(clubs.id, tournaments.clubId))
-        .leftJoin(matches, eq(matches.tournamentId, tournaments.id))
-        .where(finished)
-        .groupBy(tournaments.id);
-      return rows
-        .map(row => {
-          // The first match's date, as `tournamentDate` takes it from `fecha`.
-          const partidos = row.firstMatch
-            ? [{ fecha: row.firstMatch.slice(0, 10) }]
-            : [];
-          return {
-            summary: {
-              slug: row.slug,
-              nombre: row.name,
-              fecha: tournamentDisplayDate({ partidos }),
-              clubLogo: row.clubLogo,
-            },
-            date: tournamentDate({ partidos }),
-          };
-        })
+      return (await readSummaries(finished))
         .sort((a, b) => newestFirst(a.summary, b.summary, a.date, b.date))
         .map(({ summary }) => summary);
+    },
+    async summary(slug) {
+      const [found] = await readSummaries(
+        and(finished, eq(tournaments.slug, slug))!
+      );
+      return found?.summary;
     },
   };
 }
