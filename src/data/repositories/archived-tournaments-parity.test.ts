@@ -4,7 +4,7 @@ import type { PlatformProxy } from "wrangler";
 
 import { findArchivePlayerProblems } from "../archive-validation";
 import registry from "../torneos/registro.json";
-import { buildTournamentSeedStatements } from "../../db/seed";
+import { buildClubSeedSql, buildTournamentSeedStatements } from "../../db/seed";
 import { buildAnnualTables } from "../../domain/annual-table";
 import { FEDERATION_SCORING_RULE } from "../../domain/parse-sets";
 import { buildPeriodViews } from "../../domain/period-filters";
@@ -20,15 +20,43 @@ import {
   createD1PlayerRepository,
 } from "./d1";
 import { jsonArchivedTournamentRepository } from "./json";
+import { listStaticClubs } from "./static";
 import type { ArchiveRecord, Category } from "./types";
 
-// The real players live only in D1. This test loads the copy of the preview
-// database's clubs and players that the README describes ("Players"), so it
-// is skipped where that gitignored file is missing, such as CI.
+// The real players live only in D1. Where the gitignored copy of the preview
+// database's clubs and players exists (README, "Players"), the test loads it.
+// Elsewhere, such as CI, it seeds the clubs and one player per archived slug
+// (named by the slug) and still runs the real import on the real archives;
+// only the checks that need real names and category history are skipped.
 const PREVIEW_PLAYERS = new URL(
   "../../../.wrangler/seed/preview-players.sql",
   import.meta.url
 );
+const hasPreviewPlayers = existsSync(PREVIEW_PLAYERS);
+
+/** Loads the preview copy, or the clubs and stand-in players. */
+async function seedPlayers(db: D1Database, archives: readonly ArchiveRecord[]) {
+  if (hasPreviewPlayers) {
+    // `wrangler d1 export` writes one statement per line; the PRAGMA lets
+    // child rows come before their player inside the batch.
+    const copy = readFileSync(PREVIEW_PLAYERS, "utf8")
+      .split("\n")
+      .filter(line => line.trim());
+    await db.batch(copy.map(line => db.prepare(line)));
+    return;
+  }
+  const slugs = [
+    ...new Set(archives.flatMap(t => t.parejas.flatMap(p => p.jugadores))),
+  ];
+  await db.batch([
+    db.prepare(buildClubSeedSql(listStaticClubs())),
+    ...slugs.map(slug =>
+      db
+        .prepare("INSERT INTO players (slug, name) VALUES (?, ?)")
+        .bind(slug, slug)
+    ),
+  ]);
+}
 
 /**
  * Pair names the D1 read model derives from the registry and that differ
@@ -251,57 +279,61 @@ function standingsOf(tournament: ArchiveRecord) {
   );
 }
 
-describe.skipIf(!existsSync(PREVIEW_PLAYERS))(
-  "ArchivedTournamentRepository parity (JSON and D1, preview players)",
-  () => {
-    let proxy: PlatformProxy<{ DB: D1Database }>;
-    let players: Player[];
-    let categories: Category[];
-    let fromJson: ArchiveRecord[];
-    let fromD1: ArchiveRecord[];
-    let normalized: ReturnType<typeof normalize>[];
+describe(`ArchivedTournamentRepository parity (JSON and D1, ${hasPreviewPlayers ? "preview players" : "stand-in players"})`, () => {
+  let proxy: PlatformProxy<{ DB: D1Database }>;
+  let players: Player[];
+  let categories: Category[];
+  let fromJson: ArchiveRecord[];
+  let fromD1: ArchiveRecord[];
+  let normalized: ReturnType<typeof normalize>[];
 
-    beforeAll(async () => {
-      proxy = await createMigratedLocalD1();
-      const db = proxy.env.DB;
-      // `wrangler d1 export` writes one statement per line; the PRAGMA lets
-      // child rows come before their player inside the batch.
-      const copy = readFileSync(PREVIEW_PLAYERS, "utf8")
-        .split("\n")
-        .filter(line => line.trim());
-      await db.batch(copy.map(line => db.prepare(line)));
+  beforeAll(async () => {
+    proxy = await createMigratedLocalD1();
+    const db = proxy.env.DB;
+    fromJson = await jsonArchivedTournamentRepository.list();
+    await seedPlayers(db, fromJson);
 
-      players = await createD1PlayerRepository(db).list();
-      categories = await createD1CategoryRepository(db).list();
-      fromJson = await jsonArchivedTournamentRepository.list();
-      await db.batch(
-        buildTournamentSeedStatements(
-          fromJson,
-          categories,
-          players.map(p => p.id)
-        ).map(sql => db.prepare(sql))
-      );
-      fromD1 = await createD1ArchivedTournamentRepository(db).list();
-      normalized = fromD1.map((d1, i) => normalize(d1, fromJson[i]));
-    }, 60_000);
+    players = await createD1PlayerRepository(db).list();
+    categories = await createD1CategoryRepository(db).list();
+    await db.batch(
+      buildTournamentSeedStatements(
+        fromJson,
+        categories,
+        players.map(p => p.id)
+      ).map(sql => db.prepare(sql))
+    );
+    fromD1 = await createD1ArchivedTournamentRepository(db).list();
+    normalized = fromD1.map((d1, i) => normalize(d1, fromJson[i]));
+  }, 60_000);
 
-    afterAll(async () => {
-      await proxy?.dispose();
-    });
+  afterAll(async () => {
+    await proxy?.dispose();
+  });
 
-    it("lists the same tournaments in the same order (newest first)", () => {
-      expect(fromD1.map(t => t.slug)).toEqual(fromJson.map(t => t.slug));
-    });
+  it("loads 4 tournaments, 109 pairs and 214 matches", async () => {
+    const counts = await proxy.env.DB.prepare(
+      "SELECT (SELECT count(*) FROM tournaments WHERE status = 'finished') AS tournaments, (SELECT count(*) FROM pairs) AS pairs, (SELECT count(*) FROM matches) AS matches"
+    ).first();
 
-    it("imports every archived pair and match, each with a complete result", () => {
-      for (const [i, d1] of fromD1.entries()) {
-        expect(d1.parejas).toHaveLength(fromJson[i].parejas.length);
-        expect(d1.partidos).toHaveLength(fromJson[i].partidos.length);
-        expect(findFinishProblems(d1, FEDERATION_SCORING_RULE)).toEqual([]);
-      }
-    });
+    expect(counts).toEqual({ tournaments: 4, pairs: 109, matches: 214 });
+  });
 
-    it("derives the expected pair-name changes from the registry, and no other", () => {
+  it("lists the same tournaments in the same order (newest first)", () => {
+    expect(fromD1.map(t => t.slug)).toEqual(fromJson.map(t => t.slug));
+  });
+
+  it("imports every archived pair and match, each with a complete result", () => {
+    for (const [i, d1] of fromD1.entries()) {
+      expect(d1.parejas).toHaveLength(fromJson[i].parejas.length);
+      expect(d1.partidos).toHaveLength(fromJson[i].partidos.length);
+      expect(findFinishProblems(d1, FEDERATION_SCORING_RULE)).toEqual([]);
+    }
+  });
+
+  // Needs the real player names.
+  it.skipIf(!hasPreviewPlayers)(
+    "derives the expected pair-name changes from the registry, and no other",
+    () => {
       const changes = normalized.flatMap(n => n.changes);
 
       expect(changes).toEqual(EXPECTED_PAIR_NAME_CHANGES);
@@ -309,25 +341,29 @@ describe.skipIf(!existsSync(PREVIEW_PLAYERS))(
       for (const [, , archiveName, registryName] of changes) {
         expect(withoutAccents(registryName)).toBe(withoutAccents(archiveName));
       }
-    });
+    }
+  );
 
-    it("returns each archive as JSON does, except pair ids and pair names", () => {
-      for (const [i, { record }] of normalized.entries()) {
-        // `estado` is in one archive file only and nothing reads it; the logo
-        // comes from the registry, as the /torneos list shows it.
-        const json = fromJson[i];
-        const clubLogo = registry.find(e => e.slug === json.slug)?.clubLogo;
-        expect(record).toEqual({ ...json, estado: undefined, clubLogo });
-      }
-    });
+  it("returns each archive as JSON does, except pair ids and pair names", () => {
+    for (const [i, { record }] of normalized.entries()) {
+      // `estado` is in one archive file only and nothing reads it; the logo
+      // comes from the registry, as the /torneos list shows it.
+      const json = fromJson[i];
+      const clubLogo = registry.find(e => e.slug === json.slug)?.clubLogo;
+      expect(record).toEqual({ ...json, estado: undefined, clubLogo });
+    }
+  });
 
-    it("gives the same standings for every category and zone", () => {
-      for (const [i, { record }] of normalized.entries()) {
-        expect(standingsOf(record)).toEqual(standingsOf(fromJson[i]));
-      }
-    });
+  it("gives the same standings for every category and zone", () => {
+    for (const [i, { record }] of normalized.entries()) {
+      expect(standingsOf(record)).toEqual(standingsOf(fromJson[i]));
+    }
+  });
 
-    it("gives the same annual tables and player stats for every period view", () => {
+  // Needs the real category history and positions (`player_categories`).
+  it.skipIf(!hasPreviewPlayers)(
+    "gives the same annual tables and player stats for every period view",
+    () => {
       const jsonViews = buildPeriodViews(fromJson);
       const d1Views = buildPeriodViews(fromD1);
       expect(d1Views.map(v => [v.path, v.titulo])).toEqual(
@@ -343,16 +379,16 @@ describe.skipIf(!existsSync(PREVIEW_PLAYERS))(
           buildPlayerStats(players, json, categories)
         );
       }
-    });
+    }
+  );
 
-    it("gives the same archive player problems", () => {
-      for (const [i, { record }] of normalized.entries()) {
-        expect(
-          findArchivePlayerProblems(record, { players, categories })
-        ).toEqual(
-          findArchivePlayerProblems(fromJson[i], { players, categories })
-        );
-      }
-    });
-  }
-);
+  it("gives the same archive player problems", () => {
+    for (const [i, { record }] of normalized.entries()) {
+      expect(
+        findArchivePlayerProblems(record, { players, categories })
+      ).toEqual(
+        findArchivePlayerProblems(fromJson[i], { players, categories })
+      );
+    }
+  });
+});
