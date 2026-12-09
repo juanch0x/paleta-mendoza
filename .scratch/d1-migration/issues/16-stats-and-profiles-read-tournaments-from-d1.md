@@ -118,3 +118,44 @@ Affected, with no change to their own code expected:
     4. **Workers Cache** (`"cache": { "enabled": true }`, issue 09): a hit skips the Worker. A miss still costs over 10 ms and keeps growing, and every request is billed, static assets included.
     5. **Keep the archive JSON for these pages** until the admin can finish tournaments (phase 4). A correction to a finished tournament then still needs a deploy.
     6. **A stored aggregate** (per-tournament figures in D1): it contradicts the ADR and was not done.
+- 2026-12-09: SQL aggregation spike for `/estadisticas` (owner approved). It is in [PR #47](https://github.com/juanch0x/paleta-mendoza/pull/47), which is still a draft. Profiles and the sitemap are unchanged.
+  - Does waiting on D1 count toward CPU? No. [Workers limits, "CPU time"](https://developers.cloudflare.com/workers/platform/limits/#cpu-time): "Waiting on network requests (such as `fetch()` calls, KV reads, or database queries) does **not** count toward CPU time."
+  - **Change:**
+    - `PublicTournamentRepository.annualFigures(slugs, categoria)` returns one row per player and position for the category shown, aggregated in a single SQL query (CTEs and `GROUP BY` in `annualFiguresQuery`). It never returns a match row. It also returns the period's last match date.
+    - The statistics page no longer reads any tournament in full. It ranks the rows with `annualTablesOf`, the domain's ranking and promoted-row step.
+    - `buildAnnualTables` is now `annualTablesOf(annualTableEntries(...))`, and `annualTableEntries` is the reference the SQL is tested against. The in-memory repository computes `annualFigures` with it.
+    - No stored aggregate, no memo, no migration.
+  - **Parity:**
+    - `annual-figures.test.ts` runs a plain-SQL fixture through local D1 and through the in-memory reference: every category, 7 sets of tournaments, the same rows. The tables also match `buildAnnualTables` over the full records.
+    - The fixture pins:
+      - a three-set win, a manually entered walkover ([12,0],[12,0]), a match tied on sets, an unscored match, an unscored final (reached, no title) and a final against an undecided side (not reached);
+      - a category change in the middle of the period, a promotion before the period's last match (promoted row, unranked), and category or position only from a later year (the first entry holds);
+      - a player without a category or without a position, a player in a pair of another category, a pair without a scored match (still a row), and undated, unfinished and unknown tournaments.
+    - One case pins the exact ranked table, ties sorted by name.
+    - The real-import parity test still resolves every statistics page of the sitemap the same as the in-memory reference.
+    - HTML: the 269 URLs are byte-identical to the previous build, on local D1 and on a Preview (`d7508b8a`, preview database).
+  - **Real Preview CPU** (same method): 3 rounds, final (`174eca20`) and SQL (`d7508b8a`) interleaved, 20 requests per page after 3 warm-up requests. Every invocation succeeded. Each cell gives the p50 range across rounds, then the p90 range, in ms.
+
+    | Page | Final (outlines + records) | SQL aggregation |
+    | --- | --- | --- |
+    | `/estadisticas/` | 9.5–18.6 / 15.8–34.5 | 5.3–6.3 / 8.3–9.3 |
+    | `/estadisticas/primera/` (same content) | 6.9–11.9 / 8.7–21.3 | 4.2–4.9 / 4.9–6.2 |
+    | `/estadisticas/segunda/` | 7.8–11.7 / 12.9–22.2 | 4.4–5.2 / 6.0–10.0 |
+    | `/estadisticas/tercera/` | 7.3–15.2 / 9.6–19.6 | 4.2–4.3 / 5.7–6.8 |
+    | `/estadisticas/cuarta/` | 6.6–12.0 / 8.5–18.4 | 3.5–4.5 / 5.0–8.7 |
+
+    - The platform was noisy in round 8 (the final build's p50 doubled). The SQL build, measured right after it, stayed at 4 to 5 ms.
+    - `/estadisticas/` and `/estadisticas/primera/` render the same page. The bare URL measured higher in every round and in every version. It is the first page of each round, so this is likely an ordering effect; I have not verified it.
+  - **Rows read** per request (local D1, `meta.rows_read`): `/estadisticas/` and primera 1,664 (final 1,575), tercera 2,173. The SQL query itself reads 1,310 for primera and returns about 20 rows instead of every pair and match. At 50 synthetic tournaments: `/estadisticas/` 3,976, tercera 5,335, tercera/2025 5,241, tercera/2026/apertura 3,229. That is about 1,000 statistics views a day of the 5M Free rows read per day.
+  - **Local CPU and projection to 50 tournaments.** Local means `wrangler dev`, the V8 profile per request, 40 requests in 3 runs. The machine's load average was 20 to 29 (other agents), but both builds ran interleaved under the same load.
+
+    | Page | Final, 4 tournaments | Final, 50 | SQL, 4 | SQL, 50 | Projected real SQL p50 at 50 |
+    | --- | --- | --- | --- | --- | --- |
+    | `/estadisticas/` | 5.5 | 8.1 | 4.5 | 4.8 | 5.3–6.3 × 1.07 = about 6–7 ms |
+    | `/estadisticas/primera/` | 5.3 | 7.3 | 4.5 | 5.0 | 4.2–4.9 × 1.11 = about 5 ms |
+    | `/estadisticas/tercera/` | 5.0 | 7.4 | 4.3 | 5.4 | 4.2–4.3 × 1.26 = about 5–5.5 ms |
+    | `/estadisticas/tercera/2025/` | — | 7.8 | — | 5.3 | — |
+
+    Each local cell is the median p50 in ms. With SQL, CPU barely grows with the number of tournaments. With the final build it grows by about 1.5x.
+  - **What is left:** about 4 ms (real p50) for `players.list()` (3 queries, every player with their history), the outlines, the categories and the Astro render. The p90 of the bare `/estadisticas/` (8 to 9 ms) and some segunda rounds (up to 10 ms) are still above the issue's 7 ms bar.
+  - The same approach would apply to profiles (`buildPlayerStats`: per-tournament figures for one player) and the sitemap. That is the owner's decision.
