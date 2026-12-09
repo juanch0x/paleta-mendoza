@@ -35,10 +35,10 @@ const normalize = (html: string) =>
   html
     .replace(/\/_astro\/[^"' )]+/g, "/_astro/*")
     .replace(/astro-[a-z0-9]{8}/g, "astro-*")
-    // Player and statistics links and canonicals now end in a slash, as the
+    // Player, statistics and tournament links and canonicals now end in a slash, as the
     // pages are served; a static build before that change wrote some
     // without it. Compare them without the trailing slash.
-    .replace(/(\/(?:jugadores|estadisticas)[^"#?]*?)\/?(["#?])/g, "$1$2");
+    .replace(/(\/(?:jugadores|estadisticas|torneos)[^"#?]*?)\/?(["#?])/g, "$1$2");
 
 const files = [
   ...indexFiles(join(baseDir, "jugadores")),
