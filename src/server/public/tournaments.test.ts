@@ -42,6 +42,7 @@ const summaryOf = (record: ArchiveRecord): TournamentSummary => ({
   slug: record.slug,
   nombre: record.nombre,
   fecha: record.fecha,
+  edition: record.edition,
   hostClubName: record.hostClubName,
   clubId: record.clubId,
   clubLogo: record.clubLogo ?? "",

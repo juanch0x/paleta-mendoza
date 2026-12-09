@@ -7,14 +7,18 @@
 //   and, only for the pairs listed in EXPECTED_PAIR_NAME_CHANGES (issue 14),
 //   the registry spelling of the pair name. Any other difference fails.
 // - `/torneos/<slug>/` must answer 200 with the tournament name as its
-//   `<h1>` and `<title>`, and point its island at the endpoint.
+//   `<title>`, its edition as `<h1>`, and point its island at the endpoint.
+//   With a reference origin (the static site from before issue 15), its
+//   header (`TournamentIdentity`: eyebrow, edition, host club, crest) must
+//   be the same HTML as the reference page's.
 //
 // What the island renders from that data is pinned by the parity test
 // (`archived-tournaments-parity.test.ts`, "the tournament page island").
 //
 // Usage:
 //   pnpm build && npx wrangler dev --port 8799   # against local D1
-//   npx tsx scripts/compare-tournament-data.ts http://127.0.0.1:8799
+//   npx tsx scripts/compare-tournament-data.ts http://127.0.0.1:8799 \
+//     [https://paleta-mendoza.pages.dev]
 import { existsSync, readFileSync } from "node:fs";
 
 import { loadArchivesOf } from "../src/data/archive-loader";
@@ -23,9 +27,11 @@ import { EXPECTED_PAIR_NAME_CHANGES } from "../src/data/repositories/expected-pa
 import { tournamentDataOf, tournamentDataPath } from "../src/data/tournament-data";
 import type { Pareja, Participante } from "../src/domain/types";
 
-const [origin] = process.argv.slice(2);
+const [origin, reference] = process.argv.slice(2);
 if (!origin)
-  throw new Error("Usage: tsx scripts/compare-tournament-data.ts <origin>");
+  throw new Error(
+    "Usage: tsx scripts/compare-tournament-data.ts <origin> [reference origin]"
+  );
 
 // Same registry and files as scripts/build-tournament-seed.ts.
 const archivesDirectory = "src/data/torneos/archivos";
@@ -108,6 +114,13 @@ const escapeHtml = (text: string) =>
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;");
 
+/** The page header `TournamentIdentity` renders, from the eyebrow to the club. */
+const headerOf = (html: string) =>
+  html.match(
+    /<div><p class="text-accent text-xs font-semibold tracking-\[0.18em\] uppercase">[\s\S]*?<\/p><\/div><\/div><\/div>/
+  )?.[0];
+
+let headersCompared = 0;
 const failures: string[] = [];
 for (const [index, archive] of archives.entries()) {
   const { slug, nombre } = registry[index];
@@ -128,18 +141,27 @@ for (const [index, archive] of archives.entries()) {
   const html = await shell.text();
   if (shell.status !== 200) failures.push(`${page}: ${shell.status}`);
   else if (
-    !html.includes(`>${escapeHtml(nombre)}</h1>`) ||
+    !html.includes(`>${escapeHtml(nombre.split(" · ")[0])}</h1>`) ||
     !html.includes(`<title>${escapeHtml(nombre)}`) ||
     !html.includes(`&quot;${endpoint}&quot;`)
   )
-    failures.push(`${page}: missing name, title or endpoint`);
+    failures.push(`${page}: missing edition, title or endpoint`);
+
+  if (reference) {
+    const expected = await (await fetch(new URL(page, reference))).text();
+    const [served, archived] = [headerOf(html), headerOf(expected)];
+    if (!served || served !== archived)
+      failures.push(`${page}: header differs from ${reference}`);
+    else headersCompared++;
+  }
 }
 
 // eslint-disable-next-line no-console -- CLI report
 console.log(
   `${archives.length} tournaments compared (endpoint and page shell), ` +
     `${failures.length} different; ${namesSeen} of ` +
-    `${EXPECTED_PAIR_NAME_CHANGES.length} expected pair-name changes seen.`
+    `${EXPECTED_PAIR_NAME_CHANGES.length} expected pair-name changes seen; ` +
+    `${headersCompared} headers equal to the reference.`
 );
 if (failures.length) {
   // eslint-disable-next-line no-console -- CLI report

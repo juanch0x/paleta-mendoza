@@ -587,6 +587,7 @@ export function createD1ArchivedTournamentRepository(
         slug: row.slug,
         nombre: row.name,
         fecha: tournamentDisplayDate({ partidos }),
+        edition: editionOf(row.name),
         hostClubName: row.clubName,
         clubId: row.clubId as ClubId,
         clubLogo: row.clubLogo,

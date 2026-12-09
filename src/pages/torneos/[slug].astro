@@ -2,8 +2,8 @@
 import Footer from "@/components/Footer.astro";
 import Header from "@/components/Header.astro";
 import TournamentFromEndpoint from "@/components/tournament/TournamentFromEndpoint";
+import TournamentIdentity from "@/components/tournament/TournamentIdentity";
 import Layout from "@/layouts/Layout.astro";
-import { clubMarkClassName } from "@/data/clubs";
 import { tournamentDataPath } from "@/data/tournament-data";
 import { setPublicCache } from "@/server/public/cache";
 import { failedPage, notFoundPage } from "@/server/public/responses";
@@ -12,7 +12,8 @@ import { resolveTournamentShell } from "@/server/public/tournaments";
 import { trailingSlashRedirect } from "@/server/public/urls";
 
 // Rendered on demand from D1 as a light shell: the server reads only the
-// tournament's name and club (one query) and renders its crest and name.
+// tournament's summary (one query) and renders its header as production
+// does (`TournamentIdentity`, server-rendered, not hydrated).
 // The island fetches the fixture from /api/torneos/<slug>.json in the
 // browser, so a finished tournament added or corrected in D1 shows without a
 // deploy and the Worker never renders the fixture (CPU, issue 15). An
@@ -44,18 +45,13 @@ const { summary } = page;
         class="text-accent text-sm font-semibold hover:underline"
         >← Torneos anteriores</a
       >
-      <div class="mt-3 flex items-center gap-4">
-        <span
-          class={`inline-flex size-18 shrink-0 items-center justify-center rounded-full border ${clubMarkClassName(summary.clubId)}`}
-        >
-          <img
-            src={summary.clubLogo}
-            alt={`Escudo de ${summary.hostClubName}`}
-            class="size-full object-contain"
-          />
-        </span>
-        <h1 class="text-xl font-bold sm:text-2xl">{summary.nombre}</h1>
-      </div>
+      <TournamentIdentity
+        eyebrow={`Torneo histórico · ${summary.fecha}`}
+        edition={summary.edition}
+        hostClubName={summary.hostClubName}
+        clubId={summary.clubId}
+        headingLevel={1}
+      />
       <TournamentFromEndpoint
         client:load
         src={tournamentDataPath(summary.slug)}

@@ -125,6 +125,8 @@ export type TournamentSummary = {
   nombre: string;
   /** Display date: month and year of the first match ("Noviembre 2026"). */
   fecha: string;
+  /** The name before " · " ("Clausura"), as the page heading shows it. */
+  edition: string;
   hostClubName: string;
   clubId: ClubId;
   /** The host club's logo path. */

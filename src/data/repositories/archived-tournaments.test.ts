@@ -224,6 +224,7 @@ describe("D1 ArchivedTournamentRepository", () => {
     slug: "clausura-villa-emilia-2026",
     nombre: "Clausura · Villa Emilia",
     fecha: "Octubre 2026",
+    edition: "Clausura",
     hostClubName: "Villa Emilia",
     clubId: "villa-emilia",
     clubLogo: "/images/clubs/villa-emilia.png",
@@ -232,6 +233,7 @@ describe("D1 ArchivedTournamentRepository", () => {
     slug: "clausura-regatas-2026",
     nombre: "Clausura · Regatas",
     fecha: "Agosto 2026",
+    edition: "Clausura",
     hostClubName: "Regatas",
     clubId: "regatas",
     clubLogo: "/images/clubs/regatas.png",
@@ -247,10 +249,11 @@ describe("D1 ArchivedTournamentRepository", () => {
     expect(summaries).toEqual([villaEmiliaSummary, regatasSummary]);
     expect(summaries).toEqual(
       (await repository.list()).map(
-        ({ slug, nombre, fecha, hostClubName, clubId, clubLogo }) => ({
+        ({ slug, nombre, fecha, edition, hostClubName, clubId, clubLogo }) => ({
           slug,
           nombre,
           fecha,
+          edition,
           hostClubName,
           clubId,
           clubLogo,
