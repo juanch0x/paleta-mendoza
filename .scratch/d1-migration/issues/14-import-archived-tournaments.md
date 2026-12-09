@@ -24,7 +24,7 @@ Expected pair-name changes (archive text from the Sheet versus registry name; 24
 
 **Blocked by:** 13
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `buildTournamentSeedSql` is pure and unit-tested: maps categories, stages (`semi` → `semifinal`), players and pair sides; fails on an unknown category, stage or player, on a label side, and on a tournament that fails the finish checks
 - [ ] The finish checks are a pure domain function with unit tests (incomplete result, category without a final)
@@ -55,3 +55,4 @@ Expected pair-name changes (archive text from the Sheet versus registry name; 24
     npx wrangler d1 execute paleta-mendoza --remote --command "SELECT (SELECT count(*) FROM tournaments WHERE status = 'finished') AS tournaments, (SELECT count(*) FROM pairs) AS pairs, (SELECT count(*) FROM matches) AS matches"
     # expect 4, 109, 214
     ```
+- 2026-12-09: PR #45 merged. Production import run after a backup in `.wrangler/backups/` and a time-travel bookmark: 4 finished tournaments, 109 pairs, 214 matches, 0 incomplete, 22 semifinal matches, 84 players unchanged.
