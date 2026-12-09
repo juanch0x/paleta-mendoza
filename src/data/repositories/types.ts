@@ -14,6 +14,8 @@ export type ArchiveRecord = ArchivedTournament & {
   hostClubName: string;
   clubId: ClubId;
   alcance: string;
+  /** The host club's logo path. Always set from D1; one archive file lacks it. */
+  clubLogo?: string;
 };
 
 /** A club as stored data. Its logo mark classes are presentation and stay in code. */

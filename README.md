@@ -379,8 +379,9 @@ npx wrangler d1 execute DB --local --file .wrangler/seed/preview-players.sql
 
 Then add your admin with `ADMIN_EMAIL=... pnpm db:admin:local`.
 
-**Tournaments (D1 `stages`, `tournaments`, `pairs`, `matches`).** The tables
-exist but nothing reads or writes them yet (issues 14 to 16). The stages
+**Tournaments (D1 `stages`, `tournaments`, `pairs`, `matches`).** The four
+archived tournaments are imported once per database as `finished` (issue 14);
+the pages still read the archive JSON until issues 15 and 16. The stages
 (Grupo 10, Repechaje 20, Cuartos de final 30, Semifinal 40, Final 50) are
 inserted by a migration (`drizzle/0006_seed_stages.sql`), like the categories;
 a new stage between two others is one `INSERT`. The database refuses data the
@@ -390,6 +391,31 @@ which drizzle-kit cannot express), a match side from another tournament or
 category (composite foreign keys), sets without both sides, a malformed
 `scheduled_at`, and a second `in_progress` tournament. Every delete is
 restricted. `src/db/tournament-tables.test.ts` pins each constraint.
+
+The import (`buildTournamentSeedSql` in `src/db/seed.ts`) reads the registry
+and the archive files and writes `.wrangler/seed/tournaments.sql`. It stores
+no display date, host club, logo, `alcance` or pair name: the D1 read model
+(`createD1ArchivedTournamentRepository`) derives them, so 24 pair names show
+the registry spelling (accents) instead of the Sheet text. It fails, naming
+the tournament, on an unknown category, stage or player, a side that is a
+label, or a tournament that fails the finish checks
+(`src/domain/tournament-finish.ts`). It is one-time per database: the scripts
+count `tournaments` first and refuse to run when it has rows, and the file
+runs as one batch, so a failure loads nothing. On a local D1 with the
+players (above):
+
+```bash
+pnpm db:tournaments:local    # local D1
+pnpm db:tournaments:preview  # paleta-mendoza-preview
+```
+
+Production is imported by the owner after a backup (see
+`.scratch/d1-migration/issues/14-import-archived-tournaments.md`).
+`src/data/repositories/archived-tournaments-parity.test.ts` checks that the
+D1 records, standings, annual tables and stats equal the JSON ones. Without
+the preview copy in `.wrangler/seed/preview-players.sql` (CI) it runs the
+real import with stand-in players named by their slug, and skips only the
+pair-name list and the annual tables and stats, which need the real players.
 
 **Archive validation.** The build validates every archived tournament with the
 rules that need no player registry (scores, a final per category, official

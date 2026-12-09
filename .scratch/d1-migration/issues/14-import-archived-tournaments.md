@@ -35,3 +35,23 @@ Expected pair-name changes (archive text from the Sheet versus registry name; 24
 - [ ] Owner commands for production (backup, check `tournaments` is empty, generate and run the SQL, count check) are written in a comment here, not run by the agent
 
 ## Comments
+
+- 2026-12-09: Implemented in [PR #45](https://github.com/juanch0x/paleta-mendoza/pull/45), which targets `feat/d1`. Waiting for human review and merge.
+  - Counts recomputed from the JSON: 4 tournaments, 109 pairs (24 + 24 + 30 + 31), 214 matches (48 + 44 + 61 + 61), as expected.
+  - Loaded into local D1 and `paleta-mendoza-preview` only (preview had 0 tournaments before): 4 finished tournaments, 109 pairs, 214 matches, no match without sets or sides. A second run refuses ("tournaments already has 4 rows").
+  - Parity passes with exactly the 24 expected pair-name changes, all accent-only, none in Regatas (listed in `src/data/repositories/archived-tournaments-parity.test.ts`). Without the preview copy in `.wrangler/seed/preview-players.sql` (CI) the test still runs the real import with stand-in players (6 of 8 tests); only the pair-name list and the annual tables and stats need the real players.
+  - Review fixes (2026-12-09): the builder also checks, naming the tournament, a date or time that is not real, a group match without a zone, and a player in two pairs of one category. The generated SQL for the four archives is unchanged, so preview was not reloaded.
+  - Deviations: `buildTournamentSeedSql(archives, categories, playerSlugs)` takes the target database's player slugs as a third argument, so a missing player fails before the SQL runs and names the tournament (in SQL it would only be a NOT NULL error). `db:tournaments:local|preview` read them from the target; `db:tournaments:sql` takes them as `--players <file>`. The script loads the archives with `loadArchivesOf` (same registry, files and player-free rules as `loadRegisteredArchives`), because `import.meta.glob` only works inside Vite.
+  - `wrangler d1 execute --file` runs the file atomically: checked on local D1 with a failing last statement (0 rows left), and Wrangler states it for remote ("your DB will return to its original state").
+  - Owner commands for production (not run). Migrations 0005 to 0007 are already applied there. Check that `tournaments` is empty before the import. `d1 export` blocks other queries to the database while it runs (seconds at this size), so run it when nobody is using the admin. Note the bookmark from `time-travel info` before the execute step: if anything looks wrong afterwards, one command restores the database to it.
+    ```sh
+    mkdir -p .wrangler/backups && npx wrangler d1 export paleta-mendoza --remote --output .wrangler/backups/backup-paleta-mendoza-$(date +%Y%m%d).sql
+    npx wrangler d1 execute paleta-mendoza --remote --command "SELECT count(*) AS n FROM tournaments"   # must be 0; otherwise stop
+    mkdir -p .wrangler/seed && npx wrangler d1 execute paleta-mendoza --remote --json --command "SELECT slug FROM players" > .wrangler/seed/players-production.json
+    pnpm db:tournaments:sql --players .wrangler/seed/players-production.json   # expect "4 tournaments, 109 pairs, 214 matches"
+    npx wrangler d1 time-travel info paleta-mendoza   # note the bookmark
+    # Restore, only if needed: npx wrangler d1 time-travel restore paleta-mendoza --bookmark=<bookmark>
+    npx wrangler d1 execute paleta-mendoza --remote --file .wrangler/seed/tournaments.sql
+    npx wrangler d1 execute paleta-mendoza --remote --command "SELECT (SELECT count(*) FROM tournaments WHERE status = 'finished') AS tournaments, (SELECT count(*) FROM pairs) AS pairs, (SELECT count(*) FROM matches) AS matches"
+    # expect 4, 109, 214
+    ```

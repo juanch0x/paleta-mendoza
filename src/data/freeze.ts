@@ -6,7 +6,10 @@ import { listStaticCategories } from "./repositories/static.js";
 import { construirPartidos } from "../domain/resolver.js";
 import type { ScoringRule } from "../domain/parse-sets.js";
 import { createPlayerMatcher } from "../domain/player-names.js";
-import type { ArchivedPareja } from "../domain/archived-tournament.js";
+import {
+  tournamentScope,
+  type ArchivedPareja,
+} from "../domain/archived-tournament.js";
 import type { Player } from "../domain/player.js";
 import type { Pareja, PartidoResuelto } from "../domain/types.js";
 import {
@@ -132,9 +135,7 @@ export function freezeTournament(
     );
   }
 
-  const alcance = partidos.some(partido => partido.fase !== "grupo")
-    ? "Fase de grupos y playoffs"
-    : "Fase de grupos";
+  const alcance = tournamentScope({ partidos });
 
   return frozenTournamentSchema.parse({
     ...metadata,

@@ -1,0 +1,146 @@
+import { describe, expect, it } from "vitest";
+
+import { FEDERATION_SCORING_RULE } from "./parse-sets.js";
+import {
+  findFinishProblems,
+  type FinishCheckTournament,
+} from "./tournament-finish.js";
+
+const finished: FinishCheckTournament = {
+  parejas: [{ categoria: "Tercera" }, { categoria: "Tercera" }],
+  partidos: [
+    {
+      id: "1",
+      categoria: "Tercera",
+      fase: "grupo",
+      sets: [
+        [12, 5],
+        [7, 12],
+        [7, 3],
+      ],
+    },
+    {
+      id: "2",
+      categoria: "Tercera",
+      fase: "final",
+      sets: [
+        [12, 10],
+        [12, 8],
+      ],
+    },
+  ],
+};
+
+const withMatch = (
+  partido: FinishCheckTournament["partidos"][number]
+): FinishCheckTournament => ({
+  ...finished,
+  partidos: [...finished.partidos, partido],
+});
+
+describe("findFinishProblems", () => {
+  it("finds nothing when every match has a complete result and every category a final", () => {
+    expect(findFinishProblems(finished, FEDERATION_SCORING_RULE)).toEqual([]);
+  });
+
+  it("reports a match without a result", () => {
+    expect(
+      findFinishProblems(
+        withMatch({ id: "3", categoria: "Tercera", fase: "semi", sets: [] }),
+        FEDERATION_SCORING_RULE
+      )
+    ).toEqual(["el partido 3 (Tercera, semi) está sin resultado."]);
+  });
+
+  it("reports an incomplete result under the scoring (one set, a tied match without its third set)", () => {
+    expect(
+      findFinishProblems(
+        {
+          partidos: [
+            ...finished.partidos,
+            { id: "3", categoria: "Tercera", fase: "semi", sets: [[12, 5]] },
+            {
+              id: "4",
+              categoria: "Tercera",
+              fase: "semi",
+              sets: [
+                [12, 5],
+                [5, 12],
+              ],
+            },
+          ],
+        },
+        FEDERATION_SCORING_RULE
+      )
+    ).toEqual([
+      "el partido 3 tiene un resultado inválido.",
+      "el partido 4 tiene un resultado inválido.",
+    ]);
+  });
+
+  it("reports a set short of its target and a malformed set", () => {
+    expect(
+      findFinishProblems(
+        {
+          partidos: [
+            ...finished.partidos,
+            {
+              id: "3",
+              categoria: "Tercera",
+              fase: "semi",
+              sets: [
+                [11, 5],
+                [12, 5],
+              ],
+            },
+            { id: "4", categoria: "Tercera", fase: "semi", sets: ["12-5"] },
+          ],
+        },
+        FEDERATION_SCORING_RULE
+      )
+    ).toEqual([
+      "el partido 3 tiene un resultado inválido.",
+      "el partido 4 tiene un resultado inválido.",
+    ]);
+  });
+
+  it("judges completeness by the given scoring", () => {
+    const bestOfOne = { mejorDe: 1, tantos: [21] };
+    expect(
+      findFinishProblems(
+        {
+          partidos: [
+            { id: "1", categoria: "Tercera", fase: "final", sets: [[21, 9]] },
+          ],
+        },
+        bestOfOne
+      )
+    ).toEqual([]);
+  });
+
+  it("reports a category without a final, from the matches or only from the pairs", () => {
+    expect(
+      findFinishProblems(
+        {
+          parejas: [...finished.parejas!, { categoria: "Cuarta" }],
+          partidos: [
+            ...finished.partidos,
+            {
+              id: "3",
+              categoria: "Segunda",
+              fase: "grupo",
+              sets: [
+                [12, 0],
+                [12, 0],
+              ],
+            },
+          ],
+        },
+        FEDERATION_SCORING_RULE
+      )
+    ).toEqual([
+      "la categoría Cuarta no tiene final.",
+      "la categoría Segunda no tiene final.",
+    ]);
+  });
+});
