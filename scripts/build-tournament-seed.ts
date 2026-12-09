@@ -34,6 +34,7 @@ const playerSlugs = (
 
 // The same registry, files and player-free archive rules as
 // `loadRegisteredArchives`, read without Vite.
+// Keep these paths in step with the `import.meta.glob` patterns in src/data/archives.ts (Vite needs literals there, so they cannot be shared).
 const archivesDirectory = "src/data/torneos/archivos";
 const registry = JSON.parse(
   readFileSync("src/data/torneos/registro.json", "utf8")
