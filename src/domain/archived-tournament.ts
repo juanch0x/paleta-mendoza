@@ -49,6 +49,50 @@ export function isoYear(fecha: string): number {
   return Number(fecha.slice(0, 4));
 }
 
+const MONTHS = [
+  "Enero",
+  "Febrero",
+  "Marzo",
+  "Abril",
+  "Mayo",
+  "Junio",
+  "Julio",
+  "Agosto",
+  "Septiembre",
+  "Octubre",
+  "Noviembre",
+  "Diciembre",
+] as const;
+
+/**
+ * The display date of a tournament, such as "Noviembre 2026": the month and
+ * year of `tournamentDate`. Empty when no match has a date.
+ */
+export function tournamentDisplayDate(tournament: {
+  partidos: readonly { fecha?: string }[];
+}): string {
+  const fecha = tournamentDate(tournament);
+  if (!fecha) return "";
+  return `${MONTHS[Number(fecha.slice(5, 7)) - 1]} ${isoYear(fecha)}`;
+}
+
+/** The edition in a tournament name: the part before " · " ("Clausura"). */
+export function editionOf(name: string): string {
+  return name.split(" · ")[0];
+}
+
+/**
+ * The scope line of a tournament, as `freeze` derived it: "Fase de grupos y
+ * playoffs" when any match is not a group match, else "Fase de grupos".
+ */
+export function tournamentScope(tournament: {
+  partidos: readonly { fase: string }[];
+}): string {
+  return tournament.partidos.some(partido => partido.fase !== "grupo")
+    ? "Fase de grupos y playoffs"
+    : "Fase de grupos";
+}
+
 /**
  * The year a tournament counts for: the year of `tournamentDate`. Undefined
  * when no match has a date.
