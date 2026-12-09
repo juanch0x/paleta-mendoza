@@ -3,12 +3,13 @@
 **What to build:** `/torneos` and `/torneos/<slug>` render on demand from D1 through the repository of issue 14, with the same caching as the player pages (issue 09), so a finished tournament added or corrected in D1 shows up without a deploy. The archive JSON still exists in this issue (deleted in 17), so the parity test of 14 keeps guarding the switch.
 
 - **`/torneos`** (`prerender = false`): lists the `finished` tournaments newest first, with the derived display date, name and club logo, instead of importing `registro.json`. The active-tournament card above the list keeps reading `activeTournamentConfig` and `hasActiveTournament()` (the Sheets tournament); deriving it from an `in_progress` tournament is phase 4.
-- **`/torneos/<slug>`** (`prerender = false`): `getStaticPaths` becomes request-time resolution. An unknown slug, or a tournament that is not `finished`, answers 404 the way issue 09 does (empty 404, trailing-slash 301). The page passes the same `ArchiveRecord` to `TournamentIdentity` and the `ActiveTournament` island.
+- **`/torneos/<slug>`** (`prerender = false`): `getStaticPaths` becomes request-time resolution. An unknown slug, or a tournament that is not `finished`, answers 404 the way issue 09 does (empty 404, trailing-slash 301). The page is a light shell (owner decision on PR #46, after real Preview CPU of the full server render was over 10 ms): the server reads only the tournament summary by slug (one query) and renders the club crest, the name as `<h1>`, `<title>` and meta description, and skeleton blocks (`aria-busy`, visually hidden "Cargando torneo…", reduced motion respected). The `ActiveTournament` island (`client:load`, no large props) fetches the pairs and matches from `/api/torneos/<slug>.json` and renders what it rendered before; a failed fetch shows a Spanish error with a "Reintentar" button.
+- **`/api/torneos/<slug>.json`** (`prerender = false`): answers a finished tournament's `parejas` and `partidos` (the island's data shape) from D1 `get(slug)`, `public, max-age=60`. An unknown or not finished slug answers a JSON 404, and a failed D1 read an uncached JSON 500 with no detail. Not an admin route (no auth, no CSRF) and not in any sitemap. D1 through this endpoint is the single source of truth; nothing is prerendered.
 - Both read through a small loader in `src/server/public/` tested with in-memory repositories, like `pages.ts`. A failed D1 read shows the uncached friendly error page (500), with no error detail.
 - **Caching:** `Cache-Control: public, max-age=60`, as issue 09 decided; no Workers Cache.
 - **CPU and reads:** measure the request time of `/torneos/<slug>` for the largest tournament (Villa Emilia, 61 matches) and `/torneos` on the built Worker (`wrangler dev`, local D1), and the rows read per request (D1 `meta.rows_read`). Record both here. If a page is near the Workers plan CPU limit, stop and report before adding any stored aggregate (ADR: computed on read).
 - **Sitemap:** tournament pages leave the static sitemap when they stop being prerendered. Add their URLs to the on-demand sitemap (`src/pages/sitemap-jugadores.xml.ts`, or a sibling listed in `robots.txt`).
-- **HTML comparison:** extend `scripts/compare-player-pages.ts` (or add a sibling) to compare every static `/torneos` URL with its on-demand version. The only expected differences are the pair names listed in issue 14.
+- **Comparison:** `scripts/compare-tournament-data.ts` compares the endpoint JSON with the archive JSON for every tournament (only pair ids and the pair names listed in issue 14 may differ) and checks each shell. The parity test renders the island from the endpoint data and from the archive record and compares the HTML.
 
 **Who:** an agent.
 
@@ -18,7 +19,7 @@
 
 - [ ] `/torneos` and `/torneos/<slug>` render on demand from D1; neither imports `registro.json` nor `jsonArchivedTournamentRepository`
 - [ ] Unknown slugs and non-finished tournaments answer 404 (tested with in-memory repositories)
-- [ ] Every URL the static build produced under `/torneos` answers 200 on demand with the same main content, except the expected pair names
+- [ ] Every URL the static build produced under `/torneos` answers 200 on demand; the endpoint data and the island render match the archive, except the expected pair names
 - [ ] A failed D1 read answers an uncached 500 with no detail
 - [ ] Public responses carry `public, max-age=60`
 - [ ] CPU time and rows read of both pages recorded here
@@ -87,3 +88,27 @@
     4. **`client:only` island:** saves about a third (measured above), but the tournament content needs JavaScript: no server HTML for search engines, and a blank area while the island loads on slow phones (older users). Alone it still leaves Villa Emilia around 10 ms.
     5. **Keep finished tournaments prerendered** and rebuild when one changes. This gives up "shows without a deploy" for corrections.
     6. **A stored aggregate (pre-rendered HTML or props per finished tournament):** this contradicts the ADR (computed on read) and was not done.
+- 2026-12-09: **Shell + endpoint** (owner decision on PR #46). The rejected options were: server-rendering the island (real CPU over 10 ms, above), prerendering (a deploy for every correction), and Workers Paid (the priority is to stay on the free plan).
+  - `/torneos/<slug>/` is a shell. The server reads `summary(slug)`, one query for the slug, name, club and logo, plus the first match date via `min()`. It renders the crest, the name, the `<title>` and the meta description, and a skeleton. `TournamentFromEndpoint` (`client:load`, one `src` prop) fetches `/api/torneos/<slug>.json` and renders `ActiveTournament` as before. On failure it shows "No pudimos cargar el torneo. Revise su conexión e intente de nuevo." with a "Reintentar" button. It takes the URL as a prop and refetches on retry, so phase 4 can poll it; polling is not built.
+  - The endpoint `/api/torneos/<slug>.json` reads `get(slug)` and returns `{ parejas, partidos }` with `public, max-age=60`. It returns a no-store JSON 404 (`{"error":"not-found"}`) for an unknown or unfinished slug, and a no-store JSON 500 (`{"error":"unavailable"}`) with no detail when D1 fails. `adminRouteKind` leaves `/api/torneos/*` public, so it gets neither auth nor CSRF; a test pins this. The sitemaps do not list it.
+  - Comparison. The HTML comparison of the island props was replaced, because the shell's HTML no longer holds the fixture:
+    - (a) `scripts/compare-tournament-data.ts` fetches the endpoint for each of the 4 tournaments and compares it with the archive JSON, after mapping pair ids back by category and players and the 24 listed names back to the archive text. Key order is ignored. It also checks each shell's `<h1>`, `<title>` and endpoint URL. Result: 0 differences on local D1 and on the Preview, and 24 of 24 expected name changes seen.
+    - (b) The parity test ("the tournament page island") renders `ActiveTournament` with `renderToStaticMarkup` twice: from the D1 record after a JSON round trip, and from the archive record. The two HTML outputs are equal once pair names are mapped back. With the preview players, a second test checks that the only differences are the expected registry names.
+    - Why this split: (a) proves the data is the same, and (b) proves the island renders that data the same, without a browser in CI.
+  - Real CPU on the Preview (deployment `5b6c5804`, commit 8c4e498), measured with the analytics GraphQL method described above: 3 warm-up requests per path, then 3 rounds (20, 20 and 40 requests). Every invocation succeeded with 0 errors. Each cell gives p50 / p90 / max in ms. Some 20-request windows show fewer requests because analytics sample them.
+
+    | Path | Round 1 (20) | Round 2 (20) | Round 3 (40) | Size |
+    | --- | --- | --- | --- | --- |
+    | Shell Villa Emilia | 5.2 / 5.8 / 6.8 | 4.6 / 9.2 / 11.9 | 3.5 / 5.0 / 10.9 | 14,851 B HTML |
+    | Shell Regatas | 3.4 / 7.5 / 13.4 | 2.9 / 4.3 / 5.3 | 2.8 / 4.2 / 6.2 | 14,776 B HTML |
+    | Endpoint Villa Emilia | 2.9 / 6.1 / 7.6 | 3.1 / 4.4 / 10.4 | 2.7 / 4.0 / 13.5 | 25,994 B JSON |
+    | Endpoint Regatas | 3.3 / 4.9 / 14.0 | 3.0 / 6.1 / 15.5 | 2.5 / 6.5 / 10.4 | 26,384 B JSON |
+    | `/torneos/` | 2.6 / 6.0 / 11.9 | 2.8 / 5.4 / 5.7 | 2.8 / 4.3 / 5.5 | 11,299 B |
+    | `/jugadores/` | 4.1 / 4.6 / 4.7 | 3.4 / 4.9 / 5.1 | 3.4 / 6.4 / 6.4 | 41,301 B |
+
+    - Compared with the full server render, the Villa Emilia p50 fell from about 15 ms to about 3.5–5 ms. The shell and the endpoint now cost about the same as `/torneos/` and `/jugadores/`.
+    - Two of the twelve 20-request p90s for the shell and the endpoint were over 7 ms (9.2 and 7.5). In the 40-request round all four are under 7 ms (4.0 to 6.5).
+    - Single requests of 10 to 15 ms occur on every path, including `/torneos/` (11.9 ms). That points to platform noise (isolate start, GC), not page cost.
+    - Responses are uncompressed byte counts; the HTML used to carry about 100 KB of island props.
+  - Time to content (optional): headless Chrome 158 with 4x CPU throttling, a 390 px viewport, 150 ms latency and 1.6 Mbps down. On the Preview, Villa Emilia went from navigation to the first pair name in 1.8 to 1.9 s (first run 2.5 s; 5 runs, cache disabled). Blocking `/api/torneos/*` shows the alert with "Reintentar", and the retry loads the tournament.
+  - Checks: lint, format check, `astro check` and `pnpm build`, and `pnpm vitest run --exclude '.claude/**'` (71 files, 731 tests) all pass. The PR is marked ready, since the shell and endpoint p90 are under about 7 ms. It still must not merge before the 13 migration and the 14 import reach production.
