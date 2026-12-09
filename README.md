@@ -381,7 +381,8 @@ Then add your admin with `ADMIN_EMAIL=... pnpm db:admin:local`.
 
 **Tournaments (D1 `stages`, `tournaments`, `pairs`, `matches`).** The four
 archived tournaments are imported once per database as `finished` (issue 14);
-the pages still read the archive JSON until issues 15 and 16. The stages
+the tournament pages read them from D1 (issue 15, below), and the player and
+statistics pages still read the archive JSON until issue 16. The stages
 (Grupo 10, Repechaje 20, Cuartos de final 30, Semifinal 40, Final 50) are
 inserted by a migration (`drizzle/0006_seed_stages.sql`), like the categories;
 a new stage between two others is one `INSERT`. The database refuses data the
@@ -449,6 +450,30 @@ Worker's own response unless Workers Cache is turned on, which it is not).
 `/sitemap-jugadores.xml`. To check that the on-demand pages match a static
 build from before issue 09 (such as `main`), run
 `scripts/compare-player-pages.ts` (usage in the file).
+
+**Public tournament pages (on demand from D1).** `/torneos`,
+`/torneos/<slug>` and `/api/torneos/<slug>.json` run on demand in the Worker
+and read the finished tournaments through
+`createD1ArchivedTournamentRepository` (`src/server/public/tournaments.ts`),
+so a finished tournament added or corrected in D1 shows without a deploy.
+A tournament page is a light shell: the server reads only that tournament's
+summary (`summary`, one query) and renders its header
+(`TournamentIdentity`, not hydrated), and the `TournamentFromEndpoint` island
+fetches the pairs and matches from `/api/torneos/<slug>.json` (`get`) in the
+browser, with a retry on failure. The endpoint's error bodies are stable
+machine codes: 404 `{"error":"not-found"}`, which the island shows as a
+tournament no longer available, and 500 `{"error":"unavailable"}`.
+This keeps the Worker under the Free plan's CPU limit (issue 15). The list
+and its sitemap read only summaries (`summaries`). An unknown slug, a draft
+and a tournament in progress answer 404 (JSON for the endpoint). The
+active-tournament card on `/torneos` still reads the Sheets configuration
+(`activeTournamentConfig`, `hasActiveTournament()`). Caching, the
+trailing-slash 301 and the error page work as for the player pages;
+`robots.txt` lists `/sitemap-torneos.xml`. To check a running Worker
+against the archive files, run `scripts/compare-tournament-data.ts` (usage in
+the file): pair ids and the pair names listed in
+`src/data/repositories/expected-pair-name-changes.ts` are the only accepted
+differences.
 
 **Never combine the bypass with `astro dev --host`** (or any other way of
 exposing the dev server on the network). The loopback check reads the

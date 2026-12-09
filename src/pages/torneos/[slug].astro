@@ -1,52 +1,60 @@
 ---
 import Footer from "@/components/Footer.astro";
 import Header from "@/components/Header.astro";
-import ActiveTournament from "@/components/tournament/ActiveTournament";
+import TournamentFromEndpoint from "@/components/tournament/TournamentFromEndpoint";
 import TournamentIdentity from "@/components/tournament/TournamentIdentity";
 import Layout from "@/layouts/Layout.astro";
-import { jsonArchivedTournamentRepository } from "@/data/repositories/json";
-import type { ArchiveRecord } from "@/data/repositories/types";
-import type { ActiveTournament as TournamentData } from "@/data/active-tournament";
+import { tournamentDataPath } from "@/data/tournament-data";
+import { setPublicCache } from "@/server/public/cache";
+import { failedPage, notFoundPage } from "@/server/public/responses";
+import { tournamentSources } from "@/server/public/tournament-sources";
+import { resolveTournamentShell } from "@/server/public/tournaments";
+import { trailingSlashRedirect } from "@/server/public/urls";
 
-export async function getStaticPaths() {
-  const archives = await jsonArchivedTournamentRepository.list();
-  return archives.map(tournament => ({
-    params: { slug: tournament.slug },
-    props: { tournament },
-  }));
-}
+// Rendered on demand from D1 as a light shell: the server reads only the
+// tournament's summary (one query) and renders its header as production
+// does (`TournamentIdentity`, server-rendered, not hydrated).
+// The island fetches the fixture from /api/torneos/<slug>.json in the
+// browser, so a finished tournament added or corrected in D1 shows without a
+// deploy and the Worker never renders the fixture (CPU, issue 15). An
+// unknown slug, or a tournament that is not finished, answers 404.
+export const prerender = false;
 
-const { tournament } = Astro.props as { tournament: ArchiveRecord };
-const tournamentData = {
-  parejas: tournament.parejas,
-  partidos: tournament.partidos,
-} as unknown as TournamentData;
+const slashed = trailingSlashRedirect(Astro.url);
+if (slashed) return Astro.redirect(slashed, 301);
+
+const page = await resolveTournamentShell(
+  await tournamentSources(),
+  Astro.params.slug
+);
+if (page.kind === "not-found") return notFoundPage();
+if (page.kind === "unavailable") return failedPage();
+setPublicCache(Astro.response.headers);
+const { summary } = page;
 ---
 
 <Layout
-  title={tournament.nombre}
-  description={`Resultados y posiciones del ${tournament.nombre}.`}
+  title={summary.nombre}
+  description={`Resultados y posiciones del ${summary.nombre}.`}
 >
   <Header />
   <main id="main-content">
     <section class="pt-12 pb-16 sm:pt-16">
       <a
-        href="/torneos"
+        href="/torneos/"
         class="text-accent text-sm font-semibold hover:underline"
         >← Torneos anteriores</a
       >
       <TournamentIdentity
-        eyebrow={`Torneo histórico · ${tournament.fecha}`}
-        edition={tournament.edition}
-        hostClubName={tournament.hostClubName}
-        clubId={tournament.clubId}
+        eyebrow={`Torneo histórico · ${summary.fecha}`}
+        edition={summary.edition}
+        hostClubName={summary.hostClubName}
+        clubId={summary.clubId}
         headingLevel={1}
       />
-      <ActiveTournament
+      <TournamentFromEndpoint
         client:load
-        initialTournament={tournamentData}
-        showHeader={false}
-        showSearch={false}
+        src={tournamentDataPath(summary.slug)}
       />
     </section>
   </main>

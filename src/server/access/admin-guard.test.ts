@@ -43,12 +43,16 @@ describe("adminRouteKind", () => {
     expect(adminRouteKind(path)).toBe(kind);
   });
 
-  it.each(["/", "/administrador", "/torneos/admin", "/api/torneo-diagnostico"])(
-    "leaves %s public",
-    path => {
-      expect(adminRouteKind(path)).toBeUndefined();
-    }
-  );
+  it.each([
+    "/",
+    "/administrador",
+    "/torneos/admin",
+    "/api/torneo-diagnostico",
+    "/api/torneos/clausura-regatas-2026.json",
+    "/api/torneos/[slug].json",
+  ])("leaves %s public", path => {
+    expect(adminRouteKind(path)).toBeUndefined();
+  });
 });
 
 describe("devBypassEmail", () => {

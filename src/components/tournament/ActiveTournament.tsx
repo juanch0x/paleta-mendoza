@@ -90,15 +90,19 @@ const sortByDate = (a: PartidoResuelto, b: PartidoResuelto) => {
   return aDate.localeCompare(bDate);
 };
 
+// Built once: creating an Intl.DateTimeFormat per match was the largest CPU
+// cost of a tournament page rendered on demand in the Worker (issue 15).
+const matchDateFormat = new Intl.DateTimeFormat("es-AR", {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+});
+
 const formatDateTime = (partido: PartidoResuelto, includeTime = true) => {
   if (!partido.fecha) return "Resultado cargado";
 
   const date = new Date(`${partido.fecha}T00:00:00`);
-  const formattedDate = new Intl.DateTimeFormat("es-AR", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-  }).format(date);
+  const formattedDate = matchDateFormat.format(date);
 
   return partido.hora && includeTime
     ? `${formattedDate} · ${partido.hora}`

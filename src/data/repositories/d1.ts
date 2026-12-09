@@ -45,11 +45,14 @@ import type {
 import type {
   AdminRepository,
   ArchivedTournamentRepository,
+  ArchiveRecord,
   CategoryRepository,
   ClubAdminRepository,
   ClubRepository,
+  FinishedTournamentRepository,
   PlayerAdminRepository,
   PlayerRepository,
+  TournamentSummary,
 } from "./types.js";
 
 /** Clubs backed by the D1 `clubs` table, read through the `DB` binding. */
@@ -411,8 +414,10 @@ export function createD1PlayerAdminRepository(
 /**
  * Finished tournaments backed by the D1 `tournaments`, `pairs` and `matches`
  * tables, in the archive document shape the domain uses, newest first by
- * `tournamentDate`. Three queries in one batch, whatever the number of
- * tournaments.
+ * `tournamentDate`. `list()` and `get(slug)` run three queries in one batch,
+ * whatever the number of tournaments; `get` reads only the requested
+ * tournament's pairs and matches. `summaries()` runs one query and reads no
+ * pair.
  *
  * Derived on read, not stored: pair `nombre` (the current registry names
  * joined with " / "), the display `fecha` (month and year of the first
@@ -422,7 +427,7 @@ export function createD1PlayerAdminRepository(
  */
 export function createD1ArchivedTournamentRepository(
   database: D1Database
-): ArchivedTournamentRepository {
+): ArchivedTournamentRepository & FinishedTournamentRepository {
   const db = drizzle(database);
   const player1 = alias(players, "player_1");
   const player2 = alias(players, "player_2");
@@ -430,123 +435,188 @@ export function createD1ArchivedTournamentRepository(
   // Columns that share a name across joined tables (`name`, `slug`) get an
   // alias: D1 returns rows keyed by column name, so the last one would win.
 
+  /** Newest first by first match date (`tournamentDate`), then by slug. */
+  const newestFirst = (
+    a: { slug: string },
+    b: { slug: string },
+    dateA: string | undefined,
+    dateB: string | undefined
+  ) => (dateB ?? "").localeCompare(dateA ?? "") || a.slug.localeCompare(b.slug);
+
+  /** The tournaments that match `where`, in no particular order. */
+  async function read(where: SQL): Promise<ArchiveRecord[]> {
+    const [tournamentRows, pairRows, matchRows] = await db.batch([
+      db
+        .select({
+          id: tournaments.id,
+          slug: tournaments.slug,
+          name: tournaments.name,
+          clubId: tournaments.clubId,
+          clubName: sql<string>`${clubs.name}`.as("club_name"),
+          clubLogo: clubs.logoPath,
+        })
+        .from(tournaments)
+        .innerJoin(clubs, eq(clubs.id, tournaments.clubId))
+        .where(where),
+      db
+        .select({
+          id: pairs.id,
+          tournamentId: pairs.tournamentId,
+          categoria: categories.name,
+          zona: pairs.zone,
+          slug1: sql<string>`${player1.slug}`.as("slug_1"),
+          name1: sql<string>`${player1.name}`.as("name_1"),
+          slug2: sql<string>`${player2.slug}`.as("slug_2"),
+          name2: sql<string>`${player2.name}`.as("name_2"),
+        })
+        .from(pairs)
+        .innerJoin(tournaments, eq(tournaments.id, pairs.tournamentId))
+        .innerJoin(categories, eq(categories.id, pairs.categoryId))
+        .innerJoin(player1, eq(player1.id, pairs.player1Id))
+        .innerJoin(player2, eq(player2.id, pairs.player2Id))
+        .where(where)
+        .orderBy(asc(pairs.id)),
+      db
+        .select({
+          tournamentId: matches.tournamentId,
+          number: matches.number,
+          categoria: categories.name,
+          stageId: matches.stageId,
+          zona: matches.zone,
+          scheduledAt: matches.scheduledAt,
+          nota: matches.note,
+          sets: matches.sets,
+          sideA: matches.sideAPairId,
+          sideB: matches.sideBPairId,
+        })
+        .from(matches)
+        .innerJoin(tournaments, eq(tournaments.id, matches.tournamentId))
+        .innerJoin(categories, eq(categories.id, matches.categoryId))
+        .where(where)
+        .orderBy(asc(matches.tournamentId), asc(matches.number)),
+    ]);
+
+    const parejasBy = new Map<number, ArchivedPareja[]>();
+    const parejaById = new Map<number, Pareja>();
+    for (const row of pairRows) {
+      // A match side carries the pair without its players, as in the archives.
+      const pareja: Pareja = {
+        id: String(row.id),
+        categoria: row.categoria,
+        ...(row.zona !== null && { zona: row.zona }),
+        nombre: `${row.name1} / ${row.name2}`,
+      };
+      parejaById.set(row.id, pareja);
+      const list = parejasBy.get(row.tournamentId) ?? [];
+      list.push({ ...pareja, jugadores: [row.slug1, row.slug2] });
+      parejasBy.set(row.tournamentId, list);
+    }
+
+    const side = (pairId: number | null): Participante => {
+      const pareja = pairId === null ? undefined : parejaById.get(pairId);
+      return pareja
+        ? { tipo: "pareja", pareja }
+        : { tipo: "label", label: "A definir" };
+    };
+
+    const partidosBy = new Map<number, PartidoResuelto[]>();
+    for (const row of matchRows) {
+      const [fecha, hora] = row.scheduledAt?.split("T") ?? [];
+      const partido: PartidoResuelto = {
+        id: String(row.number),
+        categoria: row.categoria,
+        fase: faseOfStageId(row.stageId),
+        ...(row.zona !== null && { zona: row.zona }),
+        ...(fecha !== undefined && { fecha }),
+        ...(hora !== undefined && { hora }),
+        ...(row.nota !== null && { nota: row.nota }),
+        sets: row.sets === null ? [] : (JSON.parse(row.sets) as SetScore[]),
+        a: side(row.sideA),
+        b: side(row.sideB),
+      };
+      const list = partidosBy.get(row.tournamentId) ?? [];
+      list.push(partido);
+      partidosBy.set(row.tournamentId, list);
+    }
+
+    return tournamentRows.map(row => {
+      const partidos = partidosBy.get(row.id) ?? [];
+      return {
+        slug: row.slug,
+        nombre: row.name,
+        fecha: tournamentDisplayDate({ partidos }),
+        edition: editionOf(row.name),
+        hostClubName: row.clubName,
+        clubId: row.clubId as ClubId,
+        clubLogo: row.clubLogo,
+        alcance: tournamentScope({ partidos }),
+        parejas: parejasBy.get(row.id) ?? [],
+        partidos,
+      };
+    });
+  }
+
+  /**
+   * Summaries of the tournaments that match `where`, with the date the list
+   * sorts by, in one query: no pair or match row is returned, only the first
+   * match's `scheduled_at`.
+   */
+  async function readSummaries(where: SQL) {
+    const rows = await db
+      .select({
+        slug: tournaments.slug,
+        name: tournaments.name,
+        clubId: tournaments.clubId,
+        clubName: sql<string>`${clubs.name}`.as("club_name"),
+        clubLogo: clubs.logoPath,
+        firstMatch: sql<string | null>`min(${matches.scheduledAt})`.as(
+          "first_match"
+        ),
+      })
+      .from(tournaments)
+      .innerJoin(clubs, eq(clubs.id, tournaments.clubId))
+      .leftJoin(matches, eq(matches.tournamentId, tournaments.id))
+      .where(where)
+      .groupBy(tournaments.id);
+    return rows.map(row => {
+      // The first match's date, as `tournamentDate` takes it from `fecha`.
+      const partidos = row.firstMatch
+        ? [{ fecha: row.firstMatch.slice(0, 10) }]
+        : [];
+      const summary: TournamentSummary = {
+        slug: row.slug,
+        nombre: row.name,
+        fecha: tournamentDisplayDate({ partidos }),
+        edition: editionOf(row.name),
+        hostClubName: row.clubName,
+        clubId: row.clubId as ClubId,
+        clubLogo: row.clubLogo,
+      };
+      return { summary, date: tournamentDate({ partidos }) };
+    });
+  }
+
   return {
     async list() {
-      const [tournamentRows, pairRows, matchRows] = await db.batch([
-        db
-          .select({
-            id: tournaments.id,
-            slug: tournaments.slug,
-            name: tournaments.name,
-            clubId: tournaments.clubId,
-            clubName: sql<string>`${clubs.name}`.as("club_name"),
-            clubLogo: clubs.logoPath,
-          })
-          .from(tournaments)
-          .innerJoin(clubs, eq(clubs.id, tournaments.clubId))
-          .where(finished),
-        db
-          .select({
-            id: pairs.id,
-            tournamentId: pairs.tournamentId,
-            categoria: categories.name,
-            zona: pairs.zone,
-            slug1: sql<string>`${player1.slug}`.as("slug_1"),
-            name1: sql<string>`${player1.name}`.as("name_1"),
-            slug2: sql<string>`${player2.slug}`.as("slug_2"),
-            name2: sql<string>`${player2.name}`.as("name_2"),
-          })
-          .from(pairs)
-          .innerJoin(tournaments, eq(tournaments.id, pairs.tournamentId))
-          .innerJoin(categories, eq(categories.id, pairs.categoryId))
-          .innerJoin(player1, eq(player1.id, pairs.player1Id))
-          .innerJoin(player2, eq(player2.id, pairs.player2Id))
-          .where(finished)
-          .orderBy(asc(pairs.id)),
-        db
-          .select({
-            tournamentId: matches.tournamentId,
-            number: matches.number,
-            categoria: categories.name,
-            stageId: matches.stageId,
-            zona: matches.zone,
-            scheduledAt: matches.scheduledAt,
-            nota: matches.note,
-            sets: matches.sets,
-            sideA: matches.sideAPairId,
-            sideB: matches.sideBPairId,
-          })
-          .from(matches)
-          .innerJoin(tournaments, eq(tournaments.id, matches.tournamentId))
-          .innerJoin(categories, eq(categories.id, matches.categoryId))
-          .where(finished)
-          .orderBy(asc(matches.tournamentId), asc(matches.number)),
-      ]);
-
-      const parejasBy = new Map<number, ArchivedPareja[]>();
-      const parejaById = new Map<number, Pareja>();
-      for (const row of pairRows) {
-        // A match side carries the pair without its players, as in the archives.
-        const pareja: Pareja = {
-          id: String(row.id),
-          categoria: row.categoria,
-          ...(row.zona !== null && { zona: row.zona }),
-          nombre: `${row.name1} / ${row.name2}`,
-        };
-        parejaById.set(row.id, pareja);
-        const list = parejasBy.get(row.tournamentId) ?? [];
-        list.push({ ...pareja, jugadores: [row.slug1, row.slug2] });
-        parejasBy.set(row.tournamentId, list);
-      }
-
-      const side = (pairId: number | null): Participante => {
-        const pareja = pairId === null ? undefined : parejaById.get(pairId);
-        return pareja
-          ? { tipo: "pareja", pareja }
-          : { tipo: "label", label: "A definir" };
-      };
-
-      const partidosBy = new Map<number, PartidoResuelto[]>();
-      for (const row of matchRows) {
-        const [fecha, hora] = row.scheduledAt?.split("T") ?? [];
-        const partido: PartidoResuelto = {
-          id: String(row.number),
-          categoria: row.categoria,
-          fase: faseOfStageId(row.stageId),
-          ...(row.zona !== null && { zona: row.zona }),
-          ...(fecha !== undefined && { fecha }),
-          ...(hora !== undefined && { hora }),
-          ...(row.nota !== null && { nota: row.nota }),
-          sets: row.sets === null ? [] : (JSON.parse(row.sets) as SetScore[]),
-          a: side(row.sideA),
-          b: side(row.sideB),
-        };
-        const list = partidosBy.get(row.tournamentId) ?? [];
-        list.push(partido);
-        partidosBy.set(row.tournamentId, list);
-      }
-
-      return tournamentRows
-        .map(row => {
-          const partidos = partidosBy.get(row.id) ?? [];
-          return {
-            slug: row.slug,
-            nombre: row.name,
-            fecha: tournamentDisplayDate({ partidos }),
-            edition: editionOf(row.name),
-            hostClubName: row.clubName,
-            clubId: row.clubId as ClubId,
-            clubLogo: row.clubLogo,
-            alcance: tournamentScope({ partidos }),
-            parejas: parejasBy.get(row.id) ?? [],
-            partidos,
-          };
-        })
-        .sort(
-          (a, b) =>
-            (tournamentDate(b) ?? "").localeCompare(tournamentDate(a) ?? "") ||
-            a.slug.localeCompare(b.slug)
-        );
+      return (await read(finished))
+        .map(record => ({ record, date: tournamentDate(record) }))
+        .sort((a, b) => newestFirst(a.record, b.record, a.date, b.date))
+        .map(({ record }) => record);
+    },
+    async get(slug) {
+      const [record] = await read(and(finished, eq(tournaments.slug, slug))!);
+      return record;
+    },
+    async summaries() {
+      return (await readSummaries(finished))
+        .sort((a, b) => newestFirst(a.summary, b.summary, a.date, b.date))
+        .map(({ summary }) => summary);
+    },
+    async summary(slug) {
+      const [found] = await readSummaries(
+        and(finished, eq(tournaments.slug, slug))!
+      );
+      return found?.summary;
     },
   };
 }

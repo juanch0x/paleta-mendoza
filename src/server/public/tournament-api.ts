@@ -1,0 +1,30 @@
+import { tournamentDataOf } from "../../data/tournament-data";
+import { PUBLIC_CACHE_CONTROL } from "./cache";
+import { resolveTournamentData, type TournamentSources } from "./tournaments";
+
+const json = (body: unknown, status: number, cacheControl: string) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": cacheControl,
+    },
+  });
+
+/**
+ * The answer of `/api/torneos/<slug>.json`: the finished tournament's pairs
+ * and matches with the public cache policy; a 404 for an unknown slug, a
+ * draft or a tournament in progress; an uncached 500 with no detail when D1
+ * fails.
+ */
+export async function tournamentDataResponse(
+  sources: TournamentSources,
+  slug: string | undefined
+): Promise<Response> {
+  const data = await resolveTournamentData(sources, slug);
+  if (data.kind === "not-found")
+    return json({ error: "not-found" }, 404, "no-store");
+  if (data.kind === "unavailable")
+    return json({ error: "unavailable" }, 500, "no-store");
+  return json(tournamentDataOf(data.tournament), 200, PUBLIC_CACHE_CONTROL);
+}
