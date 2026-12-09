@@ -451,21 +451,26 @@ Worker's own response unless Workers Cache is turned on, which it is not).
 build from before issue 09 (such as `main`), run
 `scripts/compare-player-pages.ts` (usage in the file).
 
-**Public tournament pages (on demand from D1).** `/torneos` and
-`/torneos/<slug>` render on demand in the Worker and read the finished
-tournaments through `createD1ArchivedTournamentRepository`
-(`src/server/public/tournaments.ts`): a tournament page reads only that
-tournament (`get`), and the list and its sitemap read only summaries
-(`summaries`, no pairs or matches). So a finished tournament added or
-corrected in D1 shows without a deploy. An unknown slug, a draft and a
-tournament in progress answer 404. The active-tournament card on `/torneos`
-still reads the Sheets configuration (`activeTournamentConfig`,
-`hasActiveTournament()`). Caching, the trailing-slash 301 and the error page
-work as for the player pages; `robots.txt` lists `/sitemap-torneos.xml`. To
-check the pages against a static build from before issue 15, run
-`scripts/compare-tournament-pages.ts` (usage in the file): pair ids and the
-pair names listed in `src/data/repositories/expected-pair-name-changes.ts`
-are the only accepted differences.
+**Public tournament pages (on demand from D1).** `/torneos`,
+`/torneos/<slug>` and `/api/torneos/<slug>.json` run on demand in the Worker
+and read the finished tournaments through
+`createD1ArchivedTournamentRepository` (`src/server/public/tournaments.ts`),
+so a finished tournament added or corrected in D1 shows without a deploy.
+A tournament page is a light shell: the server reads only that tournament's
+summary (`summary`, one query) and renders its crest and name, and the
+`TournamentFromEndpoint` island fetches the pairs and matches from
+`/api/torneos/<slug>.json` (`get`) in the browser, with a retry on failure.
+This keeps the Worker under the Free plan's CPU limit (issue 15). The list
+and its sitemap read only summaries (`summaries`). An unknown slug, a draft
+and a tournament in progress answer 404 (JSON for the endpoint). The
+active-tournament card on `/torneos` still reads the Sheets configuration
+(`activeTournamentConfig`, `hasActiveTournament()`). Caching, the
+trailing-slash 301 and the error page work as for the player pages;
+`robots.txt` lists `/sitemap-torneos.xml`. To check a running Worker
+against the archive files, run `scripts/compare-tournament-data.ts` (usage in
+the file): pair ids and the pair names listed in
+`src/data/repositories/expected-pair-name-changes.ts` are the only accepted
+differences.
 
 **Never combine the bypass with `astro dev --host`** (or any other way of
 exposing the dev server on the network). The loopback check reads the
