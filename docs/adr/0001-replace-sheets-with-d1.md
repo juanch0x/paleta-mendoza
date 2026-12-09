@@ -24,7 +24,7 @@ Shared:
 
 - `clubs`: `id` (slug PK), `name`, `logo_path`.
 - `categories`: `id` (slug PK), `name` UNIQUE, `sort_order` UNIQUE with gaps (10, 20, 30, 40). It is seeded with Primera to Cuarta. A new category such as Elite (0) or Quinta (50) is an `INSERT`, and the order is never renumbered.
-- `stages` (lookup table): `grupo` 10, `repechaje` 20, `semifinal` 30, `final` 40. A new stage such as quarterfinals is an `INSERT`.
+- `stages` (lookup table): `grupo` 10, `repechaje` 20, `cuartos` 30, `semifinal` 40, `final` 50. A new stage between two others is an `INSERT`, and the order is never renumbered. (2026-12-08, owner: `cuartos` added at 30, with `semifinal` and `final` moved to 40 and 50, before the table was created in issue 13. The first draft listed `grupo` 10, `repechaje` 20, `semifinal` 30, `final` 40.)
 - `players`: `id` INTEGER PK, `slug` UNIQUE, `name` (full name), `club_id` NULL FK.
 - `player_categories`: `player_id`, `since` (date), `category_id`, with PK (`player_id`, `since`). A promotion or demotion is derived by comparing `sort_order` with the previous row.
 - `player_positions`: `player_id`, `year`, `position` (`delantero` | `zaguero`), with PK (`player_id`, `year`). It holds one position per season.

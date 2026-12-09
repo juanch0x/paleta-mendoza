@@ -1,10 +1,13 @@
 import { sql } from "drizzle-orm";
 import {
   check,
+  foreignKey,
+  index,
   integer,
   primaryKey,
   sqliteTable,
   text,
+  uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
 // D1 schema, see docs/adr/0001-replace-sheets-with-d1.md ("Data model").
@@ -124,3 +127,222 @@ export const admins = sqliteTable(
 );
 
 export type AdminRow = typeof admins.$inferSelect;
+
+/**
+ * A match stage (fase). A lower `sort_order` comes earlier in a tournament.
+ * Orders leave gaps (10 to 50) so a new stage between two others is one
+ * `INSERT` in a migration. Rows are inserted by a migration
+ * (`drizzle/0006_seed_stages.sql`); ids and names stay in Spanish.
+ */
+export const stages = sqliteTable("stages", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  sortOrder: integer("sort_order").notNull().unique(),
+});
+
+export type StageRow = typeof stages.$inferSelect;
+
+export const TOURNAMENT_STATUSES = [
+  "draft",
+  "in_progress",
+  "finished",
+] as const;
+
+/** The federation scoring a tournament gets when it does not set its own. */
+export const DEFAULT_TOURNAMENT_SCORING = '{"bestOf":3,"targets":[12,12,7]}';
+
+/**
+ * A federation tournament. `name` is the full display name, edition
+ * included ("Clausura · Villa Emilia"). There is no date column: dates are
+ * derived from the matches. Only one tournament may be `in_progress` at a
+ * time (partial unique index). `delay_minutes`, `notice` and
+ * `notice_updated_at` are for the live tournament (phase 4).
+ */
+export const tournaments = sqliteTable(
+  "tournaments",
+  {
+    id: integer("id").primaryKey(),
+    slug: text("slug").notNull().unique(),
+    name: text("name").notNull(),
+    clubId: text("club_id")
+      .notNull()
+      .references(() => clubs.id, { onDelete: "restrict" }),
+    status: text("status", { enum: TOURNAMENT_STATUSES })
+      .notNull()
+      .default("draft"),
+    scoring: text("scoring").notNull().default(DEFAULT_TOURNAMENT_SCORING),
+    delayMinutes: integer("delay_minutes"),
+    notice: text("notice"),
+    noticeUpdatedAt: text("notice_updated_at"),
+  },
+  table => [
+    check(
+      "tournaments_status",
+      sql`${table.status} IN ('draft', 'in_progress', 'finished')`
+    ),
+    // Guarded like `matches.sets`: `json_type` raises on invalid JSON.
+    check(
+      "tournaments_scoring_json",
+      sql`CASE WHEN json_valid(${table.scoring}) THEN json_type(${table.scoring}) = 'object' ELSE 0 END`
+    ),
+    // `IS NULL OR`: typeof(NULL) is 'null', so without it a tournament with
+    // no delay would fail. typeof refuses a text or real delay that SQLite's
+    // INTEGER affinity could not convert.
+    check(
+      "tournaments_delay_minutes",
+      sql`${table.delayMinutes} IS NULL OR (typeof(${table.delayMinutes}) = 'integer' AND ${table.delayMinutes} >= 0)`
+    ),
+    uniqueIndex("tournaments_single_in_progress")
+      .on(table.status)
+      .where(sql`status = 'in_progress'`),
+    index("tournaments_club_id_idx").on(table.clubId),
+  ]
+);
+
+export type TournamentRow = typeof tournaments.$inferSelect;
+
+/**
+ * A pair (pareja) in one category of a tournament. A player is in at most
+ * one pair per tournament and category, but may play several categories.
+ * That rule (triggers) and the unordered (A, B) / (B, A) uniqueness (an
+ * expression index) live in `drizzle/0007_pairs_player_rules.sql`, because
+ * drizzle-kit cannot express them. `UNIQUE (id, tournament_id, category_id)`
+ * is the target of the composite foreign keys from `matches`.
+ */
+export const pairs = sqliteTable(
+  "pairs",
+  {
+    id: integer("id").primaryKey(),
+    tournamentId: integer("tournament_id")
+      .notNull()
+      .references(() => tournaments.id, { onDelete: "restrict" }),
+    categoryId: text("category_id")
+      .notNull()
+      .references(() => categories.id, { onDelete: "restrict" }),
+    zone: text("zone"),
+    player1Id: integer("player_1_id")
+      .notNull()
+      .references(() => players.id, { onDelete: "restrict" }),
+    player2Id: integer("player_2_id")
+      .notNull()
+      .references(() => players.id, { onDelete: "restrict" }),
+  },
+  table => [
+    check(
+      "pairs_distinct_players",
+      sql`${table.player1Id} <> ${table.player2Id}`
+    ),
+    check(
+      "pairs_zone",
+      sql`${table.zone} IS NULL OR (length(${table.zone}) = 1 AND ${table.zone} GLOB '[A-Z0-9]')`
+    ),
+    uniqueIndex("pairs_id_tournament_category_unique").on(
+      table.id,
+      table.tournamentId,
+      table.categoryId
+    ),
+    index("pairs_tournament_category_zone_idx").on(
+      table.tournamentId,
+      table.categoryId,
+      table.zone
+    ),
+    index("pairs_player_1_id_idx").on(table.player1Id),
+    index("pairs_player_2_id_idx").on(table.player2Id),
+  ]
+);
+
+export type PairRow = typeof pairs.$inferSelect;
+
+/**
+ * A match (partido), numbered within its tournament. A side is a pair of the
+ * same tournament and category (composite foreign key) or NULL, "a definir";
+ * a NULL side skips the foreign key. `sets` is a JSON array and requires
+ * both sides. `scheduled_at` is `YYYY-MM-DDTHH:MM`, Mendoza local time.
+ * `version`, `updated_by` and `updated_at` are for the live score (phase 4).
+ *
+ * The `sets` CHECK tests `json_valid` first because `json_type` raises
+ * "malformed JSON" on invalid text instead of failing the CHECK. The
+ * `scheduled_at` CHECK round-trips the value through `strftime`, so it must
+ * be a real date and time in exactly that format (2026-02-30, 29:30, seconds
+ * or a trailing Z come back different or NULL). `IS`, not `=`, because a
+ * NULL from `strftime` would otherwise pass. A GLOB cannot do this, and D1
+ * refuses GLOB patterns over 50 bytes anyway.
+ */
+export const matches = sqliteTable(
+  "matches",
+  {
+    id: integer("id").primaryKey(),
+    tournamentId: integer("tournament_id")
+      .notNull()
+      .references(() => tournaments.id, { onDelete: "restrict" }),
+    categoryId: text("category_id")
+      .notNull()
+      .references(() => categories.id, { onDelete: "restrict" }),
+    stageId: text("stage_id")
+      .notNull()
+      .references(() => stages.id, { onDelete: "restrict" }),
+    number: integer("number").notNull(),
+    zone: text("zone"),
+    scheduledAt: text("scheduled_at"),
+    note: text("note"),
+    sets: text("sets"),
+    sideAPairId: integer("side_a_pair_id"),
+    sideBPairId: integer("side_b_pair_id"),
+    version: integer("version").notNull().default(0),
+    updatedBy: text("updated_by"),
+    updatedAt: text("updated_at"),
+  },
+  table => [
+    foreignKey({
+      name: "matches_side_a_pair_fk",
+      columns: [table.sideAPairId, table.tournamentId, table.categoryId],
+      foreignColumns: [pairs.id, pairs.tournamentId, pairs.categoryId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "matches_side_b_pair_fk",
+      columns: [table.sideBPairId, table.tournamentId, table.categoryId],
+      foreignColumns: [pairs.id, pairs.tournamentId, pairs.categoryId],
+    }).onDelete("restrict"),
+    uniqueIndex("matches_tournament_number_unique").on(
+      table.tournamentId,
+      table.number
+    ),
+    check(
+      "matches_distinct_sides",
+      sql`${table.sideAPairId} <> ${table.sideBPairId}`
+    ),
+    check(
+      "matches_sets_need_sides",
+      sql`${table.sets} IS NULL OR (${table.sideAPairId} IS NOT NULL AND ${table.sideBPairId} IS NOT NULL)`
+    ),
+    check(
+      "matches_sets_json_array",
+      sql`${table.sets} IS NULL OR (CASE WHEN json_valid(${table.sets}) THEN json_type(${table.sets}) = 'array' ELSE 0 END)`
+    ),
+    check(
+      "matches_scheduled_at",
+      sql`${table.scheduledAt} IS NULL OR strftime('%Y-%m-%dT%H:%M', ${table.scheduledAt}) IS ${table.scheduledAt}`
+    ),
+    check(
+      "matches_zone",
+      sql`${table.zone} IS NULL OR (length(${table.zone}) = 1 AND ${table.zone} GLOB '[A-Z0-9]')`
+    ),
+    check(
+      "matches_grupo_has_zone",
+      sql`${table.stageId} <> 'grupo' OR ${table.zone} IS NOT NULL`
+    ),
+    index("matches_tournament_scheduled_at_idx").on(
+      table.tournamentId,
+      table.scheduledAt
+    ),
+    index("matches_tournament_category_stage_idx").on(
+      table.tournamentId,
+      table.categoryId,
+      table.stageId
+    ),
+    index("matches_side_a_pair_id_idx").on(table.sideAPairId),
+    index("matches_side_b_pair_id_idx").on(table.sideBPairId),
+  ]
+);
+
+export type MatchRow = typeof matches.$inferSelect;
