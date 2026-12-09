@@ -16,7 +16,12 @@ import {
 } from "../domain/categories.js";
 import type { Player } from "../domain/player.js";
 import { categoryOn } from "../domain/player-official.js";
-import { parseSets, type ScoringRule } from "../domain/parse-sets.js";
+import type { ScoringRule } from "../domain/parse-sets.js";
+import {
+  categoriesWithoutFinalProblems,
+  invalidResultProblems,
+  unscoredMatchProblems,
+} from "../domain/tournament-finish.js";
 
 export type ArchiveMatch = {
   id: string;
@@ -57,28 +62,11 @@ export type ArchiveRule<Context = ArchiveValidationContext> = (
   context: Context
 ) => string[];
 
-const matchesHaveScore: ArchiveRule = tournament =>
-  tournament.partidos
-    .filter(partido => partido.sets.length === 0)
-    .map(
-      partido =>
-        `el partido ${partido.id} (${partido.categoria}, ${partido.fase}) está sin resultado.`
-    );
+// The finish checks are domain rules (`tournament-finish.ts`), shared with
+// the archive import and, in phase 4, with finishing a live tournament.
+const matchesHaveScore: ArchiveRule = unscoredMatchProblems;
 
-const categoriesHaveFinal: ArchiveRule = tournament => {
-  const categorias = new Set([
-    ...(tournament.parejas ?? []).map(pareja => pareja.categoria),
-    ...tournament.partidos.map(partido => partido.categoria),
-  ]);
-  const conFinal = new Set(
-    tournament.partidos
-      .filter(partido => partido.fase === "final")
-      .map(partido => partido.categoria)
-  );
-  return [...categorias]
-    .filter(categoria => !conFinal.has(categoria))
-    .map(categoria => `la categoría ${categoria} no tiene final.`);
-};
+const categoriesHaveFinal: ArchiveRule = categoriesWithoutFinalProblems;
 
 const categoriesAreOfficial: ArchiveRule = (tournament, context) => {
   const categorias = new Set([
@@ -175,43 +163,6 @@ export class ArchiveValidationError extends Error {
   }
 }
 
-/** Converts raw `[a, b]` sets to the `"a-b"` text form, or null when any set is malformed. */
-function toScoreText(sets: readonly unknown[]): string | null {
-  const parts: string[] = [];
-  for (const set of sets) {
-    if (
-      !Array.isArray(set) ||
-      set.length !== 2 ||
-      !set.every(score => typeof score === "number")
-    )
-      return null;
-    parts.push(`${set[0]}-${set[1]}`);
-  }
-  return parts.join(" ");
-}
-
-/** One problem per match whose sets are malformed or break the scoring rule. */
-function invalidScoreProblems(
-  tournament: ArchiveToValidate,
-  scoringRule: ScoringRule
-): string[] {
-  return tournament.partidos.flatMap(partido => {
-    const text = toScoreText(partido.sets);
-    return text !== null && parsesUnderRule(text, scoringRule)
-      ? []
-      : [`el partido ${partido.id} tiene un resultado inválido.`];
-  });
-}
-
-function parsesUnderRule(text: string, scoringRule: ScoringRule): boolean {
-  try {
-    parseSets(text, scoringRule);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** Every problem found by the player-free rules and the scores; empty when there is none. */
 export function findArchiveProblems(
   tournament: ArchiveToValidate,
@@ -220,7 +171,7 @@ export function findArchiveProblems(
 ): string[] {
   return [
     ...archiveRules.flatMap(rule => rule(tournament, context)),
-    ...invalidScoreProblems(tournament, scoringRule),
+    ...invalidResultProblems(tournament, scoringRule),
   ];
 }
 
