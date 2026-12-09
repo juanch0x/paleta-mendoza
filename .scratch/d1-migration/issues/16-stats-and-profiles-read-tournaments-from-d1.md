@@ -159,3 +159,51 @@ Affected, with no change to their own code expected:
     Each local cell is the median p50 in ms. With SQL, CPU barely grows with the number of tournaments. With the final build it grows by about 1.5x.
   - **What is left:** about 4 ms (real p50) for `players.list()` (3 queries, every player with their history), the outlines, the categories and the Astro render. The p90 of the bare `/estadisticas/` (8 to 9 ms) and some segunda rounds (up to 10 ms) are still above the issue's 7 ms bar.
   - The same approach would apply to profiles (`buildPlayerStats`: per-tournament figures for one player) and the sitemap. That is the owner's decision.
+- 2026-12-09: Where the SQL version's CPU goes (measurement only, no code change).
+  - **Method.** Real Preview CPU from the analytics GraphQL API, as before. I also read `startupCpuTimeUs` (cold isolates), `gcTimeUs` and `fullGcCount` from `workersInvocationsAdaptive`. Every window got 3 warm-up requests, then 20 measured.
+    - **Order:** on `i16-sql` (`d7508b8a`), 4 rounds of `/estadisticas/`, primera, segunda and `/jugadores/`, rotated so each page sits in each position once.
+    - **Breakdown:** an instrumented build on Preview `i16-probe` (`e60d571e`). The probe code was not committed. It adds endpoints that do one step each and return a few bytes:
+      - empty: the platform and Astro floor;
+      - a Layout, Header and Footer page;
+      - one `SELECT 1`;
+      - `players.list()`, `categories.list()`, `outlines()` and `annualFigures()` alone;
+      - all the page's reads; the reads plus `annualTablesOf`; `resolveStatisticsPage`;
+      - the real pages.
+
+      3 rounds in shuffled order. Each component is the difference of medians within the same run.
+    - **Why not timers:** `performance.now()` and `Date.now()` do not advance during CPU work on Workers, so they cannot split CPU.
+    - **Local cross-check:** the V8 profile per request under `wrangler dev`.
+  - **Order effect: none.** Over 4 rotated rounds, the p50 medians are `/estadisticas/` 4.2, primera 4.3, segunda 4.4 and `/jugadores/` 3.4 ms. The p90 medians are 5.8, 6.4, 6.1 and 5.9 ms. First place in a round is not systematically higher (stats p50 at position 1: 5.0, 4.1, 4.0). The earlier gap between `/estadisticas/` and primera was noise.
+    - **Cold starts:** no measured window had any (`startupCpuTimeUs` = 0 everywhere); the warm-up absorbs them.
+    - **GC:** about 0.35 ms per stats request on average, about 1.1–1.4 ms at p90. One window had a full GC: 22.7 ms of GC over 20 requests, and its p90 rose to 10.5 ms.
+  - **Breakdown** (real p50 medians over 3 shuffled rounds, ms). This run fell in a noisier period: the same pages measured 1.8x higher than in the order run. Absolute levels drift with the platform; the differences are what count. Error margin: about ±1 ms for each difference.
+
+    | Component | Real ms | How |
+    | --- | --- | --- |
+    | Platform and Astro routing floor (empty endpoint) | 0.9 | empty |
+    | Fixed cost of one D1 call (1 row) | about 0.5 | `SELECT 1` − empty |
+    | `players.list()` (3 queries, 342 rows: players, histories, positions) | about 2.1 | players − empty |
+    | `outlines()` (1 query, 4 rows) | about 1.0 | outlines − empty |
+    | `categories.list()` (1 query, 4 rows) | about 0.9 | categories − empty |
+    | `annualFigures()` (1 query, 14 rows) | about 0.8 | figures − empty |
+    | All of the page's reads together | 4.5 | data − empty (5.4 − 0.9) |
+    | Domain (`annualTablesOf`, `buildPeriodViews`) | about 0.1–0.3 | below noise (domain − data: +1.1 primera, −0.1 segunda); local profile 0.1 ms |
+    | Render to HTML: primera 19.3 KB, segunda 24.5 KB | about 2.0 | page − resolve: 7.7 − 5.6 and 7.5 − 5.5 |
+    | of which Layout, Header and Footer (7.8 KB) | about 0.9 | layout page − empty |
+    | Whole page | 7.5–7.7 (4.2–4.4 in the quieter order run) | |
+
+    - **GC per request:** about 0.02 ms for single queries, 0.4–0.5 ms for the reads, 0.8–0.9 ms for whole pages (the render allocates), and 0.95 ms for `/jugadores/` (41 KB of HTML).
+    - **Local cross-check** (`wrangler dev`, 3 runs, load average 34–37): the same steps give a similar split. Empty 1.5, players 2.5, the reads 3.5, the page 3.9 ms. D1 result decoding (`d1-api` `toJson` and `toArrayOfObjects`) is about 0.6 ms of the page's 3.6 ms, and `annualTablesOf` about 0.1 ms.
+    - The "local understates real by 2 to 2.5x" ratio from earlier does not hold in general. It matches the noisy periods; in quiet periods local and real are about equal.
+  - **What dominates.**
+    - **The p50 is mostly D1 reads (about 60%) and render (about 25%).** Within the reads, `players.list()` is the largest piece: the page needs about 20 players, but it reads and decodes all 84, with 174 history rows and 84 position rows. Each D1 call costs about 0.5 ms on its own, and a page makes 6 calls.
+    - **The p90 is p50 plus about 2 to 4 ms of GC and platform jitter.** That excess shows on the empty endpoint too (p90 1.5–2.4 against p50 0.9), and occasional single requests of 10–30 ms show on every page, including `/jugadores/`.
+    - To keep the p90 under 7 ms in noisy periods, the p50 has to be about 3 ms or less.
+  - **Realistic levers** (not implemented; savings in real ms at p50):
+    1. **Have `annualFigures` return what each row shows: the name, plus the category held at the period's end (for the promoted mark).** Then drop `players.list()` from the statistics page. Saves about 2 ms and part of the GC. It needs a slice of `nombreOficial` and `categoryOn` in SQL, with parity tests.
+    2. **Run outlines and categories (plus players, if still needed) in one `db.batch`.** Fewer D1 calls: saves about 0.5–1 ms. Picking the period in SQL would let `annualFigures` join that batch too.
+    3. **Lighter HTML:** less markup in Layout, Header and Footer, or in the table. Probably 0.3–0.8 ms of the 2 ms render.
+    4. **Drizzle mapping and raw arrays** (`.raw()` instead of objects): about 0.1–0.3 ms.
+    5. **Response cache** (Workers Cache, or the Cache API keyed by URL with the current `max-age=60`). Hits come close to the 0.9 ms floor; a correction shows within 60 s. That is staleness by design, which the issue's "no memo" intent may or may not accept.
+
+    Levers 1 and 2 together should bring the statistics p50 to about 2.5 ms in quiet periods and about 4.5 ms in noisy ones. The p90 would then be about 5–8 ms: under 10 ms, but not reliably under 7 ms in noisy periods.
