@@ -116,6 +116,27 @@ export interface ArchivedTournamentRepository {
   list(): Promise<ArchiveRecord[]>;
 }
 
+/** A finished tournament as the `/torneos` list shows it. */
+export type TournamentSummary = {
+  slug: string;
+  nombre: string;
+  /** Display date: month and year of the first match ("Noviembre 2026"). */
+  fecha: string;
+  /** The host club's logo path. */
+  clubLogo: string;
+};
+
+/**
+ * Finished tournaments read for one page: the list without pairs or
+ * matches, or a single tournament. Never a draft or a tournament in progress.
+ */
+export interface FinishedTournamentRepository {
+  /** Every finished tournament, newest first by its first match. */
+  summaries(): Promise<TournamentSummary[]>;
+  /** The finished tournament with this slug, or `undefined`. */
+  get(slug: string): Promise<ArchiveRecord | undefined>;
+}
+
 /** Who may use the admin. The login authenticates; this authorizes. */
 export interface AdminRepository {
   /** Whether the email is an admin. Case and surrounding spaces are ignored. */

@@ -27,6 +27,22 @@ const SETUP = [
     "(2, 'tercera', 'grupo', 1, 'A', '2027-03-07T10:30', NULL, '[[12,5],[12,3]]', 30, 31)",
 ];
 
+/** The database, counting the statements prepared through it. */
+function counted(db: D1Database) {
+  let calls = 0;
+  const wrapped = new Proxy(db, {
+    get(target, key) {
+      const value = Reflect.get(target, key);
+      if (typeof value !== "function") return value;
+      return (...args: unknown[]) => {
+        if (key === "prepare") calls += 1;
+        return value.apply(target, args);
+      };
+    },
+  });
+  return { db: wrapped, calls: () => calls };
+}
+
 describe("D1 ArchivedTournamentRepository", () => {
   let proxy: PlatformProxy<{ DB: D1Database }>;
 
@@ -139,21 +155,6 @@ describe("D1 ArchivedTournamentRepository", () => {
   });
 
   it("reads with the same number of queries whatever the number of tournaments", async () => {
-    const counted = (db: D1Database) => {
-      let calls = 0;
-      const wrapped = new Proxy(db, {
-        get(target, key) {
-          const value = Reflect.get(target, key);
-          if (typeof value !== "function") return value;
-          return (...args: unknown[]) => {
-            if (key === "prepare") calls += 1;
-            return value.apply(target, args);
-          };
-        },
-      });
-      return { db: wrapped, calls: () => calls };
-    };
-
     const before = counted(proxy.env.DB);
     await createD1ArchivedTournamentRepository(before.db).list();
     await proxy.env.DB.prepare(
@@ -168,5 +169,104 @@ describe("D1 ArchivedTournamentRepository", () => {
     expect(list).toHaveLength(3);
     expect(after.calls()).toBe(before.calls());
     expect(before.calls()).toBe(3);
+  });
+
+  it("gets one finished tournament by slug, equal to its list entry", async () => {
+    const repository = createD1ArchivedTournamentRepository(proxy.env.DB);
+    const list = await repository.list();
+
+    expect(await repository.get("clausura-regatas-2026")).toEqual(
+      list.find(t => t.slug === "clausura-regatas-2026")
+    );
+    expect(await repository.get("clausura-villa-emilia-2026")).toEqual(
+      list.find(t => t.slug === "clausura-villa-emilia-2026")
+    );
+  });
+
+  it("gets nothing for an unknown slug, a tournament in progress or a draft", async () => {
+    const repository = createD1ArchivedTournamentRepository(proxy.env.DB);
+
+    expect(await repository.get("apertura-nadie-2026")).toBeUndefined();
+    expect(await repository.get("apertura-villa-emilia-2027")).toBeUndefined();
+    expect(await repository.get("clausura-regatas-2027")).toBeUndefined();
+  });
+
+  it("gets a tournament with three queries, reading only its own rows", async () => {
+    const { db, calls } = counted(proxy.env.DB);
+    const rowsRead: number[] = [];
+    const metered = new Proxy(db, {
+      get(target, key) {
+        const value = Reflect.get(target, key);
+        if (key === "batch")
+          return async (statements: D1PreparedStatement[]) => {
+            const results = await target.batch(statements);
+            rowsRead.push(...results.map(result => result.meta.rows_read));
+            return results;
+          };
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const repository = createD1ArchivedTournamentRepository(metered);
+
+    await repository.list();
+    const listRows = rowsRead.splice(0).reduce((a, b) => a + b, 0);
+    const listCalls = calls();
+    const regatas = await repository.get("clausura-regatas-2026");
+    const getRows = rowsRead.reduce((a, b) => a + b, 0);
+
+    expect(calls() - listCalls).toBe(3);
+    expect(regatas?.parejas.map(p => p.id)).toEqual(["20", "21"]);
+    expect(regatas?.partidos.map(p => p.id)).toEqual(["1", "2"]);
+    expect(getRows).toBeLessThan(listRows);
+  });
+
+  it("summarizes the finished tournaments in one query, as the list shows them", async () => {
+    const { db, calls } = counted(proxy.env.DB);
+    const repository = createD1ArchivedTournamentRepository(db);
+
+    const summaries = await repository.summaries();
+
+    expect(calls()).toBe(1);
+    expect(summaries).toEqual([
+      {
+        slug: "clausura-villa-emilia-2026",
+        nombre: "Clausura · Villa Emilia",
+        fecha: "Octubre 2026",
+        clubLogo: "/images/clubs/villa-emilia.png",
+      },
+      {
+        slug: "clausura-regatas-2026",
+        nombre: "Clausura · Regatas",
+        fecha: "Agosto 2026",
+        clubLogo: "/images/clubs/regatas.png",
+      },
+    ]);
+    expect(summaries).toEqual(
+      (await repository.list()).map(({ slug, nombre, fecha, clubLogo }) => ({
+        slug,
+        nombre,
+        fecha,
+        clubLogo,
+      }))
+    );
+  });
+
+  it("summarizes a finished tournament without matches with no date, last", async () => {
+    await proxy.env.DB.prepare(
+      "UPDATE tournaments SET status = 'finished' WHERE id = 4"
+    ).run();
+    const summaries = await createD1ArchivedTournamentRepository(
+      proxy.env.DB
+    ).summaries();
+    await proxy.env.DB.prepare(
+      "UPDATE tournaments SET status = 'draft' WHERE id = 4"
+    ).run();
+
+    expect(summaries.at(-1)).toEqual({
+      slug: "clausura-regatas-2027",
+      nombre: "Clausura · Regatas",
+      fecha: "",
+      clubLogo: "/images/clubs/regatas.png",
+    });
   });
 });
