@@ -457,9 +457,12 @@ and read the finished tournaments through
 `createD1ArchivedTournamentRepository` (`src/server/public/tournaments.ts`),
 so a finished tournament added or corrected in D1 shows without a deploy.
 A tournament page is a light shell: the server reads only that tournament's
-summary (`summary`, one query) and renders its crest and name, and the
-`TournamentFromEndpoint` island fetches the pairs and matches from
-`/api/torneos/<slug>.json` (`get`) in the browser, with a retry on failure.
+summary (`summary`, one query) and renders its header
+(`TournamentIdentity`, not hydrated), and the `TournamentFromEndpoint` island
+fetches the pairs and matches from `/api/torneos/<slug>.json` (`get`) in the
+browser, with a retry on failure. The endpoint's error bodies are stable
+machine codes: 404 `{"error":"not-found"}`, which the island shows as a
+tournament no longer available, and 500 `{"error":"unavailable"}`.
 This keeps the Worker under the Free plan's CPU limit (issue 15). The list
 and its sitemap read only summaries (`summaries`). An unknown slug, a draft
 and a tournament in progress answer 404 (JSON for the endpoint). The
