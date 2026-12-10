@@ -24,7 +24,7 @@ Update the README ("Archive a finished tournament", "Archive validation", "Publi
 
 **Blocked by:** 15, 16
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] The owner has applied the 13 migration and the 14 import to production, and the counts match (recorded in issue 14); this PR is not merged before that
 - [x] `main` merged into `feat/d1`, no new or changed archive since the import, and the 14 parity test passed right before the deletion
