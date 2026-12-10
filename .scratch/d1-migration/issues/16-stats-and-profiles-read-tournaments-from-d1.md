@@ -241,3 +241,26 @@ Affected, with no change to their own code expected:
     4. Schema types: `scheduled_at` and `since` would be `timestamp` and `date` instead of ISO text. The comparisons in the queries stay the same, but the adapter's JS does not: Postgres drivers return `Date` objects, so `toOutlines` (which slices `first_match` to its first 10 characters) must format the date instead. `MATERIALIZED` CTEs need Postgres 12 or newer. Set scores are cast to integers in SQL (`CAST(... AS INTEGER)`), which Postgres also needs for `s->>0`.
     5. Everything else is standard SQL: CTEs, `GROUP BY` with every selected column, `CASE ... THEN 1 ELSE 0 END` instead of boolean sums, `COALESCE`, `UNION`, joins, a bound `LIKE` pattern instead of `||`, and correlated `ORDER BY ... LIMIT 1` subqueries.
   - **Not done yet** (blocked until 2026-12-10 00:00 UTC): the real Preview CPU (1 warm-up plus 15 requests per page, 2 rounds, for `/estadisticas/`, primera, `alvaro-zulueta`, the sitemap and `/jugadores/`, against `i16-sql`), and one remote snapshot on the final Preview. Budget: 5 pages × 16 requests × 2 rounds × 2 versions = 320 requests, plus one 269-URL snapshot = 589 of the 600-request cap. The previews `i16-before`, `i16-final` and `i16-probe` were deleted. `i16-sql` is kept until the new numbers are in.
+- 2026-12-10: Review fixes and the real Preview CPU of the rollout. In [PR #47](https://github.com/juanch0x/paleta-mendoza/pull/47), which is still a draft: `54f888d` (fixes) and `2644898` (the corrected porting note above).
+  - **Fixes:**
+    - Annual table ties of figures and name now break by player slug, so every store's row order gives the same table.
+    - The tournament repository keeps only `list` and `playerSlugs`. The unused outline and record reads, and `TournamentOutline.parejas`, are gone.
+    - Set scores are cast to integers in SQL and read as numbers in JS, so a score stored as text counts the same in both.
+    - `batchRows` fails loudly before a statement binds more than 100 parameters (D1's limit).
+    - New contract cases: duplicate names, a position change across years, a promotion on the first match date, a final tied on sets and text scores.
+    - Tests: 791 passed, 0 skipped. The local 269-URL snapshot is byte-identical.
+  - **Real Preview CPU** (the analytics GraphQL API, `cpuTime` quantiles per window, 1 warm-up plus 15 measured requests). `i16-sql` (`d7508b8a`) ran 1 round, interleaved per page with the first round of the new build (`3e2f2e6e`). The new build ran a second round in reverse page order. Every invocation succeeded. Cells are p50 / p90 in ms.
+
+    | Page | Before (`i16-sql`) | New, round 1 | New, round 2 | p90 ≤ 7 ms (new) |
+    | --- | --- | --- | --- | --- |
+    | `/estadisticas/` | 4.8 / 8.1 | 4.2 / 6.3 | 2.7 / 3.2 | yes |
+    | `/estadisticas/primera/` | 9.6 / 13.3 | 3.1 / 4.4 | 3.1 / 5.1 | yes |
+    | Profile `alvaro-zulueta` | 15.4 / 20.1 | 3.2 / 6.6 | 3.5 / 4.1 | yes |
+    | `/sitemap-jugadores.xml` | 9.8 / 17.7 | 3.1 / 4.0 | 3.3 / 4.3 | yes |
+    | `/jugadores/` (code unchanged) | 8.4 / 17.5 | 4.4 / 7.4 | 3.6 / 4.1 | round 2 only |
+
+    - Two `i16-sql` windows overlapped slightly in analytics: the sitemap window counted 11 requests and `/jugadores/` 19, instead of 15 each.
+    - `/jugadores/` runs the same code in both builds, so its 7.4 ms in round 1 is noise. That noise is also the uncertainty in the other cells.
+  - **Remote snapshot** on the final Preview: 269 URLs, byte-identical to the `i16-sql` snapshot.
+  - **Remote budget:** 509 of the 600-request cap (240 CPU requests plus 269 for the snapshot). No production DB commands were run, and no data was written to the preview DB.
+  - **Previews:** `i16-sql`, `i16-rollout` and `i16-review` are deleted.
