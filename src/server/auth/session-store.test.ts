@@ -199,3 +199,89 @@ describe("reading the session without Better Auth", () => {
     );
   });
 });
+
+describe("cookie parsing, as better-call parses it", () => {
+  /** `name` and the decoded `token.signature` of a signed-in cookie. */
+  async function signedValue() {
+    const { cookie } = await signedInCookie();
+    const [name, encoded] = cookie.split("=");
+    return { name, value: decodeURIComponent(encoded) };
+  }
+
+  it("takes the first of two session_token cookies", async () => {
+    const { name, value } = await signedValue();
+    const good = `${name}=${encodeURIComponent(value)}`;
+    const forged = `${name}=forged.value`;
+
+    expect((await quick(`${good}; ${forged}`)).status).toBe("signed-in");
+    expect((await quick(`${forged}; ${good}`)).status).toBe("anonymous");
+  });
+
+  it("decodes a percent-encoded signed value (%2E, %3D)", async () => {
+    const { name, value } = await signedValue();
+    const encoded = value.replaceAll(".", "%2E").replaceAll("=", "%3D");
+    expect(encoded).toContain("%2E");
+    expect(encoded).toContain("%3D");
+
+    expect((await quick(`${name}=${encoded}`)).status).toBe("signed-in");
+  });
+
+  it("strips the quotes around a quoted value", async () => {
+    const { name, value } = await signedValue();
+    const quoted = `${name}="${encodeURIComponent(value)}"`;
+    expect((await quick(quoted)).status).toBe("signed-in");
+  });
+
+  it("reads only the __Secure- cookie on https, and only the plain one on http", async () => {
+    const { value } = await signedValue();
+    const read = (secureCookies: boolean, name: string) =>
+      readSessionQuickly(
+        createD1SessionStore(testAuth.db),
+        { secret: TEST_SECRET, secureCookies },
+        new Headers({ Cookie: `${name}=${encodeURIComponent(value)}` })
+      );
+    const secure = sessionCookieNames(true).sessionToken;
+    const plain = sessionCookieNames(false).sessionToken;
+    expect(secure).toBe(`__Secure-${plain}`);
+
+    expect((await read(true, secure)).status).toBe("signed-in");
+    expect((await read(false, plain)).status).toBe("signed-in");
+    expect((await read(true, plain)).status).toBe("anonymous");
+    expect((await read(false, secure)).status).toBe("anonymous");
+  });
+});
+
+describe("bans (defence in depth: banUser already deletes the sessions)", () => {
+  async function banWithLiveSession(banExpires: Date | null) {
+    const { cookie, userId } = await signedInCookie();
+    const context = await testAuth.make().auth.$context;
+    // Straight to the row, so the session survives (as if banUser had failed
+    // to delete it).
+    await context.internalAdapter.updateUser(userId, {
+      banned: true,
+      banExpires,
+    });
+    return cookie;
+  }
+
+  it("treats a banned user with a live session as anonymous, without asking Better Auth", async () => {
+    const cookie = await banWithLiveSession(null);
+
+    expect(await quick(cookie)).toEqual({
+      status: "anonymous",
+      headers: new Headers(),
+    });
+    // Better Auth's own read would have let it in.
+    expect((await betterAuth(cookie)).status).toBe("signed-in");
+  });
+
+  it("refuses a ban that has not expired yet", async () => {
+    const cookie = await banWithLiveSession(new Date(Date.now() + 3600_000));
+    expect((await quick(cookie)).status).toBe("anonymous");
+  });
+
+  it("does not refuse a ban that has expired", async () => {
+    const cookie = await banWithLiveSession(new Date(Date.now() - 60_000));
+    expect((await quick(cookie)).status).toBe("signed-in");
+  });
+});

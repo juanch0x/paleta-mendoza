@@ -20,9 +20,11 @@ export type SessionLookup =
   | { status: "misconfigured" };
 
 /**
- * Reads the session of a request from its cookie. One indexed lookup of the
- * session row (no cookie cache), so a revoked or banned session stops
- * working at once.
+ * Reads the session of a request from its cookie, through Better Auth. Every
+ * read looks up the session row (no cookie cache), so a revoked session
+ * stops working at once; banning a user (`banUser`) deletes their sessions.
+ * Better Auth's read does not check bans itself: the admin middleware's
+ * quick read (./session-store.ts) also refuses a still-banned user.
  */
 export async function readSession(
   auth: Auth,

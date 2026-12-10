@@ -37,8 +37,12 @@ export function sessionCookieNames(secureCookies: boolean) {
   };
 }
 
-/** A session row joined with its user. */
-export type StoredSession = { expiresAt: Date; user: SignedInUser };
+/** A session row joined with its user, and the user's ban (the admin plugin's columns). */
+export type StoredSession = {
+  expiresAt: Date;
+  user: SignedInUser;
+  ban: { banned: boolean; expiresAt: Date | null };
+};
 
 /** Where sessions are read from. Only the lookup by token is needed. */
 export interface SessionStore {
@@ -60,14 +64,20 @@ export function createSessionStore(db: SessionDatabase): SessionStore {
           name: user.name,
           email: user.email,
           role: user.role,
+          banned: user.banned,
+          banExpires: user.banExpires,
         })
         .from(session)
         .innerJoin(user, eq(user.id, session.userId))
         .where(eq(session.token, token))
         .limit(1);
       if (!row) return undefined;
-      const { expiresAt, id, name, email, role } = row;
-      return { expiresAt, user: { id, name, email, role: role ?? null } };
+      const { expiresAt, id, name, email, role, banned, banExpires } = row;
+      return {
+        expiresAt,
+        user: { id, name, email, role: role ?? null },
+        ban: { banned: banned === true, expiresAt: banExpires ?? null },
+      };
     },
   };
 }
@@ -82,8 +92,8 @@ function parseCookies(header: string | null): Map<string, string> {
     const name = part.slice(0, eq).trim();
     if (cookies.has(name)) continue;
     let value = part.slice(eq + 1).trim();
-    if (value.startsWith('"') && value.endsWith('"'))
-      value = value.slice(1, -1);
+    // As better-call does: a leading quote drops the first and last characters.
+    if (value.startsWith('"')) value = value.slice(1, -1);
     if (value.includes("%")) {
       try {
         value = decodeURIComponent(value);
@@ -141,6 +151,8 @@ export type QuickSessionLookup =
  * `anonymous` only when Better Auth would give the same answer and write
  * nothing (no cookie to set or clear, no row to update or delete); in every
  * other case answers `needs-better-auth`, and the caller asks Better Auth.
+ * One deliberate difference: a user whose ban is still in force is
+ * `anonymous`, where Better Auth would accept the session.
  */
 export async function readSessionQuickly(
   store: SessionStore,
@@ -167,6 +179,13 @@ export async function readSessionQuickly(
   // A missing or expired session: Better Auth clears the cookie (and deletes the row).
   if (!found) return { status: "needs-better-auth" };
   const now = (options.now ?? new Date()).getTime();
+  // Defence in depth: banning (`banUser`) deletes the user's sessions, but a
+  // session that somehow survived a ban still in force is refused here.
+  // Not handed to Better Auth: its `getSession` does not check bans.
+  const { ban } = found;
+  if (ban.banned && (!ban.expiresAt || ban.expiresAt.getTime() > now)) {
+    return { status: "anonymous", headers: new Headers() };
+  }
   const expiresAt = found.expiresAt.getTime();
   if (expiresAt < now) return { status: "needs-better-auth" };
   // Due to slide forward: Better Auth updates the row and renews the cookie.

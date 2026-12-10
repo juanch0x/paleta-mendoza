@@ -104,9 +104,11 @@ function buildAuth(
         verify: verifyPassword,
       },
     },
-    // No cookie cache: every request reads the session row, so a revoked or
-    // banned session stops working at once. The admin middleware reads the
-    // session without Better Auth (./session-store.ts), with these values.
+    // No cookie cache: every request reads the session row, so a revoked
+    // session stops working at once (banning a user with `banUser` deletes
+    // their sessions). The admin middleware reads the session without Better
+    // Auth (./session-store.ts), with these values, and also refuses a user
+    // whose ban is still in force if a session of theirs somehow survived.
     session: {
       expiresIn: SESSION_SECONDS,
       updateAge: SESSION_UPDATE_AGE_SECONDS,
