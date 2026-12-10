@@ -29,10 +29,11 @@ Replace the Google Sheets tournament backend with Cloudflare D1 (SQLite) and Dri
 
 Each phase ends with the old source and the D1 source producing the same output (a parity test).
 
-1. **Clubs**: Worker setup, D1 and Drizzle, the `clubs` table, Cloudflare Access, and the first admin screen. Broken into issues below.
+1. **Clubs**: Worker setup, D1 and Drizzle, the `clubs` table, the admin login (planned as Cloudflare Access; shipped as interim Basic Auth, replaced by Better Auth in issue 18), and the first admin screen. Broken into issues below.
 2. **Players**: `categories`, `players`, `player_categories`, `player_positions`; import the player JSON files (merge `erik-castro` into `eric-castro` first), move the player pages to on-demand rendering, delete the JSON files, and add the players admin. Broken into issues below.
 3. **Legacy tournaments**: `stages`, `tournaments`, `pairs`, `matches`; import the archived tournaments as `finished`, move the tournament pages and stats to D1 on demand, and delete the archive JSON. Broken into issues below.
 4. **Live federation tournament**: operator panel, tournament lifecycle (`draft` → `in_progress` → `finished`), live score, and the header live dot derived from `in_progress`.
+   - Before it, **accounts and login** (issues 18 and 19): Better Auth, the admin login and operator accounts. **4a** then assigns operators to tournaments (many-to-many, from the tournament side).
 5. **Unofficial tournaments (Eventos)**: the `unofficial_*` tables, `/eventos` index page, and import of Núcleo GYE.
 6. **Sheets code removal**: delete `csv.ts`, the `sheet` source and `freeze` once everything is imported and passes parity.
 
@@ -103,6 +104,34 @@ Order: 13 → 14, then 15 and 16 in parallel, then 17. Production steps (the 13 
 - **Edition on the tournament page** (owner, 2026-12-08): derived as the part of `name` before " · " (issue 14).
 - **`freeze` is deleted in issue 17** (owner, 2026-12-08): it only writes archive JSON that nothing reads. `csv.ts` and the `sheet` source still wait for phase 6.
 - **Stages** (owner, 2026-12-08): grupo 10, repechaje 20, cuartos 30, semifinal 40, final 50. A new stage is one `INSERT` migration.
+
+## Issues for the accounts and login tramo
+
+18. [18 Better Auth login for the admin, replacing Basic Auth](issues/18-better-auth-login.md)
+19. [19 Operator accounts in the admin panel](issues/19-operator-accounts.md)
+
+Order: 18 → 19. The 18 migration is applied to production by the orchestrator only with the owner's OK and after a backup, never by an agent, and before 18 is merged. `BETTER_AUTH_SECRET` and the admin account are set up by the owner in their own terminal.
+
+## Decisions for the accounts and login tramo
+
+Owner, 2026-12-10 (ADR "Auth" and "Accounts and roles"):
+
+- **Better Auth with email and password** replaces Basic Auth (`ADMIN_PASSWORD`, `IdentityResolver`), which is deleted. Cloudflare Access is rejected: it couples login to Cloudflare. The auth tables live in our database through the Drizzle adapter, so they move with the data if we leave D1.
+- **Sign-up is disabled.** The admin creates operators (name and email) in the panel. The system issues a one-time "set your password" link, valid for 72 hours, that the admin sends by WhatsApp. There is no email provider.
+- **The account is created with a random unknown password, then the link is issued.** The admin plugin's `createUser` without a password creates no credential account to reset.
+- **A forgotten password:** the admin regenerates the link, which at once replaces the password with a random one and revokes the user's sessions.
+- **Passwords:** at least 8 characters, no complexity rules, a show-password toggle. Hashed with WebCrypto PBKDF2, not scrypt (CPU limit).
+- **Sessions:** 30 days, sliding. Logout ends the session.
+- **Operators are deactivated, never deleted** (`banUser` / `unbanUser`), to keep authorship history for 4a.
+- **The owner is the only admin.** A local script, run by the owner, creates or recovers the admin and prints a one-time link. No admin in the UI, no default password on Previews.
+- **Login rate limit:** 5 attempts per minute per IP, stored in D1.
+- **The `admins` table is dropped** in issue 18; the admin plugin's `role` replaces it.
+
+## Out of scope for the accounts and login tramo
+
+- Assigning operators to tournaments (phase 4a). Until then an operator sees "Todavía no tenés torneos asignados".
+- Anything an operator does in a tournament (phase 4).
+- Email, two-factor login, social login and self-service password reset.
 
 ## Out of scope for the clubs tramo
 
