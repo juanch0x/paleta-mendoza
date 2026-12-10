@@ -112,3 +112,32 @@
     - The earlier version's rows on this Preview show startup at 31–69 ms, the same range, so `startupCpuTimeUs` here is mostly noise from the Preview machines, not Better Auth: Better Auth is no longer in the static graph.
     - A warm sign-in at 18–23 ms is down from 35–74 ms, but it is still above 10 ms. Open: find what besides PBKDF2 (about 2 ms at 10k) costs CPU in a sign-in.
     - Not signed in as the owner; no users created.
+- 2026-12-10 (agent, local CPU profile, owner-approved fix):
+  - **Method.** Node 22 with `--experimental-async-context-frame` and CPU profiles taken through the inspector (20 µs sampling). D1 was an in-process node:sqlite shim that counts statements, because Miniflare's proxy adds about 1.6 ms of Node CPU per round trip. Each process was new and was seeded with raw SQL, so no Better Auth code had run before. Each request built a new instance, as in the Worker. Figures are the median of 30 processes, from ablations that switched off one feature at a time. Nothing was sent to Cloudflare. The edge estimate is local ×3, plus 0.5 ms per D1 statement (issue 16).
+  - **Finding: no single hot spot.** Once V8 has optimized the code (300 calls), a sign-in costs 1.4 ms and a session read 0.23 ms. In a new process, calls 2–5 cost 3.6 ms and 1.3–2.0 ms, and call 1 costs 22 ms and 15 ms. An isolate on the edge serves only a few auth requests, so V8 never optimizes this code. A "warm" edge request runs all of Better Auth, Drizzle and zod unoptimized.
+
+    | Step (sign-in, right password, calls 2–5) | Local ms | Edge estimate |
+    | --- | --- | --- |
+    | Building the instance (`createAuth`) | 0.47 | 1.4 |
+    | Router path: Request/Response objects, JSON body, routing (handler against `api.signInEmail`) | 0.85 | 2.5 |
+    | Origin check | < 0.05 | < 0.15 |
+    | Rate limit (logic; its 2 statements are counted under D1) | 0.32 | 1.0 |
+    | Admin plugin's banned check when a session is created | 0.38 | 1.1 |
+    | PBKDF2 at 10k, with importKey | 1.06 | about 2 (measured on the edge) |
+    | Zod (profile self-time, part of the rows above) | about 0.5 | about 1.5 |
+    | Rest of the endpoint (adapter, Drizzle, session creation, HMAC cookie) | about 0.5 | 1.5 |
+    | D1: 6 statements | — | 3 |
+    | GC (profile) | about 0.6 | about 1.8 |
+    | Astro, middleware and page render | not measured | about 2 (from warm `GET /ingresar`) |
+    | **Total sign-in** | 3.6 | **about 16–20** (measured 18–23) |
+    | Session read, Better Auth (2 statements) | 1.3–2.0 | about 5–7 (measured 6–12) |
+    | Session read, quick path (1 statement) | 0.38 | about 1.6 |
+
+  - **Statements.** A sign-in with the right password makes 6: the rate-limit read and write, the user by email, the credential account, the user by id (the admin plugin's banned check) and the session insert. A wrong password makes 4 and an unknown email 3. A session read through Better Auth makes 2: without a Drizzle relational schema, the adapter's join falls back to two queries.
+  - **Fix shipped: the session read skips Better Auth** (`src/server/auth/session-store.ts`, `d1-session.ts`, `worker.ts`). `lookupSession` checks the cookie's HMAC with WebCrypto and reads the session joined with its user in one Drizzle query. It answers signed-in or anonymous only when Better Auth would give the same answer and write nothing. Everything else goes to Better Auth: a session due to slide forward, an expired or missing row, a session_data or dont_remember cookie. Admin pages no longer load the Better Auth chunk, except once a day for the slide; `auth-chunk-build.test.ts` checks the worker chunk. Raw SQL instead of Drizzle would save another 0.2 ms locally; we keep Drizzle for portability.
+  - **Not done.** Each was ranked by CPU saved against its risk.
+    - Calling `auth.api.signInEmail` directly with our own UPSERT rate limit: about 2.5–3 ms on the edge, net of our limiter. Better Auth's limiter runs only in the router, so the limit would have to be reimplemented.
+    - Dropping the admin plugin: about 1.6 ms on the edge. Issue 19 needs the plugin.
+    - Our own sign-in: about 5–7 ms on the edge in total, but it reimplements authentication.
+    - Skipping Better Auth on `GET /ingresar`: this would only move the cold load to the POST, which is the request that already exceeds 10 ms.
+  - The sign-in's CPU overrun is recorded in the ADR as an accepted risk.
