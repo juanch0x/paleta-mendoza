@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import type { ArchivedPareja } from "./archived-tournament.js";
 import type { Player } from "./player.js";
-import { hasPublicProfile, publicPlayers } from "./public-profile.js";
+import {
+  hasPublicProfile,
+  publicPlayers,
+  publicPlayersAmong,
+} from "./public-profile.js";
 
 const pareja = (jugadores: [string, string]) =>
   ({
@@ -50,5 +54,19 @@ describe("publicPlayers", () => {
     expect(
       publicPlayers([withCategory, unofficialOnly, federationOnly], tournaments)
     ).toEqual([withCategory, federationOnly]);
+  });
+});
+
+describe("publicPlayersAmong", () => {
+  it("keeps the players with a category entry or who played, in the given order", () => {
+    const played = new Set(
+      tournaments.flatMap(t => t.parejas.flatMap(p => p.jugadores))
+    );
+    expect(
+      publicPlayersAmong([withCategory, unofficialOnly, federationOnly], played)
+    ).toEqual([withCategory, federationOnly]);
+    expect(
+      publicPlayersAmong([withCategory, unofficialOnly], new Set())
+    ).toEqual([withCategory]);
   });
 });

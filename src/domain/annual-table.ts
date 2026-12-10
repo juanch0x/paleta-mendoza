@@ -22,8 +22,11 @@ export type TableFigures = {
   partidosPerdidos: number;
 };
 
+/** A player as a table row shows them: the profile link and the name. */
+export type TablePlayer = Pick<Player, "id" | "nombreOficial">;
+
 export type AnnualTableRow = TableFigures & {
-  player: Player;
+  player: TablePlayer;
   /** Rank among regular rows (ties share it); undefined for promoted rows. */
   puesto: number | undefined;
   /**
@@ -67,6 +70,19 @@ const addTableFigures = (into: TableFigures, from: TableFigures) => {
   into.partidosPerdidos += from.partidosPerdidos;
 };
 
+/** A player's figures under one category and position, before ranking. */
+export type AnnualTableEntry = {
+  player: TablePlayer;
+  categoria: string;
+  posicion: Posicion;
+  figures: TableFigures;
+  /**
+   * The player's official category at the end of the period (the last match
+   * date of its tournaments); undefined when none applies.
+   */
+  categoriaFinal: string | undefined;
+};
+
 /**
  * Annual tables per category and position over the given tournaments. The
  * caller picks the set (a year, an edition, a single tournament).
@@ -85,13 +101,20 @@ export function buildAnnualTables(
   tournaments: readonly ArchivedTournament[],
   categories: readonly OrderedCategory[]
 ): AnnualTable[] {
-  type Entry = {
-    player: Player;
-    categoria: string;
-    posicion: Posicion;
-    figures: TableFigures;
-  };
-  const entries = new Map<string, Entry>();
+  return annualTablesOf(annualTableEntries(players, tournaments), categories);
+}
+
+/**
+ * Each player's figures per category and position over the tournaments, as
+ * `buildAnnualTables` counts them: the reference the SQL aggregation in D1
+ * is tested against. Every pair of a counted tournament gives its players an
+ * entry, even without a match.
+ */
+export function annualTableEntries(
+  players: readonly Player[],
+  tournaments: readonly ArchivedTournament[]
+): AnnualTableEntry[] {
+  const entries = new Map<string, AnnualTableEntry>();
   const byId = new Map(players.map(p => [p.id, p]));
   const periodEnd = latestEndDate(tournaments);
 
@@ -108,19 +131,31 @@ export function buildAnnualTables(
 
         const key = `${pareja.categoria}|${posicion.posicion}|${id}`;
         const entry = entries.get(key) ?? {
-          player,
+          player: { id: player.id, nombreOficial: player.nombreOficial },
           categoria: pareja.categoria,
           posicion: posicion.posicion,
           figures: emptyTableFigures(),
+          categoriaFinal: periodEnd && categoryOn(player, periodEnd)?.categoria,
         };
         entries.set(key, entry);
         addTableFigures(entry.figures, figures);
       }
     }
   }
+  return [...entries.values()];
+}
 
+/**
+ * The annual tables of these entries: one per category and position, rows
+ * ranked, promoted rows (`categoriaFinal` higher than the table's) unranked.
+ * Ordered by `categories`, then delanteros first.
+ */
+export function annualTablesOf(
+  entries: readonly AnnualTableEntry[],
+  categories: readonly OrderedCategory[]
+): AnnualTable[] {
   const tables = new Map<string, AnnualTable>();
-  for (const entry of entries.values()) {
+  for (const entry of entries) {
     const key = `${entry.categoria}|${entry.posicion}`;
     const table = tables.get(key) ?? {
       categoria: entry.categoria,
@@ -128,15 +163,13 @@ export function buildAnnualTables(
       filas: [],
     };
     tables.set(key, table);
-    const finalCategory =
-      periodEnd && categoryOn(entry.player, periodEnd)?.categoria;
     table.filas.push({
       player: entry.player,
       ...entry.figures,
       puesto: undefined,
       ascendio:
-        !!finalCategory &&
-        isLowerCategory(entry.categoria, finalCategory, categories),
+        !!entry.categoriaFinal &&
+        isLowerCategory(entry.categoria, entry.categoriaFinal, categories),
     });
   }
 
@@ -157,7 +190,10 @@ function rankRows(filas: AnnualTableRow[]): void {
   filas.sort(
     (a, b) =>
       compareTableFigures(a, b) ||
-      a.player.nombreOficial.localeCompare(b.player.nombreOficial, "es")
+      a.player.nombreOficial.localeCompare(b.player.nombreOficial, "es") ||
+      // Same figures and name: the slug decides, so every store's row order
+      // gives the same table.
+      (a.player.id < b.player.id ? -1 : a.player.id > b.player.id ? 1 : 0)
   );
   let ranked = 0;
   let previous: AnnualTableRow | undefined;

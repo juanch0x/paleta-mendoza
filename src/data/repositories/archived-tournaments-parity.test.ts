@@ -18,16 +18,26 @@ import { buildPlayerStats } from "../../domain/player-record";
 import { buildStandings } from "../../domain/standings";
 import { findFinishProblems } from "../../domain/tournament-finish";
 import type { Participante } from "../../domain/types";
+import {
+  listOnDemandPaths,
+  listPublicPlayers,
+  resolveProfilePage,
+  resolveStatisticsPage,
+  type PublicSources,
+} from "../../server/public/pages";
 import { createMigratedLocalD1 } from "../../tests/local-d1";
 import {
   createD1ArchivedTournamentRepository,
   createD1CategoryRepository,
   createD1PlayerRepository,
+  createD1PublicReads,
 } from "./d1";
 import { EXPECTED_PAIR_NAME_CHANGES } from "./expected-pair-name-changes";
 import { jsonArchivedTournamentRepository } from "./json";
+import { inMemoryArchives } from "../../tests/in-memory-archives";
+import { createInMemoryPublicReads } from "./memory";
 import { listStaticClubs } from "./static";
-import type { ArchiveRecord, Category } from "./types";
+import type { ArchiveRecord, Category, ProfileReads } from "./types";
 
 // The real players live only in D1. Where the gitignored copy of the preview
 // database's clubs and players exists (README, "Players"), the test loads it.
@@ -297,5 +307,110 @@ describe(`ArchivedTournamentRepository parity (JSON and D1, ${hasPreviewPlayers 
         findArchivePlayerProblems(fromJson[i], { players, categories })
       );
     }
+  });
+
+  // The player and statistics pages read outlines and then only the records
+  // of the period shown (issue 16). Every page must come out as it does from
+  // the whole list.
+  describe("the public player and statistics pages", () => {
+    const sourcesOver = (
+      archives: PublicSources["archives"],
+      pages: PublicSources["pages"]
+    ): PublicSources => ({
+      players: { list: async () => players },
+      categories: { list: async () => categories },
+      archives,
+      pages,
+    });
+    let d1: PublicSources;
+    let memory: PublicSources;
+    let paths: string[];
+
+    beforeAll(async () => {
+      d1 = sourcesOver(
+        createD1ArchivedTournamentRepository(proxy.env.DB),
+        createD1PublicReads(proxy.env.DB)
+      );
+      memory = sourcesOver(
+        inMemoryArchives(fromD1),
+        createInMemoryPublicReads({ records: fromD1, players, categories })
+      );
+      paths = (await listOnDemandPaths(d1, {
+        statisticsPublished: true,
+      })) as string[];
+    });
+
+    it("lists the same players and sitemap paths as the whole list gives", async () => {
+      expect(await listPublicPlayers(d1)).toEqual(
+        await listPublicPlayers(memory)
+      );
+      expect(paths).toEqual(
+        await listOnDemandPaths(memory, { statisticsPublished: true })
+      );
+      expect(paths.length).toBeGreaterThan(players.length);
+    });
+
+    // The cost is local D1 round trips (about 7 ms each, one per page). A
+    // player's period pages share one profile read, and the pages resolve
+    // concurrently, so the test stays well under the default timeout on CI.
+    it("resolves every profile and statistics page of the sitemap as the whole list does", async () => {
+      const profiles = new Map<string, Promise<ProfileReads>>();
+      const shared: PublicSources = {
+        ...d1,
+        pages: {
+          ...d1.pages,
+          profile: slug => {
+            if (!profiles.has(slug)) profiles.set(slug, d1.pages.profile(slug));
+            return profiles.get(slug)!;
+          },
+        },
+      };
+      const resolve = (sources: PublicSources, path: string) => {
+        const [section, first, ...rest] = path.split("/").filter(Boolean);
+        return section === "jugadores"
+          ? first === undefined
+            ? listPublicPlayers(sources)
+            : resolveProfilePage(sources, {
+                id: first,
+                periodo: rest.join("/") || undefined,
+              })
+          : resolveStatisticsPage(
+              sources,
+              [first, ...rest].filter(Boolean).join("/") || undefined,
+              { published: true }
+            );
+      };
+      const pages = await Promise.all(paths.map(path => resolve(shared, path)));
+      for (const [i, path] of paths.entries()) {
+        const page = pages[i];
+        expect(page, path).not.toMatchObject({ kind: "not-found" });
+        expect(page, path).toEqual(await resolve(memory, path));
+        // A profile's figures, aggregated per pair, are the record the
+        // tournaments in full give.
+        if (page && "kind" in page && page.kind === "profile") {
+          const torneos = page.view.torneos.map(
+            ({ slug }) => fromD1.find(record => record.slug === slug)!
+          );
+          const [whole] = buildPlayerStats([page.player], torneos, categories);
+          expect(page.stats, path).toEqual({
+            titulos: whole.titulos,
+            subcampeonatos: whole.subcampeonatos,
+            historial: whole.historial,
+          });
+        }
+        // A statistics page's tables, aggregated in the store, are the ones
+        // the tournaments in full give.
+        if (page && "kind" in page && page.kind === "statistics") {
+          const torneos = page.view.torneos.map(
+            ({ slug }) => fromD1.find(record => record.slug === slug)!
+          );
+          expect(page.tables, path).toEqual(
+            buildAnnualTables(players, torneos, categories).filter(
+              table => table.categoria === page.categoria
+            )
+          );
+        }
+      }
+    });
   });
 });

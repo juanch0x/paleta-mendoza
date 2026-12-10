@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { createInMemoryPublicReads } from "../../data/repositories/memory";
+import { inMemoryArchives } from "../../tests/in-memory-archives";
 import type { ArchiveRecord, Category } from "../../data/repositories/types";
 import type { ArchivedPareja } from "../../domain/archived-tournament";
 import type { Player } from "../../domain/player";
@@ -65,7 +67,8 @@ const sourcesWith = (
 ): PublicSources => ({
   players: { list: async () => players },
   categories: { list: async () => categories },
-  archives: { list: async () => archives },
+  archives: inMemoryArchives(archives),
+  pages: createInMemoryPublicReads({ records: archives, players, categories }),
 });
 
 const tercera = ["ana", "bea", "carla", "dora"].map(id =>

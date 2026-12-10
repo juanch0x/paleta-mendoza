@@ -381,11 +381,11 @@ Then add your admin with `ADMIN_EMAIL=... pnpm db:admin:local`.
 
 **Tournaments (D1 `stages`, `tournaments`, `pairs`, `matches`).** The four
 archived tournaments are imported once per database as `finished` (issue 14);
-the tournament pages read them from D1 (issue 15, below), and the player and
-statistics pages still read the archive JSON until issue 16. The stages
-(Grupo 10, Repechaje 20, Cuartos de final 30, Semifinal 40, Final 50) are
-inserted by a migration (`drizzle/0006_seed_stages.sql`), like the categories;
-a new stage between two others is one `INSERT`. The database refuses data the
+the tournament, player and statistics pages read them from D1 (issues 15
+and 16, below). The stages (Grupo 10, Repechaje 20, Cuartos de final 30,
+Semifinal 40, Final 50) are inserted by a migration
+(`drizzle/0006_seed_stages.sql`), like the categories; a new stage between
+two others is one `INSERT`. The database refuses data the
 domain would reject: a player in two pairs of one tournament and category
 (triggers and an expression index in `drizzle/0007_pairs_player_rules.sql`,
 which drizzle-kit cannot express), a match side from another tournament or
@@ -435,10 +435,16 @@ both rule sets (`validateArchiveWithPlayers`).
 **Public player pages (on demand from D1).** `/jugadores`, every profile
 (`/jugadores/<slug>[/<periodo>]`), `/estadisticas[/<categoria>[/<periodo>]]`,
 `/jugadores/registro.json`, `/torneo/diagnostico` and
-`/sitemap-jugadores.xml` render on demand in the Worker and read players and
-categories from D1 (`src/server/public/`); archived tournaments still come
-from the bundled JSON. An unknown player, period or category answers 404, and
-so does a player without a public profile (no official category entry and no
+`/sitemap-jugadores.xml` render on demand in the Worker and read players,
+categories and the finished tournaments from D1 (`src/server/public/`), with
+no per-isolate memo, so a correction to a finished tournament shows without a
+deploy. Each page reads only what it shows: tournament outlines (name and
+first match date, no match; `outlines`, `outlinesOf`) to resolve periods and
+public profiles, then the pairs and matches of the period shown only
+(`records`). Statistics read one year at most; a profile reads the
+tournaments its player played; `/jugadores`, `registro.json` and the sitemap
+read no match. An unknown player, period or category answers 404, and so does a
+player without a public profile (no official category entry and no
 federation tournament, `src/domain/public-profile.ts`). The pages answer only
 at their trailing-slash URL (`/jugadores/<slug>/`) and redirect the other form
 with a 301. When D1 fails, pages show `src/pages/500.astro` and

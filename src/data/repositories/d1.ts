@@ -10,7 +10,7 @@ import {
   type SQL,
 } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias, SQLiteSyncDialect } from "drizzle-orm/sqlite-core";
 
 import type { ClubId } from "../clubs.js";
 import { normalizeEmail } from "../../db/email.js";
@@ -33,7 +33,11 @@ import {
   tournamentScope,
   type ArchivedPareja,
 } from "../../domain/archived-tournament.js";
-import type { CategoriaOficial, PosicionAnual } from "../../domain/player.js";
+import type {
+  CategoriaOficial,
+  Posicion,
+  PosicionAnual,
+} from "../../domain/player.js";
 import type { OfficialWrites } from "../../domain/player-official-change.js";
 import { byNombreOficial } from "../../domain/player-names.js";
 import type {
@@ -42,16 +46,22 @@ import type {
   PartidoResuelto,
   SetScore,
 } from "../../domain/types.js";
+import type { AnnualTableEntry } from "../../domain/annual-table.js";
+import type { PairRecord } from "../../domain/player-record.js";
 import type {
   AdminRepository,
   ArchivedTournamentRepository,
   ArchiveRecord,
+  Category,
   CategoryRepository,
   ClubAdminRepository,
   ClubRepository,
   FinishedTournamentRepository,
   PlayerAdminRepository,
   PlayerRepository,
+  PublicPageReads,
+  PublicTournamentRepository,
+  TournamentOutline,
   TournamentSummary,
 } from "./types.js";
 
@@ -427,7 +437,9 @@ export function createD1PlayerAdminRepository(
  */
 export function createD1ArchivedTournamentRepository(
   database: D1Database
-): ArchivedTournamentRepository & FinishedTournamentRepository {
+): ArchivedTournamentRepository &
+  FinishedTournamentRepository &
+  PublicTournamentRepository {
   const db = drizzle(database);
   const player1 = alias(players, "player_1");
   const player2 = alias(players, "player_2");
@@ -530,7 +542,14 @@ export function createD1ArchivedTournamentRepository(
         ...(fecha !== undefined && { fecha }),
         ...(hora !== undefined && { hora }),
         ...(row.nota !== null && { nota: row.nota }),
-        sets: row.sets === null ? [] : (JSON.parse(row.sets) as SetScore[]),
+        // Scores are numbers; a score stored as text ("6") is read as its
+        // number, as the SQL aggregation casts it, so both count it alike.
+        sets:
+          row.sets === null
+            ? []
+            : (JSON.parse(row.sets) as [unknown, unknown][]).map(
+                ([a, b]): SetScore => [Number(a), Number(b)]
+              ),
         a: side(row.sideA),
         b: side(row.sideB),
       };
@@ -597,6 +616,16 @@ export function createD1ArchivedTournamentRepository(
   }
 
   return {
+    async playerSlugs() {
+      // One indexed lookup per player that stops at the first pair, instead
+      // of reading every pair. Written out, for the correlated `players`.
+      const rows = await db.all<{ slug: string }>(
+        sql.raw(
+          `SELECT "slug" FROM "players" WHERE EXISTS (SELECT 1 FROM "pairs" INNER JOIN "tournaments" ON "tournaments"."id" = "pairs"."tournament_id" WHERE "tournaments"."status" = 'finished' AND ("pairs"."player_1_id" = "players"."id" OR "pairs"."player_2_id" = "players"."id"))`
+        )
+      );
+      return rows.map(row => row.slug);
+    },
     async list() {
       return (await read(finished))
         .map(record => ({ record, date: tournamentDate(record) }))
@@ -619,6 +648,496 @@ export function createD1ArchivedTournamentRepository(
       return found?.summary;
     },
   };
+}
+
+/**
+ * The SQLite-specific SQL functions of the public reads, isolated here. A
+ * Postgres adapter replaces these three, and also `batchRows` (see there)
+ * and the date handling in `toOutlines` (pg returns `Date` for timestamp
+ * columns, not ISO text to slice). `matches.sets` is a
+ * JSON text array of [a, b] set scores, and `scheduled_at` ISO text
+ * ("YYYY-MM-DDTHH:MM"). With Postgres types (jsonb, timestamp):
+ * - setsWonByA: (SELECT count(*) FROM jsonb_array_elements(sets) s
+ *   WHERE CAST(s->>0 AS INTEGER) > CAST(s->>1 AS INTEGER))
+ * - setsPlayed: coalesce(jsonb_array_length(sets), 0)
+ * - yearOf: CAST(EXTRACT(YEAR FROM x) AS INTEGER)
+ * Date comparisons (`since <= scheduled_at`) are plain comparisons: ISO text
+ * orders as dates do, and date/timestamp columns compare natively.
+ */
+const SQLITE = {
+  /**
+   * Sets side a won: a set goes to side a only when it scored more. Scores
+   * are cast: SQLite ranks any text above any integer, so a score stored as
+   * text ("6") would otherwise beat 10.
+   */
+  setsWonByA: (sets: string) =>
+    `(SELECT count(*) FROM json_each(${sets}) WHERE CAST(json_extract(json_each.value, '$[0]') AS INTEGER) > CAST(json_extract(json_each.value, '$[1]') AS INTEGER))`,
+  /** Sets played; none for an unscored match. */
+  setsPlayed: (sets: string) => `coalesce(json_array_length(${sets}), 0)`,
+  /** The year of an ISO date or date-time, as an integer. */
+  yearOf: (iso: string) => `CAST(substr(${iso}, 1, 4) AS INTEGER)`,
+};
+
+/**
+ * `categoryOn` in SQL: the category id in effect for `player` on `date`
+ * (the latest entry on or before it, else the first), NULL without a date.
+ */
+const categoryOnSql = (
+  player: string,
+  date: string
+) => `CASE WHEN ${date} IS NULL THEN NULL ELSE coalesce(
+  (SELECT pc.category_id FROM player_categories pc
+    WHERE pc.player_id = ${player} AND pc.since <= ${date} ORDER BY pc.since DESC LIMIT 1),
+  (SELECT pc.category_id FROM player_categories pc
+    WHERE pc.player_id = ${player} ORDER BY pc.since LIMIT 1)) END`;
+
+/** `positionIn` in SQL: the position in effect for `player` in `year`. */
+const positionInSql = (player: string, year: string) => `coalesce(
+  (SELECT pp.position FROM player_positions pp
+    WHERE pp.player_id = ${player} AND pp.year <= ${year} ORDER BY pp.year DESC LIMIT 1),
+  (SELECT pp.position FROM player_positions pp
+    WHERE pp.player_id = ${player} ORDER BY pp.year LIMIT 1))`;
+
+/** Finished tournaments with their first match's `scheduled_at`. */
+const DATED_TOURNAMENTS = `SELECT t.id AS id, t.slug AS slug, t.name AS name,
+    (SELECT min(m.scheduled_at) FROM matches m WHERE m.tournament_id = t.id) AS first_match
+  FROM tournaments t WHERE t.status = 'finished'`;
+
+/**
+ * The annual table rows of one category over a set of tournaments, one row
+ * per player and position, counted as `annualTableEntries` counts them:
+ * - a match has a winner when both sides are pairs and one side won more
+ *   sets (`matchResult`);
+ * - a pair reached the final when it played a `final` match, scored or not,
+ *   and won the title when it won it;
+ * - every pair of the category gives its two players a row, even without a
+ *   match;
+ * - a tournament counts for a player on its first match date, only in the
+ *   official category held that day and under the position of that year;
+ *   undated tournaments count nowhere;
+ * - `categoria_final` is the official category on the last match date of
+ *   the set (the promoted mark).
+ * `cat` (id, name) and `period` (id, first_match) are CTEs the caller gives.
+ */
+function annualEntriesQuery(cat: SQL, period: SQL): SQL {
+  return sql`WITH
+cat AS (${cat}),
+period AS MATERIALIZED (${period}),
+period_end AS (
+  SELECT max(m.scheduled_at) AS at FROM matches m
+  WHERE m.tournament_id IN (SELECT id FROM period)
+),
+results AS (
+  SELECT m.side_a_pair_id AS a, m.side_b_pair_id AS b,
+    CASE WHEN m.stage_id = 'final' THEN 1 ELSE 0 END AS is_final,
+    ${sql.raw(SQLITE.setsWonByA("m.sets"))} AS sets_a,
+    ${sql.raw(SQLITE.setsPlayed("m.sets"))} AS sets_played
+  FROM matches m
+  WHERE m.tournament_id IN (SELECT id FROM period)
+    AND m.category_id = (SELECT id FROM cat)
+    AND m.side_a_pair_id IS NOT NULL AND m.side_b_pair_id IS NOT NULL
+),
+sides AS (
+  SELECT a AS pair_id, is_final,
+    CASE WHEN 2 * sets_a = sets_played THEN NULL
+      WHEN 2 * sets_a > sets_played THEN 1 ELSE 0 END AS won
+  FROM results
+  UNION ALL
+  SELECT b, is_final,
+    CASE WHEN 2 * sets_a = sets_played THEN NULL
+      WHEN 2 * sets_a < sets_played THEN 1 ELSE 0 END
+  FROM results
+),
+pair_figures AS (
+  SELECT p.id AS id, p.tournament_id AS tournament_id,
+    p.player_1_id AS player_1_id, p.player_2_id AS player_2_id,
+    coalesce(max(s.is_final), 0) AS finales,
+    coalesce(sum(CASE WHEN s.won = 1 AND s.is_final = 1 THEN 1 ELSE 0 END), 0) AS titulos,
+    coalesce(sum(CASE WHEN s.won = 1 THEN 1 ELSE 0 END), 0) AS ganados,
+    coalesce(sum(CASE WHEN s.won = 0 THEN 1 ELSE 0 END), 0) AS perdidos
+  FROM pairs p LEFT JOIN sides s ON s.pair_id = p.id
+  WHERE p.tournament_id IN (SELECT id FROM period)
+    AND p.category_id = (SELECT id FROM cat)
+  GROUP BY p.id, p.tournament_id, p.player_1_id, p.player_2_id
+),
+player_figures AS (
+  SELECT player_1_id AS player_id, tournament_id, finales, titulos, ganados, perdidos
+  FROM pair_figures
+  UNION ALL
+  SELECT player_2_id, tournament_id, finales, titulos, ganados, perdidos
+  FROM pair_figures
+),
+counted AS (
+  SELECT f.player_id AS player_id, f.finales AS finales, f.titulos AS titulos,
+    f.ganados AS ganados, f.perdidos AS perdidos,
+    ${sql.raw(categoryOnSql("f.player_id", "period.first_match"))} AS official,
+    ${sql.raw(positionInSql("f.player_id", SQLITE.yearOf("period.first_match")))} AS posicion
+  FROM player_figures f INNER JOIN period ON period.id = f.tournament_id
+  WHERE period.first_match IS NOT NULL
+)
+SELECT pl.slug AS jugador, pl.name AS nombre, c.posicion AS posicion,
+  sum(c.titulos) AS titulos, sum(c.finales) AS finales,
+  sum(c.ganados) AS ganados, sum(c.perdidos) AS perdidos,
+  (SELECT k.name FROM categories k
+    WHERE k.id = ${sql.raw(categoryOnSql("pl.id", "(SELECT at FROM period_end)"))}) AS categoria_final,
+  (SELECT name FROM cat) AS categoria
+FROM counted c INNER JOIN players pl ON pl.id = c.player_id
+WHERE c.posicion IS NOT NULL AND c.official = (SELECT id FROM cat)
+GROUP BY pl.id, pl.slug, pl.name, c.posicion
+ORDER BY pl.slug, c.posicion`;
+}
+
+type EntryRow = {
+  jugador: string;
+  nombre: string;
+  posicion: Posicion;
+  titulos: number;
+  finales: number;
+  ganados: number;
+  perdidos: number;
+  categoria_final: string | null;
+  categoria: string;
+};
+
+const toEntry = (row: EntryRow): AnnualTableEntry => ({
+  player: { id: row.jugador, nombreOficial: row.nombre },
+  categoria: row.categoria,
+  posicion: row.posicion,
+  figures: {
+    titulos: Number(row.titulos),
+    finales: Number(row.finales),
+    partidosGanados: Number(row.ganados),
+    partidosPerdidos: Number(row.perdidos),
+  },
+  categoriaFinal: row.categoria_final ?? undefined,
+});
+
+type OutlineRow = { slug: string; name: string; first_match: string | null };
+
+/** Outlines without pairs, newest first by first match date, then slug. */
+const toOutlines = (rows: readonly OutlineRow[]): TournamentOutline[] =>
+  rows
+    .map(row => ({ row, fecha: row.first_match?.slice(0, 10) }))
+    .sort(
+      (a, b) =>
+        (b.fecha ?? "").localeCompare(a.fecha ?? "") ||
+        a.row.slug.localeCompare(b.row.slug)
+    )
+    .map(({ row, fecha }) => ({
+      slug: row.slug,
+      nombre: row.name,
+      edition: editionOf(row.name),
+      partidos: fecha ? [{ fecha }] : [],
+    }));
+
+const CATEGORIES = sql`SELECT id, name, sort_order AS "sortOrder" FROM categories ORDER BY sort_order`;
+
+const dialect = new SQLiteSyncDialect();
+
+/** The most parameters D1 binds to one statement. */
+export const D1_MAX_BOUND_PARAMETERS = 100;
+
+/**
+ * Fails loudly before D1 would reject a statement for binding too many
+ * parameters (`annualFigures` binds one per tournament slug, plus the
+ * category), so the cause is named instead of a generic D1 error.
+ */
+export function assertBindable(count: number): void {
+  if (count > D1_MAX_BOUND_PARAMETERS)
+    throw new Error(
+      `A D1 statement can bind at most ${D1_MAX_BOUND_PARAMETERS} parameters; this one has ${count}.`
+    );
+}
+
+/**
+ * Runs `queries` in one D1 round trip (`D1Database.batch`) and returns each
+ * one's rows as objects. Drizzle's own `db.batch` cannot bind parameters of
+ * raw `sql` queries (0.45), so they are compiled here. D1-specific: a
+ * Postgres adapter runs the same queries in one REPEATABLE READ
+ * transaction, so they read one snapshot as a D1 batch does. The
+ * statistics guess relies on that: its figures and the outlines the page
+ * checks them against must come from the same data.
+ */
+async function batchRows<T extends unknown[]>(
+  database: D1Database,
+  ...queries: { [K in keyof T]: SQL }
+): Promise<{ [K in keyof T]: T[K][] }> {
+  const results = await database.batch(
+    queries.map(query => {
+      const { sql: text, params } = dialect.sqlToQuery(query);
+      assertBindable(params.length);
+      return database.prepare(text).bind(...params);
+    })
+  );
+  return results.map(result => result.results) as { [K in keyof T]: T[K][] };
+}
+
+/**
+ * The public page reads over D1, in portable SQL (CTEs, GROUP BY, CASE,
+ * COALESCE, joins) except the helpers in `SQLITE`. Each page's reads run as
+ * one batch (`batchRows`): one round trip. Tested against `createInMemoryPublicReads`.
+ */
+export function createD1PublicReads(database: D1Database): PublicPageReads {
+  return {
+    async statistics({ categoria, periodo }) {
+      // The request's category: the URL slug matched against the category id
+      // (ids are slugs), or the first by sort order.
+      const cat =
+        categoria === undefined
+          ? sql`SELECT id, name FROM categories WHERE sort_order = (SELECT min(sort_order) FROM categories)`
+          : sql`SELECT id, name FROM categories WHERE id = ${categoria}`;
+      // The request's period, guessed from the path as `buildPeriodViews`
+      // names it: "" is the latest year, "<year>" a year and
+      // "<year>/<season>" a season (its name in the tournament name). The
+      // page checks the guess against the views it builds.
+      const [anio, temporada, ...extra] = periodo.split("/");
+      const year = SQLITE.yearOf("d.first_match");
+      const dated = sql.raw(DATED_TOURNAMENTS);
+      const period =
+        periodo === ""
+          ? sql`SELECT d.id, d.slug, d.first_match FROM (${dated}) d
+              WHERE d.first_match IS NOT NULL AND ${sql.raw(year)} = (
+                SELECT max(${sql.raw(SQLITE.yearOf("x.first_match"))}) FROM (${dated}) x)`
+          : /^\d{4}$/.test(anio) && extra.length === 0
+            ? sql`SELECT d.id, d.slug, d.first_match FROM (${dated}) d
+                WHERE d.first_match IS NOT NULL AND ${sql.raw(year)} = ${Number(anio)}
+                ${temporada === undefined ? sql`` : sql`AND lower(d.name) LIKE ${`%${temporada}%`}`}`
+            : sql`SELECT d.id, d.slug, d.first_match FROM (${dated}) d WHERE 1 = 0`;
+
+      const [outlineRows, categoryRows, guessRows, entryRows] = await batchRows<
+        [
+          OutlineRow,
+          Category,
+          { categoria: string; slug: string | null },
+          EntryRow,
+        ]
+      >(
+        database,
+        sql.raw(DATED_TOURNAMENTS),
+        CATEGORIES,
+        sql`WITH cat AS (${cat}), period AS (${period})
+          SELECT cat.name AS categoria, period.slug AS slug
+          FROM cat LEFT JOIN period ON 1 = 1`,
+        annualEntriesQuery(cat, period)
+      );
+      return {
+        outlines: toOutlines(outlineRows),
+        categories: categoryRows,
+        guess: {
+          categoria: guessRows[0]?.categoria,
+          slugs: guessRows.flatMap(row =>
+            row.slug === null ? [] : [row.slug]
+          ),
+          filas: entryRows.map(toEntry),
+        },
+      };
+    },
+
+    async annualFigures(slugs, categoria) {
+      if (slugs.length === 0) return [];
+      const list = sql.join(
+        slugs.map(slug => sql`${slug}`),
+        sql`, `
+      );
+      const [rows] = await batchRows<[EntryRow]>(
+        database,
+        annualEntriesQuery(
+          sql`SELECT id, name FROM categories WHERE name = ${categoria}`,
+          sql`SELECT d.id, d.slug, d.first_match FROM (${sql.raw(DATED_TOURNAMENTS)}) d
+            WHERE d.slug IN (${list})`
+        )
+      );
+      return rows.map(toEntry);
+    },
+
+    async profile(playerSlug) {
+      const me = sql`(SELECT id FROM players WHERE slug = ${playerSlug})`;
+      const [
+        playerRows,
+        categoryRows,
+        positionRows,
+        playedRows,
+        categoryList,
+        recordRows,
+      ] = await batchRows<
+        [
+          { slug: string; name: string },
+          { desde: string; categoria: string },
+          { anio: number; posicion: Posicion },
+          OutlineRow,
+          Category,
+          PairRecordRow,
+        ]
+      >(
+        database,
+        sql`SELECT slug, name FROM players WHERE slug = ${playerSlug}`,
+        sql`SELECT pc.since AS desde, k.name AS categoria
+            FROM player_categories pc INNER JOIN categories k ON k.id = pc.category_id
+            WHERE pc.player_id = ${me} ORDER BY pc.since`,
+        sql`SELECT pp.year AS anio, pp.position AS posicion
+            FROM player_positions pp WHERE pp.player_id = ${me} ORDER BY pp.year`,
+        sql`SELECT t.slug, t.name,
+              (SELECT min(m.scheduled_at) FROM matches m WHERE m.tournament_id = t.id) AS first_match
+            FROM tournaments t
+            WHERE t.status = 'finished' AND t.id IN (
+              SELECT p.tournament_id FROM pairs p WHERE p.player_1_id = ${me}
+              UNION
+              SELECT p.tournament_id FROM pairs p WHERE p.player_2_id = ${me})`,
+        CATEGORIES,
+        pairRecordsQuery(me)
+      );
+      const [row] = playerRows;
+      return {
+        player: row && {
+          id: row.slug,
+          nombreOficial: row.name,
+          ...(categoryRows.length && {
+            categorias: categoryRows.map(({ desde, categoria }) => ({
+              desde,
+              categoria,
+            })),
+          }),
+          ...(positionRows.length && {
+            posiciones: positionRows.map(({ anio, posicion }) => ({
+              anio: Number(anio),
+              posicion,
+            })),
+          }),
+        },
+        played: toOutlines(playedRows),
+        categories: categoryList,
+        records: recordRows.map(toPairRecord),
+      };
+    },
+
+    async sitemap() {
+      // Plain reads joined here rather than in SQL: each table is read once
+      // (pairs by far the largest), instead of once per player or per side.
+      const [playerRows, categorized, outlineRows, pairRows, categoryRows] =
+        await batchRows<
+          [
+            { id: number; slug: string; name: string },
+            { player_id: number },
+            OutlineRow & { id: number },
+            { tournament_id: number; player_1_id: number; player_2_id: number },
+            Category,
+          ]
+        >(
+          database,
+          sql`SELECT id, slug, name FROM players`,
+          sql`SELECT DISTINCT player_id FROM player_categories`,
+          sql.raw(DATED_TOURNAMENTS),
+          sql`SELECT tournament_id, player_1_id, player_2_id FROM pairs`,
+          CATEGORIES
+        );
+      const slugOf = new Map(playerRows.map(row => [row.id, row.slug]));
+      const finished = new Map(outlineRows.map(row => [row.id, row.slug]));
+      const played = new Map<string, [string, string]>();
+      for (const pair of pairRows) {
+        const torneo = finished.get(pair.tournament_id);
+        if (torneo === undefined) continue;
+        for (const id of [pair.player_1_id, pair.player_2_id]) {
+          const jugador = slugOf.get(id)!;
+          played.set(`${jugador}\n${torneo}`, [jugador, torneo]);
+        }
+      }
+      const publicIds = new Set(categorized.map(row => row.player_id));
+      for (const pair of pairRows)
+        if (finished.has(pair.tournament_id)) {
+          publicIds.add(pair.player_1_id);
+          publicIds.add(pair.player_2_id);
+        }
+      return {
+        players: playerRows
+          .filter(row => publicIds.has(row.id))
+          .map(row => ({ id: row.slug, nombreOficial: row.name }))
+          .sort(byNombreOficial)
+          .map(player => player.id),
+        outlines: toOutlines(outlineRows),
+        played: [...played.values()],
+        categories: categoryRows,
+      };
+    },
+  };
+}
+
+type PairRecordRow = {
+  torneo: string;
+  categoria: string;
+  companero: string;
+  partidos: number;
+  titulos: number;
+  subcampeonatos: number;
+  ganados: number;
+  perdidos: number;
+  sets_ganados: number;
+  sets_perdidos: number;
+  final: number;
+  semi: number;
+};
+
+const toPairRecord = (row: PairRecordRow): PairRecord => ({
+  torneo: row.torneo,
+  categoria: row.categoria,
+  companero: row.companero,
+  partidos: Number(row.partidos),
+  titulos: Number(row.titulos),
+  subcampeonatos: Number(row.subcampeonatos),
+  partidosGanados: Number(row.ganados),
+  partidosPerdidos: Number(row.perdidos),
+  setsGanados: Number(row.sets_ganados),
+  setsPerdidos: Number(row.sets_perdidos),
+  final: Number(row.final) === 1,
+  semi: Number(row.semi) === 1,
+});
+
+/**
+ * Every pair of the player `me` (a subquery for their id) in a finished
+ * tournament, with its figures, as `playerPairRecords` counts them: only
+ * matches between two pairs; sets count even without a winner; a final or
+ * semifinal is reached when played, scored or not.
+ */
+function pairRecordsQuery(me: SQL): SQL {
+  return sql`WITH
+own AS (
+  SELECT p.id AS pair_id, t.slug AS torneo, k.name AS categoria,
+    CASE WHEN p.player_1_id = ${me} THEN p.player_2_id ELSE p.player_1_id END AS partner_id
+  FROM pairs p
+    INNER JOIN tournaments t ON t.id = p.tournament_id
+    INNER JOIN categories k ON k.id = p.category_id
+  WHERE t.status = 'finished' AND (p.player_1_id = ${me} OR p.player_2_id = ${me})
+),
+played AS (
+  SELECT own.pair_id AS pair_id, m.stage_id AS stage_id, 1 AS is_a,
+    ${sql.raw(SQLITE.setsWonByA("m.sets"))} AS sets_a, ${sql.raw(SQLITE.setsPlayed("m.sets"))} AS sets_played
+  FROM own INNER JOIN matches m ON m.side_a_pair_id = own.pair_id
+  WHERE m.side_b_pair_id IS NOT NULL
+  UNION ALL
+  SELECT own.pair_id, m.stage_id, 0,
+    ${sql.raw(SQLITE.setsWonByA("m.sets"))}, ${sql.raw(SQLITE.setsPlayed("m.sets"))}
+  FROM own INNER JOIN matches m ON m.side_b_pair_id = own.pair_id
+  WHERE m.side_a_pair_id IS NOT NULL
+),
+scored AS (
+  SELECT pair_id, stage_id,
+    CASE WHEN is_a = 1 THEN sets_a ELSE sets_played - sets_a END AS sets_won,
+    CASE WHEN is_a = 1 THEN sets_played - sets_a ELSE sets_a END AS sets_lost
+  FROM played
+)
+SELECT own.torneo AS torneo, own.categoria AS categoria, partner.slug AS companero,
+  count(s.pair_id) AS partidos,
+  coalesce(sum(CASE WHEN s.stage_id = 'final' AND s.sets_won > s.sets_lost THEN 1 ELSE 0 END), 0) AS titulos,
+  coalesce(sum(CASE WHEN s.stage_id = 'final' AND s.sets_won < s.sets_lost THEN 1 ELSE 0 END), 0) AS subcampeonatos,
+  coalesce(sum(CASE WHEN s.sets_won > s.sets_lost THEN 1 ELSE 0 END), 0) AS ganados,
+  coalesce(sum(CASE WHEN s.sets_won < s.sets_lost THEN 1 ELSE 0 END), 0) AS perdidos,
+  coalesce(sum(s.sets_won), 0) AS sets_ganados,
+  coalesce(sum(s.sets_lost), 0) AS sets_perdidos,
+  coalesce(max(CASE WHEN s.stage_id = 'final' THEN 1 ELSE 0 END), 0) AS final,
+  coalesce(max(CASE WHEN s.stage_id = 'semifinal' THEN 1 ELSE 0 END), 0) AS semi
+FROM own
+  INNER JOIN players partner ON partner.id = own.partner_id
+  LEFT JOIN scored s ON s.pair_id = own.pair_id
+GROUP BY own.pair_id, own.torneo, own.categoria, partner.slug`;
 }
 
 /** Admins backed by the D1 `admins` table, read through the `DB` binding. */

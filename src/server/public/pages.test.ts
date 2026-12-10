@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createInMemoryPublicReads } from "../../data/repositories/memory";
+import { inMemoryArchives } from "../../tests/in-memory-archives";
 import type { ArchiveRecord, Category } from "../../data/repositories/types";
 import type { ArchivedPareja } from "../../domain/archived-tournament";
 import type { Player } from "../../domain/player";
@@ -85,7 +87,8 @@ const archives = [
 const sources: PublicSources = {
   players: { list: async () => players },
   categories: { list: async () => categories },
-  archives: { list: async () => archives },
+  archives: inMemoryArchives(archives),
+  pages: createInMemoryPublicReads({ records: archives, players, categories }),
 };
 
 describe("listPublicPlayers", () => {
@@ -240,10 +243,110 @@ describe("listOnDemandPaths", () => {
   });
 });
 
+describe("what each page reads", () => {
+  /**
+   * The sources, recording each page read. The tournament repository is
+   * off limits to these pages, except who played for the player list.
+   */
+  const recording = () => {
+    const calls: string[] = [];
+    const pages = createInMemoryPublicReads({
+      records: archives,
+      players,
+      categories,
+    });
+    const refuse = () => Promise.reject(new Error("not for these pages"));
+    return {
+      calls,
+      sources: {
+        ...sources,
+        archives: {
+          list: refuse,
+          playerSlugs: sources.archives.playerSlugs,
+        },
+        pages: {
+          statistics: async request => {
+            calls.push(`statistics ${request.categoria} "${request.periodo}"`);
+            return pages.statistics(request);
+          },
+          annualFigures: async (slugs, categoria) => {
+            calls.push(`annualFigures ${slugs.join(",")} ${categoria}`);
+            return pages.annualFigures(slugs, categoria);
+          },
+          profile: async slug => {
+            calls.push(`profile ${slug}`);
+            return pages.profile(slug);
+          },
+          sitemap: async () => {
+            calls.push("sitemap");
+            return pages.sitemap();
+          },
+        },
+      } satisfies PublicSources,
+    };
+  };
+
+  it("the annual tables read once when the guessed period and category are the ones shown", async () => {
+    const { calls, sources } = recording();
+    await resolveStatisticsPage(sources, "tercera/2025", { published: true });
+    await resolveStatisticsPage(sources, undefined, { published: true });
+    expect(calls).toEqual([
+      'statistics tercera "2025"',
+      'statistics undefined ""',
+    ]);
+  });
+
+  it("the annual tables ask for the figures again when the guess is not the period shown", async () => {
+    const { calls, sources } = recording();
+    const wrong: PublicSources = {
+      ...sources,
+      pages: {
+        ...sources.pages,
+        statistics: async request => ({
+          ...(await sources.pages.statistics(request)),
+          guess: { categoria: "Tercera", slugs: ["otro"], filas: [] },
+        }),
+      },
+    };
+    const page = await resolveStatisticsPage(wrong, "tercera/2025", {
+      published: true,
+    });
+    expect(calls).toEqual([
+      'statistics tercera "2025"',
+      "annualFigures clausura-2025 Tercera",
+    ]);
+    expect(page).toEqual(
+      await resolveStatisticsPage(sources, "tercera/2025", { published: true })
+    );
+  });
+
+  it("a profile and the sitemap read once each, and no tournament", async () => {
+    const { calls, sources } = recording();
+    await resolveProfilePage(sources, { id: "ana-alfa", periodo: "2026" });
+    await listOnDemandPaths(sources, { statisticsPublished: true });
+    await listPublicPlayers(sources);
+    expect(calls).toEqual(["profile ana-alfa", "sitemap"]);
+  });
+
+  it("an unknown period reads nothing more", async () => {
+    const { calls, sources } = recording();
+    await resolveStatisticsPage(sources, "tercera/1999", { published: true });
+    await resolveProfilePage(sources, { id: "ana-alfa", periodo: "1999" });
+    expect(calls).toEqual(['statistics tercera "1999"', "profile ana-alfa"]);
+  });
+});
+
 describe("when D1 fails", () => {
+  const fail = () => Promise.reject(new Error("D1_ERROR"));
   const failing: PublicSources = {
     ...sources,
-    players: { list: () => Promise.reject(new Error("D1_ERROR")) },
+    players: { list: fail },
+    pages: {
+      statistics: fail,
+      annualFigures: fail,
+      profile: fail,
+      sitemap: fail,
+    },
   };
   const unavailable = { kind: "unavailable" };
   let logged: ReturnType<typeof vi.spyOn>;

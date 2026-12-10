@@ -299,4 +299,39 @@ describe("D1 ArchivedTournamentRepository", () => {
     ).toBeUndefined();
     expect(await repository.summary("clausura-regatas-2027")).toBeUndefined();
   });
+
+  it("lists as playerSlugs every player of a pair in the finished list", async () => {
+    const d1 = createD1ArchivedTournamentRepository(proxy.env.DB);
+    const played = new Set(
+      (await d1.list()).flatMap(record =>
+        record.parejas.flatMap(pareja => pareja.jugadores)
+      )
+    );
+
+    expect((await d1.playerSlugs()).sort()).toEqual([...played].sort());
+  });
+
+  it("lists the players who played a finished tournament, not one only in progress", async () => {
+    const db = proxy.env.DB;
+    await db.batch([
+      db.prepare(
+        "INSERT INTO players (id, slug, name) VALUES (5, 'eva-luna', 'Eva Luna'), (6, 'fito-paez', 'Fito Páez')"
+      ),
+      db.prepare(
+        "INSERT INTO pairs (id, tournament_id, category_id, zone, player_1_id, player_2_id) VALUES (32, 2, 'tercera', 'A', 5, 6)"
+      ),
+    ]);
+    const slugs = await createD1ArchivedTournamentRepository(db).playerSlugs();
+    await db.batch([
+      db.prepare("DELETE FROM pairs WHERE id = 32"),
+      db.prepare("DELETE FROM players WHERE id IN (5, 6)"),
+    ]);
+
+    expect(slugs.sort()).toEqual([
+      "ana-diaz",
+      "beto-paz",
+      "caro-sosa",
+      "dani-gil",
+    ]);
+  });
 });
