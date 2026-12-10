@@ -95,3 +95,20 @@
   - **Cookies:** `advanced.useSecureCookies` is set from the origin (https → `__Secure-`, `Secure`, `HttpOnly`, `SameSite=Lax`).
   - Mutation checks: dropping `ipAddressHeaders`, the `"/**": false` rule, the hashing or the allow-list each fails at least one test.
   - Accepted risks (PBKDF2 at 60k, token in the URL reaching Workers Logs) recorded in the ADR.
+- 2026-12-10 (agent, edge CPU follow-up, owner-approved):
+  - **PBKDF2 at 10,000 iterations** (the NIST SP 800-63B floor; owner's decision). A Preview probe measured 60,000 iterations at 10.5–11.7 ms on the edge, against 3.3 ms locally, which is about 0.18 ms per 1,000 iterations. Hashes made at 60,000 still verify (tested). The ADR's accepted-risk line is updated.
+  - **Better Auth loads lazily.** The middleware imports `src/server/auth/worker.ts` only in the admin and login branches, and `worker.ts` imports `d1.ts` only when it builds an instance. The path helpers moved to `src/server/auth/paths.ts`, so `LogoutButton` and the middleware no longer pull in `pages.ts`. `create-auth.ts` imports `better-auth/minimal`, which exists in 1.7.30, has no Kysely, works with the Drizzle adapter and the admin plugin, and still runs `pnpm auth:schema`.
+  - **Upload size** (`wrangler deploy --dry-run`): 3422.72 KiB before, 2884.60 KiB after (gzip 768.67 → 673.65 KiB). The create-auth chunk went from 1.67 MB to 1.13 MB. In the built graph, the entry, the middleware and every public route are free of it; `src/tests/auth-chunk-build.test.ts` checks this in CI.
+  - **Preview re-measure** (version `019c3b40`, 16 requests, CPU from `workersInvocationsAdaptive`, one row per request). "Cold" means a new isolate (`startupCpuTimeUs` > 0); "request" is `cpuTimeUs` minus startup.
+
+    | Step | Cold: startup p50 / max | Cold: request p50 / max | Warm: p50 / max |
+    | --- | --- | --- | --- |
+    | `GET /torneos/` (6) | 51.1 / 62.7 ms (n=5) | 12.3 / 13.8 ms | 8.1 ms (n=1) |
+    | `GET /ingresar` (5) | 34.4 / 58.6 ms (n=4) | 40.7 / 81.3 ms | 3.0 ms (n=1) |
+    | `POST /ingresar`, unknown email (5) | 32.4 / 57.1 ms (n=2) | 69.5 / 127.9 ms | 23.3 / 138.1 ms (n=3: 18.3, 23.3, 138.1) |
+
+    - Nearly every request landed on a new isolate.
+    - The 138 ms warm POST is most likely the first auth request on an isolate that had only served public pages, so it paid the lazy load.
+    - The earlier version's rows on this Preview show startup at 31–69 ms, the same range, so `startupCpuTimeUs` here is mostly noise from the Preview machines, not Better Auth: Better Auth is no longer in the static graph.
+    - A warm sign-in at 18–23 ms is down from 35–74 ms, but it is still above 10 ms. Open: find what besides PBKDF2 (about 2 ms at 10k) costs CPU in a sign-in.
+    - Not signed in as the owner; no users created.
