@@ -11,7 +11,7 @@ import {
 } from "@/server/admin/clubs";
 import { clubAdminRepository } from "@/server/admin/database";
 
-// Rendered on demand behind src/middleware.ts (admin login + `admins`).
+// Rendered on demand behind src/middleware.ts (admin session and role).
 // Only reads: a GET must never change data.
 export const prerender = false;
 

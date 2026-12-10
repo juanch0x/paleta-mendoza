@@ -1,0 +1,32 @@
+import type { AuthService } from "./create-auth";
+import { createD1Auth } from "./d1";
+import { readAuthSecret, type AuthSecretEnv } from "./secret";
+import { readSession, type SessionLookup } from "./session";
+
+// The login inside the Worker: builds the auth instance for one request from
+// the `DB` binding and the `BETTER_AUTH_SECRET` secret. Used by the
+// middleware, the login pages and the Better Auth handler.
+
+type WorkerEnv = AuthSecretEnv & { DB: D1Database };
+
+/**
+ * The auth instance for a request on its own origin, or `undefined` while
+ * `BETTER_AUTH_SECRET` is unset or too short (callers fail closed with 503).
+ */
+export async function authForRequest(
+  url: URL
+): Promise<AuthService | undefined> {
+  // Imported lazily: prerendering runs in Node, where this module is absent.
+  const { env } = await import("cloudflare:workers");
+  const workerEnv = env as WorkerEnv;
+  const secret = readAuthSecret(workerEnv);
+  if (!secret) return undefined;
+  return createD1Auth(workerEnv.DB, { secret, origin: url.origin });
+}
+
+/** The session of a request, or `misconfigured` when the login is not set up. */
+export async function lookupSession(request: Request): Promise<SessionLookup> {
+  const service = await authForRequest(new URL(request.url));
+  if (!service) return { status: "misconfigured" };
+  return readSession(service.auth, request.headers);
+}

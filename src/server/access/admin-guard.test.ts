@@ -1,31 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { AdminRepository } from "../../data/repositories/types";
-import {
-  adminRouteKind,
-  devBypassEmail,
-  resolveAdminAccess,
-  type AdminGuardEnv,
-} from "./admin-guard";
-import type { IdentityResolver } from "./basic-auth";
-
-const PASSWORD = "correct-horse-battery-staple";
-const env: AdminGuardEnv = { ADMIN_PASSWORD: PASSWORD };
-
-/** An in-memory stand-in for the D1 `admins` table. */
-const admins = (...emails: string[]): AdminRepository => ({
-  async isAdmin(email) {
-    return emails.includes(email.trim().toLowerCase());
-  },
-});
-
-const basic = (user: string, password: string) =>
-  `Basic ${Buffer.from(`${user}:${password}`, "utf8").toString("base64")}`;
-
-const request = (url: string, authorization?: string) =>
-  new Request(url, {
-    headers: authorization ? { Authorization: authorization } : {},
-  });
+import type { SessionLookup } from "../auth/session";
+import { adminAccess, adminRouteKind, isLoginRoute } from "./admin-guard";
 
 describe("adminRouteKind", () => {
   it.each([
@@ -55,186 +31,66 @@ describe("adminRouteKind", () => {
   });
 });
 
-describe("devBypassEmail", () => {
-  const bypassEnv: AdminGuardEnv = {
-    ADMIN_DEV_BYPASS_EMAIL: "Dev@Example.com",
-  };
-
-  it("signs in as the .dev.vars email in the dev server on localhost", () => {
-    expect(
-      devBypassEmail({
-        isDev: true,
-        env: bypassEnv,
-        url: new URL("http://localhost:4321/admin"),
-      })
-    ).toBe("dev@example.com");
+describe("isLoginRoute", () => {
+  it.each([
+    "/ingresar",
+    "/ingresar/",
+    "/Ingresar",
+    "/crear-contrasena",
+    "/cerrar-sesion",
+    "/api/auth/sign-in/email",
+    "/api/auth/get-session",
+    "/API/Auth/sign-out",
+    "//api/auth/sign-in/email",
+  ])("treats %s as a login route", path => {
+    expect(isLoginRoute(path)).toBe(true);
   });
 
-  it("also works on 127.0.0.1 and [::1]", () => {
-    for (const host of ["127.0.0.1:4321", "[::1]:4321"]) {
-      expect(
-        devBypassEmail({
-          isDev: true,
-          env: bypassEnv,
-          url: new URL(`http://${host}/admin`),
-        })
-      ).toBe("dev@example.com");
+  it.each(["/", "/ingresarx", "/api/authors", "/admin", "/torneos"])(
+    "leaves %s alone",
+    path => {
+      expect(isLoginRoute(path)).toBe(false);
     }
+  );
+});
+
+describe("adminAccess", () => {
+  const user = (role: string | null) => ({
+    id: "u1",
+    name: "Dueño",
+    email: "owner@example.com",
+    role,
+  });
+  const signedIn = (role: string | null): SessionLookup => ({
+    status: "signed-in",
+    user: user(role),
+    headers: new Headers(),
   });
 
-  it("is off in a built Worker, even on localhost with the variable set", () => {
-    expect(
-      devBypassEmail({
-        isDev: false,
-        env: bypassEnv,
-        url: new URL("http://localhost:8787/admin"),
-      })
-    ).toBeUndefined();
+  it("lets a signed-in admin in", () => {
+    expect(adminAccess(signedIn("admin"))).toEqual({
+      status: "admin",
+      user: user("admin"),
+    });
   });
 
   it.each([
-    "https://paleta-mendoza.thejuasz.workers.dev/admin",
-    "https://feat-x-paleta-mendoza.thejuasz.workers.dev/admin",
-    "https://paletamendoza.com.ar/admin",
-    "https://localhost.example.com/admin",
-  ])("is off on a non-local hostname (%s), even in dev", url => {
-    expect(
-      devBypassEmail({ isDev: true, env: bypassEnv, url: new URL(url) })
-    ).toBeUndefined();
+    ["an operator", "user"],
+    ["a user without a role", null],
+    ["an unknown role", "superadmin"],
+  ])("forbids %s", (_case, role) => {
+    expect(adminAccess(signedIn(role))).toEqual({ status: "forbidden" });
   });
 
-  it("is off when .dev.vars does not set the variable", () => {
+  it("asks for a login when there is no session", () => {
     expect(
-      devBypassEmail({
-        isDev: true,
-        env: {},
-        url: new URL("http://localhost:4321/admin"),
-      })
-    ).toBeUndefined();
+      adminAccess({ status: "anonymous", headers: new Headers() })
+    ).toEqual({ status: "unauthenticated" });
   });
-});
 
-describe("resolveAdminAccess", () => {
-  const resolve = (
-    req: Request,
-    options: { env?: AdminGuardEnv; isDev?: boolean } = {}
-  ) =>
-    resolveAdminAccess({
-      request: req,
-      env: options.env ?? env,
-      isDev: options.isDev ?? false,
-      admins: admins("owner@example.com"),
+  it("fails closed while the login is not configured", () => {
+    expect(adminAccess({ status: "misconfigured" })).toEqual({
+      status: "misconfigured",
     });
-
-  it("lets in an admin with the right password", async () => {
-    await expect(
-      resolve(
-        request(
-          "https://paleta-mendoza.test/admin",
-          basic("owner@example.com", PASSWORD)
-        )
-      )
-    ).resolves.toEqual({ status: "admin", email: "owner@example.com" });
-  });
-
-  it("normalizes the email before the admins lookup", async () => {
-    await expect(
-      resolve(
-        request(
-          "https://paleta-mendoza.test/admin",
-          basic(" OWNER@example.com ", PASSWORD)
-        )
-      )
-    ).resolves.toEqual({ status: "admin", email: "owner@example.com" });
-  });
-
-  it("refuses an unknown email with the right password as unauthenticated", async () => {
-    await expect(
-      resolve(
-        request(
-          "https://paleta-mendoza.test/admin",
-          basic("visitor@example.com", PASSWORD)
-        )
-      )
-    ).resolves.toEqual({ status: "unauthenticated" });
-  });
-
-  it("refuses an admin email with a wrong password", async () => {
-    await expect(
-      resolve(
-        request(
-          "https://paleta-mendoza.test/admin",
-          basic("owner@example.com", "wrong-password-123456")
-        )
-      )
-    ).resolves.toEqual({ status: "unauthenticated" });
-  });
-
-  it("refuses a request without credentials, on any hostname", async () => {
-    for (const url of [
-      "https://paleta-mendoza.thejuasz.workers.dev/admin",
-      "https://feat-x-paleta-mendoza.thejuasz.workers.dev/api/admin/clubs",
-    ]) {
-      await expect(resolve(request(url))).resolves.toEqual({
-        status: "unauthenticated",
-      });
-    }
-  });
-
-  it("refuses everything while ADMIN_PASSWORD is not set", async () => {
-    await expect(
-      resolve(
-        request(
-          "https://paleta-mendoza.test/admin",
-          basic("owner@example.com", PASSWORD)
-        ),
-        { env: {} }
-      )
-    ).resolves.toEqual({ status: "misconfigured" });
-  });
-
-  it("ignores the dev bypass outside the dev server and asks for credentials", async () => {
-    await expect(
-      resolve(request("http://localhost:8787/admin"), {
-        env: { ...env, ADMIN_DEV_BYPASS_EMAIL: "owner@example.com" },
-      })
-    ).resolves.toEqual({ status: "unauthenticated" });
-  });
-
-  it("lets the dev bypass in without a password in the dev server", async () => {
-    await expect(
-      resolve(request("http://localhost:4321/admin"), {
-        env: { ADMIN_DEV_BYPASS_EMAIL: "owner@example.com" },
-        isDev: true,
-      })
-    ).resolves.toEqual({ status: "admin", email: "owner@example.com" });
-  });
-
-  it("still checks admins for the dev bypass email", async () => {
-    await expect(
-      resolve(request("http://localhost:4321/admin"), {
-        env: { ADMIN_DEV_BYPASS_EMAIL: "visitor@example.com" },
-        isDev: true,
-      })
-    ).resolves.toEqual({ status: "unauthenticated" });
-  });
-
-  it("accepts another identity resolver in place of Basic Auth", async () => {
-    const fromHeader: IdentityResolver<AdminGuardEnv> = async req => {
-      const email = req.headers.get("X-Test-Email");
-      return email ? { status: "identified", email } : { status: "anonymous" };
-    };
-
-    await expect(
-      resolveAdminAccess({
-        request: new Request("https://paleta-mendoza.test/admin", {
-          headers: { "X-Test-Email": "owner@example.com" },
-        }),
-        env: {},
-        isDev: false,
-        admins: admins("owner@example.com"),
-        resolveIdentity: fromHeader,
-      })
-    ).resolves.toEqual({ status: "admin", email: "owner@example.com" });
   });
 });

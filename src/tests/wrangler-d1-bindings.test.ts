@@ -64,17 +64,9 @@ describe("Admin login settings in the Wrangler config", () => {
 
   // A secret in `vars` would be committed in plain text.
   it.each(scopes)(
-    "never sets ADMIN_PASSWORD as a var for %s",
+    "never sets BETTER_AUTH_SECRET as a var for %s",
     (_scope, vars) => {
-      expect(vars ?? {}).not.toHaveProperty("ADMIN_PASSWORD");
-    }
-  );
-
-  // The dev-only bypass must never reach a deployed Worker.
-  it.each(scopes)(
-    "never sets ADMIN_DEV_BYPASS_EMAIL for %s",
-    (_scope, vars) => {
-      expect(vars ?? {}).not.toHaveProperty("ADMIN_DEV_BYPASS_EMAIL");
+      expect(vars ?? {}).not.toHaveProperty("BETTER_AUTH_SECRET");
     }
   );
 });

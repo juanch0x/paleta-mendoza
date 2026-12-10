@@ -7,11 +7,11 @@ import cloudflare from "@astrojs/cloudflare";
 import remarkToc from "remark-toc";
 import remarkCollapse from "remark-collapse";
 import { SITE } from "./src/config";
-import { adminRouteKind } from "./src/server/access/admin-guard";
+import { adminRouteKind, isLoginRoute } from "./src/server/access/admin-guard";
 
-// Admin pages never go in the sitemap (they are also `noindex`).
+// Admin and login pages never go in the sitemap (they are also `noindex`).
 const isAdminPath = (pathname: string) =>
-  adminRouteKind(pathname) !== undefined;
+  adminRouteKind(pathname) !== undefined || isLoginRoute(pathname);
 
 // https://astro.build/config
 export default defineConfig({

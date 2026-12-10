@@ -1,5 +1,4 @@
 import type { AdminAccess } from "./admin-guard";
-import { BASIC_AUTH_REALM } from "./basic-auth";
 
 // Responses for admin requests that are refused. Pages get a short HTML page
 // (the admin is used from phones by older people, so the text is large and
@@ -28,16 +27,14 @@ export const ADMIN_HEADERS: Readonly<Record<string, string>> = {
   "Referrer-Policy": "no-referrer",
 };
 
-/**
- * Makes the browser show its login prompt (RFC 7617). Sent with every 401,
- * so a wrong email or password simply asks again.
- */
-export const WWW_AUTHENTICATE = `Basic realm="${BASIC_AUTH_REALM}", charset="UTF-8"`;
-
 const MESSAGES: Record<Refusal["status"], { title: string; body: string }> = {
   unauthenticated: {
     title: "Tenés que iniciar sesión",
-    body: "El correo o la contraseña no son correctos, o ese correo no es administrador. Recargá la página para volver a intentarlo.",
+    body: "Tu sesión terminó o todavía no ingresaste. Volvé a ingresar con tu correo y tu contraseña.",
+  },
+  forbidden: {
+    title: "No tenés acceso",
+    body: "Tu cuenta no puede usar el panel de administración.",
   },
   misconfigured: {
     title: "El panel no está disponible",
@@ -64,6 +61,7 @@ function escapeHtml(value: string): string {
 
 const STATUS: Record<Refusal["status"], number> = {
   unauthenticated: 401,
+  forbidden: 403,
   "cross-site": 403,
   // Fail closed: the login is not set up, or checking it failed.
   misconfigured: 503,
@@ -74,10 +72,7 @@ const STATUS: Record<Refusal["status"], number> = {
 export function refuseAdminRequest(refusal: Refusal, isApi: boolean): Response {
   const status = STATUS[refusal.status];
   const { title, body } = MESSAGES[refusal.status];
-  const headers: Record<string, string> =
-    status === 401
-      ? { ...ADMIN_HEADERS, "WWW-Authenticate": WWW_AUTHENTICATE }
-      : ADMIN_HEADERS;
+  const headers = ADMIN_HEADERS;
 
   if (isApi) {
     return Response.json({ error: title }, { status, headers });
@@ -100,7 +95,7 @@ a{color:#1d4ed8}
 <main>
 <h1>${escapeHtml(title)}</h1>
 <p>${escapeHtml(body)}</p>
-<p><a href="/">Volver al inicio</a></p>
+<p>${status === 401 ? '<a href="/ingresar">Ingresar</a>' : '<a href="/">Volver al inicio</a>'}</p>
 </main>
 </body>
 </html>`;

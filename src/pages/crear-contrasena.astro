@@ -1,0 +1,61 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import PasswordField from "@/components/admin/PasswordField.astro";
+import { refuseAdminRequest } from "@/server/access/responses";
+import { MIN_PASSWORD_LENGTH } from "@/server/auth/create-auth";
+import {
+  AUTH_MESSAGES,
+  MAX_PASSWORD_LENGTH,
+  setPasswordPage,
+} from "@/server/auth/pages";
+import { SET_PASSWORD_PATH } from "@/server/auth/set-password-link";
+import { authForRequest } from "@/server/auth/worker";
+
+// Opened from the one-time link the admin sends by WhatsApp
+// (/crear-contrasena?token=…). Rendered on demand; src/middleware.ts adds the
+// admin response headers (never cached, indexed or sent as a Referer) and
+// refuses cross-site POSTs. The token travels in a hidden field on POST.
+export const prerender = false;
+
+const service = await authForRequest(Astro.url);
+if (!service) return refuseAdminRequest({ status: "misconfigured" }, false);
+
+const result = await setPasswordPage({ request: Astro.request, service });
+if (result.kind === "redirect") return Astro.redirect(result.location, 303);
+if (result.kind !== "render") return new Response(null, { status: 405 });
+Astro.response.status = result.status;
+const { view } = result;
+---
+
+<AdminLayout title="Elegí tu contraseña" logout={false}>
+  {
+    view.state === "invalid-link" ? (
+      <Alert
+        tone="danger"
+        title={AUTH_MESSAGES.linkInvalid}
+        class="mt-6"
+        autofocus
+      />
+    ) : (
+      <>
+        {view.error && (
+          <Alert tone="danger" title={view.error} class="mt-6" autofocus />
+        )}
+        <form method="post" action={SET_PASSWORD_PATH} class="mt-2">
+          <input type="hidden" name="token" value={view.token} />
+          <PasswordField
+            name="password"
+            label="Contraseña"
+            hint={`Al menos ${MIN_PASSWORD_LENGTH} caracteres.`}
+            autocomplete="new-password"
+            minlength={MIN_PASSWORD_LENGTH}
+            maxlength={MAX_PASSWORD_LENGTH}
+          />
+          <Button class="mt-8 w-full sm:w-auto">Guardar contraseña</Button>
+        </form>
+      </>
+    )
+  }
+</AdminLayout>

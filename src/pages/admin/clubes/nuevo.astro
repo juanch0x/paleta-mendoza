@@ -5,7 +5,7 @@ import { CLUB_LOGO_PATHS, CLUB_LOGOS } from "@/data/club-logos";
 import { CLUBS_PATH, newClubPage } from "@/server/admin/clubs";
 import { clubAdminRepository } from "@/server/admin/database";
 
-// Rendered on demand behind src/middleware.ts (admin login + `admins`, and
+// Rendered on demand behind src/middleware.ts (admin session and role, and
 // the same-origin rule for POST). GET shows the form; only POST writes, then
 // redirects to the list (POST, redirect, GET).
 export const prerender = false;

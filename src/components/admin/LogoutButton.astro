@@ -1,0 +1,17 @@
+---
+import { SIGN_OUT_PATH } from "@/server/auth/pages";
+import Button from "./Button.astro";
+
+// "Cerrar sesión": a POST form, never a link, so a prefetch or another site
+// cannot sign anyone out (src/pages/cerrar-sesion.ts).
+
+export interface Props {
+  class?: string;
+}
+
+const { class: className } = Astro.props;
+---
+
+<form method="post" action={SIGN_OUT_PATH} class={className}>
+  <Button variant="secondary" class="w-full sm:w-auto">Cerrar sesión</Button>
+</form>

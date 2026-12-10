@@ -1,14 +1,9 @@
-import type { AdminRepository } from "../../data/repositories/types";
-import { normalizeEmail } from "../../db/email";
-import {
-  resolveBasicAuthIdentity,
-  type BasicAuthEnv,
-  type IdentityResolver,
-} from "./basic-auth";
+import type { SessionLookup, SignedInUser } from "../auth/session";
+import { isAdminRole } from "../auth/roles";
 
-// Admin routes: an identity resolver says who is asking (today HTTP Basic
-// Auth, see basic-auth.ts), and the D1 `admins` table decides whether that
-// email is an admin (docs/adr/0001-replace-sheets-with-d1.md). This guard
+// Admin routes: the Better Auth session says who is asking (src/server/auth/),
+// and the admin plugin's `role` decides whether they are the admin
+// (docs/adr/0001-replace-sheets-with-d1.md, "Accounts and roles"). This guard
 // runs for every admin request on every hostname (workers.dev, Preview URLs,
 // Version URLs, the custom domain).
 
@@ -16,89 +11,63 @@ import {
 export type AdminRouteKind = "page" | "api" | undefined;
 
 /**
- * Classifies a path. Matching is case-insensitive, decodes escapes and
- * ignores repeated slashes, so `/Admin`, `/%61dmin` or `//admin/` cannot slip
- * past.
+ * Lowercases, decodes escapes and collapses repeated slashes, so `/Admin`,
+ * `/%61dmin` or `//admin/` cannot slip past a prefix check.
  */
-export function adminRouteKind(pathname: string): AdminRouteKind {
+function normalizePath(pathname: string): string {
   let path = pathname;
   try {
     path = decodeURIComponent(pathname);
   } catch {
     // Malformed escapes: match on the raw path.
   }
-  const normalized = path.replace(/\/{2,}/g, "/").toLowerCase();
-  const under = (prefix: string) =>
-    normalized === prefix || normalized.startsWith(`${prefix}/`);
+  return path.replace(/\/{2,}/g, "/").toLowerCase();
+}
 
-  if (under("/api/admin")) return "api";
-  if (under("/admin")) return "page";
+const isUnder = (path: string, prefix: string) =>
+  path === prefix || path.startsWith(`${prefix}/`);
+
+/** Classifies a path as an admin page, an admin API route, or neither. */
+export function adminRouteKind(pathname: string): AdminRouteKind {
+  const normalized = normalizePath(pathname);
+  if (isUnder(normalized, "/api/admin")) return "api";
+  if (isUnder(normalized, "/admin")) return "page";
   return undefined;
 }
 
-/** Environment the guard reads: login settings plus the dev-only bypass. */
-export type AdminGuardEnv = BasicAuthEnv & {
-  /**
-   * Local development only (`.dev.vars`): the email to sign in as without a
-   * password. Ignored unless {@link devBypassEmail} allows it.
-   */
-  ADMIN_DEV_BYPASS_EMAIL?: unknown;
-};
-
-const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
+/** The login pages and Better Auth's API (src/pages/api/auth/[...all].ts). */
+const LOGIN_PREFIXES = [
+  "/ingresar",
+  "/crear-contrasena",
+  "/cerrar-sesion",
+  "/api/auth",
+];
 
 /**
- * The email to sign in as without credentials, or `undefined`. All three
- * must hold: the code runs in the Vite dev server (`import.meta.env.DEV`,
- * which `astro build` replaces with `false`, so a deployed Worker never gets
- * here), the request is for a loopback hostname, and `.dev.vars` sets
- * `ADMIN_DEV_BYPASS_EMAIL`.
+ * Whether a path is a login route. These are open to everyone, but get the
+ * admin response headers (never cached, indexed or framed) and the
+ * same-origin check for writes.
  */
-export function devBypassEmail(options: {
-  isDev: boolean;
-  env: AdminGuardEnv;
-  url: URL;
-}): string | undefined {
-  const { isDev, env, url } = options;
-  if (isDev !== true) return undefined;
-  if (!LOCAL_HOSTNAMES.has(url.hostname)) return undefined;
-  return typeof env.ADMIN_DEV_BYPASS_EMAIL === "string"
-    ? normalizeEmail(env.ADMIN_DEV_BYPASS_EMAIL)
-    : undefined;
+export function isLoginRoute(pathname: string): boolean {
+  const normalized = normalizePath(pathname);
+  return LOGIN_PREFIXES.some(prefix => isUnder(normalized, prefix));
 }
 
 /**
- * The guard's decision. Wrong credentials and a valid login whose email is
- * not an admin are both `unauthenticated`, so a refusal never says which
- * part was wrong.
+ * The guard's decision. `unauthenticated`: nobody is signed in (pages go to
+ * the login). `forbidden`: someone is signed in but is not the admin.
  */
 export type AdminAccess =
-  | { status: "admin"; email: string }
+  | { status: "admin"; user: SignedInUser }
   | { status: "unauthenticated" }
+  | { status: "forbidden" }
   | { status: "misconfigured" };
 
-/** Decides who is asking for an admin route. Never throws for bad input. */
-export async function resolveAdminAccess<Env extends AdminGuardEnv>(options: {
-  request: Request;
-  env: Env;
-  isDev: boolean;
-  admins: AdminRepository;
-  /** Who is asking. Defaults to HTTP Basic Auth. */
-  resolveIdentity?: IdentityResolver<Env>;
-}): Promise<AdminAccess> {
-  const { request, env, isDev, admins } = options;
-  const resolveIdentity = options.resolveIdentity ?? resolveBasicAuthIdentity;
-
-  let email = devBypassEmail({ isDev, env, url: new URL(request.url) });
-
-  if (!email) {
-    const identity = await resolveIdentity(request, env);
-    if (identity.status === "misconfigured") return { status: "misconfigured" };
-    if (identity.status === "anonymous") return { status: "unauthenticated" };
-    email = identity.email;
-  }
-
-  return (await admins.isAdmin(email))
-    ? { status: "admin", email }
-    : { status: "unauthenticated" };
+/** Decides an admin request from its session. */
+export function adminAccess(lookup: SessionLookup): AdminAccess {
+  if (lookup.status === "misconfigured") return { status: "misconfigured" };
+  if (lookup.status === "anonymous") return { status: "unauthenticated" };
+  return isAdminRole(lookup.user.role)
+    ? { status: "admin", user: lookup.user }
+    : { status: "forbidden" };
 }

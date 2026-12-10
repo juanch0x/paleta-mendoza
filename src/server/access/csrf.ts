@@ -1,5 +1,5 @@
-// Cross-site request forgery guard for admin routes. Basic Auth credentials
-// are sent by the browser automatically, so another site could make a
+// Cross-site request forgery guard for admin and login routes. The session
+// cookie is sent by the browser automatically, so another site could make a
 // signed-in admin's browser submit a form to /api/admin. Writes must come
 // from our own pages; reads (GET, HEAD, OPTIONS) must never change anything,
 // so they are not checked.
