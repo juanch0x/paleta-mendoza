@@ -54,7 +54,8 @@ export async function revokeSessions(
 /**
  * Deletes the user's unused set-password tokens, so only a link issued after
  * this works. Better Auth stores each as a verification row
- * `reset-password:<token>` whose value is the user id.
+ * `reset-password:<hashed token>` whose value is the user id
+ * (./verification-identifier.ts keeps the prefix readable).
  */
 export async function revokeSetPasswordLinks(
   service: AuthService,

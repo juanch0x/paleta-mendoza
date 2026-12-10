@@ -19,6 +19,7 @@ import {
 import { createOrRecoverAdmin } from "./accounts";
 import { SESSION_SECONDS } from "./create-auth";
 import { readSession } from "./session";
+import { hashVerificationIdentifier } from "./verification-identifier";
 
 // Better Auth configured as in production (./create-auth.ts), over a local D1
 // with every migration applied.
@@ -95,6 +96,22 @@ describe("set-password links", () => {
     const { token } = await createOrRecoverAdmin(service, { email });
     return { service, token };
   };
+
+  it("are stored hashed: the raw token is nowhere in the database", async () => {
+    const { token } = await issue(freshEmail());
+
+    const { results } = await testAuth.db
+      .prepare("SELECT identifier, value FROM verification")
+      .all<{ identifier: string; value: string }>();
+    expect(results.length).toBeGreaterThan(0);
+    for (const row of results) {
+      expect(row.identifier).not.toContain(token);
+      expect(row.value).not.toContain(token);
+    }
+    expect(results.map(row => row.identifier)).toContain(
+      await hashVerificationIdentifier(`reset-password:${token}`)
+    );
+  });
 
   it("work once: a second use of the same link is refused (on D1, without transactions)", async () => {
     const { service, token } = await issue(freshEmail());
@@ -252,6 +269,123 @@ describe("rate limit", () => {
 
     vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 61_000 });
     expect((await signIn(email, "caballo azul", ip)).status).toBe(200);
+  });
+
+  it("keys buckets by cf-connecting-ip only: other headers, or none, never share its bucket", async () => {
+    const email = freshEmail();
+    await createAccountWithPassword(testAuth, {
+      email,
+      password: "caballo azul",
+    });
+    const ip = freshIp();
+    for (let attempt = 0; attempt < 5; attempt++) {
+      await signIn(email, "clave equivocada", ip);
+    }
+    expect((await signIn(email, "caballo azul", ip)).status).toBe(429);
+
+    // The same IP in X-Forwarded-For (which a client can forge) is not read:
+    // the request lands in the no-IP bucket, not the exhausted one.
+    const withoutCfIp = (extra: Record<string, string>) =>
+      testAuth.make().auth.handler(
+        new Request(`${ORIGIN}/api/auth/sign-in/email`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: ORIGIN,
+            ...extra,
+          },
+          body: JSON.stringify({ email, password: "caballo azul" }),
+        })
+      );
+    expect((await withoutCfIp({ "X-Forwarded-For": ip })).status).toBe(200);
+    expect((await withoutCfIp({})).status).toBe(200);
+    // A second cf-connecting-ip value has its own bucket.
+    expect((await signIn(email, "caballo azul", freshIp())).status).toBe(200);
+  });
+
+  it("writes rows only for sign-in: other and unknown paths never touch the table", async () => {
+    const email = freshEmail();
+    await createAccountWithPassword(testAuth, {
+      email,
+      password: "caballo azul",
+    });
+    const ip = freshIp();
+    const cookie = cookiesFrom(await signIn(email, "caballo azul", ip));
+    const rowsFor = async (address: string) =>
+      (
+        await testAuth.db
+          .prepare("SELECT key FROM rate_limit WHERE key LIKE ?")
+          .bind(`${address}|%`)
+          .all<{ key: string }>()
+      ).results.map(row => row.key);
+    expect(await rowsFor(ip)).toEqual([`${ip}|/sign-in/email`]);
+
+    const auth = testAuth.make().auth;
+    const statuses: number[] = [];
+    for (const path of [
+      "/no-existe",
+      "/get-session",
+      "/admin/list-users",
+      "/reset-password",
+      "/sign-out",
+    ]) {
+      const response = await auth.handler(
+        authRequest(path, {}, { ip, cookie })
+      );
+      statuses.push(response.status);
+    }
+
+    // None of them was rate limited, and none wrote a row.
+    expect(statuses).not.toContain(429);
+    expect(await rowsFor(ip)).toEqual([`${ip}|/sign-in/email`]);
+  });
+});
+
+describe("session cookie", () => {
+  it("on an https origin is __Secure-, HttpOnly, Secure and SameSite=Lax", async () => {
+    const email = freshEmail();
+    await createAccountWithPassword(testAuth, {
+      email,
+      password: "caballo azul",
+    });
+    const response = await signIn(email, "caballo azul");
+
+    const session = response.headers
+      .getSetCookie()
+      .find(cookie => cookie.includes("session_token="));
+    expect(session).toBeDefined();
+    const [pair, ...attributes] = session!.split(";").map(part => part.trim());
+    expect(pair.startsWith("__Secure-")).toBe(true);
+    const lower = attributes.map(attribute => attribute.toLowerCase());
+    expect(lower).toContain("httponly");
+    expect(lower).toContain("secure");
+    expect(lower).toContain("samesite=lax");
+  });
+
+  it("on http://localhost (development) has no __Secure- prefix", async () => {
+    const email = freshEmail();
+    await createAccountWithPassword(testAuth, {
+      email,
+      password: "caballo azul",
+    });
+    const local = "http://localhost:4321";
+    const response = await testAuth.make(local).auth.handler(
+      new Request(`${local}/api/auth/sign-in/email`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: local,
+          "cf-connecting-ip": freshIp(),
+        },
+        body: JSON.stringify({ email, password: "caballo azul" }),
+      })
+    );
+
+    expect(response.status).toBe(200);
+    const session = response.headers
+      .getSetCookie()
+      .find(cookie => cookie.includes("session_token="));
+    expect(session?.startsWith("better-auth.session_token=")).toBe(true);
   });
 });
 

@@ -324,6 +324,29 @@ describe("admin middleware", () => {
       expectSecurityHeaders(response);
     });
 
+    it.each([
+      ["GET", "/ingresar", "/ingresar"],
+      ["GET", "/crear-contrasena", "/crear-contrasena"],
+      ["POST", "/cerrar-sesion", "/cerrar-sesion"],
+      ["POST", "/api/auth/sign-in/email", "/api/auth/[...all]"],
+      ["GET", "/api/auth/get-session", "/api/auth/[...all]"],
+    ])(
+      "answers %s %s with a 503 while BETTER_AUTH_SECRET is unset",
+      async (method, path, routePattern) => {
+        delete env.BETTER_AUTH_SECRET;
+        const { response, next } = await call({
+          url: `${ORIGIN}${path}`,
+          routePattern,
+          method,
+          headers: { "Sec-Fetch-Site": "same-origin" },
+        });
+
+        expect(next).not.toHaveBeenCalled();
+        expect(response.status).toBe(503);
+        expectSecurityHeaders(response);
+      }
+    );
+
     it("fails the build if a login page is prerendered", async () => {
       await expect(
         call({ url: `${ORIGIN}/ingresar`, isPrerendered: true })

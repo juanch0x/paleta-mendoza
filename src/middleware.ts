@@ -9,7 +9,7 @@ import {
 import { isSameOriginWrite } from "@/server/access/csrf";
 import { ADMIN_HEADERS, refuseAdminRequest } from "@/server/access/responses";
 import { signInPathFor } from "@/server/auth/pages";
-import { lookupSession } from "@/server/auth/worker";
+import { isAuthConfigured, lookupSession } from "@/server/auth/worker";
 
 // Guards /admin/* and /api/admin/*: a same-origin request (for writes) with
 // a Better Auth session whose user has the admin role gets through;
@@ -64,7 +64,14 @@ export const onRequest = defineMiddleware(async (context, next) => {
     return refuseAdminRequest({ status: "cross-site" }, isApi);
   }
 
-  if (login) return withAdminHeaders(await next());
+  if (login) {
+    // Without BETTER_AUTH_SECRET no login route works: refuse them all here
+    // (each route also checks, as a second net).
+    if (!(await isAuthConfigured())) {
+      return refuseAdminRequest({ status: "misconfigured" }, isApi);
+    }
+    return withAdminHeaders(await next());
+  }
 
   let access: AdminAccess;
   let sessionHeaders: Headers | undefined;

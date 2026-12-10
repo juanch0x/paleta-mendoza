@@ -12,6 +12,7 @@ import {
 import { normalizeEmail } from "../../db/email";
 import { hashPassword, verifyPassword } from "./password";
 import { ROLES } from "./roles";
+import { hashVerificationIdentifier } from "./verification-identifier";
 
 // The one Better Auth instance factory (docs/adr/0001-replace-sheets-with-d1.md,
 // "Auth"). It is built per request, because the D1 binding only exists inside
@@ -108,12 +109,22 @@ function buildAuth(
       enabled: true,
       // Worker memory is not shared across isolates.
       storage: "database",
-      customRules: { "/sign-in/email": { ...SIGN_IN_RATE_LIMIT } },
+      // Only sign-in is limited, so only sign-in writes rate limit rows. The
+      // first matching key wins: sign-in comes before the catch-all.
+      customRules: {
+        "/sign-in/email": { ...SIGN_IN_RATE_LIMIT },
+        "/**": false,
+      },
     },
     // Set-password links are issued only on the server (the admin script and,
     // in issue 19, the operators screen), never over HTTP.
     disabledPaths: ["/request-password-reset"],
+    // Set-password tokens are stored hashed (./verification-identifier.ts).
+    verification: { storeIdentifier: { hash: hashVerificationIdentifier } },
     advanced: {
+      // `__Secure-` cookies (Secure, HttpOnly, SameSite=Lax) on https; plain
+      // ones only on http://localhost in development.
+      useSecureCookies: origin.startsWith("https://"),
       // A Worker request carries no X-Forwarded-For; Cloudflare sets this
       // header (and overwrites any value the client sent).
       ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },

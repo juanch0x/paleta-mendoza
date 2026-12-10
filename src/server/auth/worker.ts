@@ -24,6 +24,12 @@ export async function authForRequest(
   return createD1Auth(workerEnv.DB, { secret, origin: url.origin });
 }
 
+/** Whether `BETTER_AUTH_SECRET` is set (and long enough) in this Worker. */
+export async function isAuthConfigured(): Promise<boolean> {
+  const { env } = await import("cloudflare:workers");
+  return readAuthSecret(env as WorkerEnv) !== undefined;
+}
+
 /** The session of a request, or `misconfigured` when the login is not set up. */
 export async function lookupSession(request: Request): Promise<SessionLookup> {
   const service = await authForRequest(new URL(request.url));

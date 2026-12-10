@@ -203,7 +203,11 @@ D1; the code is in `src/server/auth/`.
 - **Set-password links** (`/crear-contrasena?token=…`) work once, for 72
   hours, and end the user's other sessions. There is no email provider: the
   links are copied and sent by WhatsApp. A link is a live credential; never
-  paste one in a commit, a log or an issue.
+  paste one in a commit, a log or an issue. The database keeps only a hash
+  of each token.
+- **`/api/auth/*`** answers only `POST /api/auth/sign-in/email`; every other
+  path is a 404 that never reaches Better Auth or D1
+  (`src/server/auth/http-api.ts`).
 
 Every admin and login response (`/ingresar`, `/crear-contrasena`,
 `/cerrar-sesion`, `/api/auth/*`), admitted or refused, is sent with
