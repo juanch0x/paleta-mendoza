@@ -35,22 +35,22 @@
 
 **Status:** ready-for-agent
 
-- [ ] With no session, `/admin` and every admin page redirect to `/ingresar`, and `/api/admin/*` answers a JSON 401
-- [ ] The admin signs in at `/ingresar` with the right email and password and lands on `/admin`; a wrong password and an unknown email get the same message
-- [ ] A signed-in user without the `admin` role gets 403 on admin pages and on `/api/admin/*`
-- [ ] `POST /api/auth/sign-up/email` fails: nobody can create an account by themselves
-- [ ] A password shorter than 8 characters is refused on `/crear-contrasena`; one of 8 characters with no digits or symbols is accepted
-- [ ] A set-password link works once: a second use of the same link shows "Este enlace ya no sirve" (tested against D1, which has no interactive transactions)
-- [ ] A set-password link older than 72 hours is refused (tested with a moved clock or an expired row)
-- [ ] Setting a password through a link revokes the user's other sessions
-- [ ] "Cerrar sesión" ends the session: the old cookie no longer opens `/admin`
-- [ ] A session used within 30 days keeps working and its expiry moves forward; one unused for more than 30 days sends the user to `/ingresar`
-- [ ] The sixth login attempt from one IP within a minute is refused with the "muchos intentos" message, across isolates (stored in D1), while another IP can still sign in
-- [ ] A cross-site `POST` to `/api/admin/*` with a valid session cookie is refused with 403 before any handler runs
-- [ ] `BETTER_AUTH_SECRET` unset or too short: every admin route answers 503
-- [ ] Hashes are PBKDF2, not scrypt; a hash verifies with the right password, fails with a wrong one, and keeps verifying after the iteration count changes
-- [ ] `pnpm auth:admin -- --target local --email …` creates the admin and prints a link that sets the password; running it again for the same email replaces the password, signs out the old sessions and prints a new link
-- [ ] No file, script, test or comment mentions `ADMIN_PASSWORD`, `IdentityResolver`, Basic Auth, `ADMIN_DEV_BYPASS_EMAIL` or the `admins` table, except old migrations and resolved issues
+- [x] With no session, `/admin` and every admin page redirect to `/ingresar`, and `/api/admin/*` answers a JSON 401
+- [x] The admin signs in at `/ingresar` with the right email and password and lands on `/admin`; a wrong password and an unknown email get the same message
+- [x] A signed-in user without the `admin` role gets 403 on admin pages and on `/api/admin/*`
+- [x] `POST /api/auth/sign-up/email` fails: nobody can create an account by themselves
+- [x] A password shorter than 8 characters is refused on `/crear-contrasena`; one of 8 characters with no digits or symbols is accepted
+- [x] A set-password link works once: a second use of the same link shows "Este enlace ya no sirve" (tested against D1, which has no interactive transactions)
+- [x] A set-password link older than 72 hours is refused (tested with a moved clock or an expired row)
+- [x] Setting a password through a link revokes the user's other sessions
+- [x] "Cerrar sesión" ends the session: the old cookie no longer opens `/admin`
+- [x] A session used within 30 days keeps working and its expiry moves forward; one unused for more than 30 days sends the user to `/ingresar`
+- [x] The sixth login attempt from one IP within a minute is refused with the "muchos intentos" message, across isolates (stored in D1), while another IP can still sign in
+- [x] A cross-site `POST` to `/api/admin/*` with a valid session cookie is refused with 403 before any handler runs
+- [x] `BETTER_AUTH_SECRET` unset or too short: every admin route answers 503
+- [x] Hashes are PBKDF2, not scrypt; a hash verifies with the right password, fails with a wrong one, and keeps verifying after the iteration count changes
+- [x] `pnpm auth:admin -- --target local --email …` creates the admin and prints a link that sets the password; running it again for the same email replaces the password, signs out the old sessions and prints a new link
+- [x] No file, script, test or comment mentions `ADMIN_PASSWORD`, `IdentityResolver`, Basic Auth, `ADMIN_DEV_BYPASS_EMAIL` or the `admins` table, except old migrations and resolved issues
 - [ ] Login CPU and admin-page CPU on the Preview recorded here, with the iteration count, in 40 requests or fewer
 - [ ] Checked by hand on `astro dev` against local D1 and on the PR's Preview against the preview database
 
@@ -71,3 +71,19 @@
 - **Portability.** Nothing outside `src/server/auth/` knows Better Auth uses D1. No raw SQLite in auth code.
 
 ## Comments
+
+- 2026-12-10 (agent, branch `feat/d1-better-auth-login`): implemented; open items are the Preview CPU measurement and the Preview hand check (both need the migration and `BETTER_AUTH_SECRET` on the preview database, which only the orchestrator/owner apply).
+  - **Better Auth 1.7.30**, `drizzleAdapter` from `better-auth/adapters/drizzle` with `provider: "sqlite"` set only in `src/server/auth/create-auth.ts`; `drizzle(D1)` only in `src/server/auth/d1.ts`. `createAuth({ database, secret, origin })` returns `{ auth, issueSetPasswordToken(email) }`: `sendResetPassword` stores the token in a per-instance map instead of sending anything, and the caller builds `<origin>/crear-contrasena?token=…` with `setPasswordLink` (`src/server/auth/set-password-link.ts`). `baseURL` is the request's origin (the script's target origin), so Better Auth's origin check trusts exactly that origin on workers.dev, Preview URLs and the custom domain, and nothing else.
+  - **Reusable for issue 19** (`src/server/auth/accounts.ts`): `replacePassword` (random unknown password, creating the credential account if missing), `revokeSessions`, `revokeSetPasswordLinks` (deletes the user's `reset-password:*` verification rows through Better Auth's adapter, no raw SQL) and `randomUnknownPassword`. Roles live in `src/server/auth/roles.ts` (`admin` = admin, `user` = operator).
+  - **Schema:** generated with the Better Auth CLI (`pnpm auth:schema`, config `scripts/better-auth-schema.config.ts`) and pasted into `src/db/schema.ts` with two hand edits: foreign keys `restrict` instead of `cascade` (the schema rule; users are never deleted) and no Drizzle `relations`. Migration `drizzle/0008_better_auth.sql` creates the five tables and drops `admins`. drizzle-kit asks interactively whether a new table is `admins` renamed, so it was generated in two steps (add tables, then drop `admins`) and folded into one migration and one snapshot by hand; `pnpm db:generate` reports no further changes. Applied locally only.
+  - **Login form:** `/ingresar` posts to itself; the page calls `auth.handler` with an internal `POST /api/auth/sign-in/email` (JSON, `cf-connecting-ip` and `User-Agent` forwarded, `Origin` = own origin), so the database rate limit applies exactly as on the public endpoint. Tested in `src/server/auth/pages.test.ts` (sixth attempt from one IP gets "Hiciste muchos intentos", another IP still signs in). Better Auth only accepts JSON bodies, so a no-JavaScript form could not post to the handler directly.
+  - **Rate limit:** `customRules["/sign-in/email"] = { window: 60, max: 5 }` overrides Better Auth's built-in sign-in rule (3 per 10 s). The test asserts the count is a `rate_limit` row in D1 (with `storage: "memory"` the cross-instance test alone still passed, because the memory store is module-global in one process).
+  - **Extra hardening:** `disabledPaths: ["/request-password-reset"]`, so links are issued only on the server (the HTTP route answers 404; server calls are unaffected). Better Auth's logger is replaced by one that logs the message and only the type of any error (a D1 error message reached the logs otherwise).
+  - **Sessions:** 30 days, default `updateAge` (1 day), no cookie cache. The middleware reads the session with `returnHeaders: true` and copies any `Set-Cookie` onto the response, so the browser cookie slides with the session row. A session read is 2 indexed D1 statements; a successful sign-in is 6 (rate-limit read and write, user, account, user, session insert), a failed one 4.
+  - **Logout:** `POST /cerrar-sesion` (GET answers 405), a form button in `AdminLayout` and on `/admin`.
+  - **`/crear-contrasena` GET** checks the token first (one verification lookup), so a used or expired link says "Este enlace ya no sirve" before the user types anything. A short password answers 422 and leaves the link usable.
+  - **Middleware:** login routes (`/ingresar`, `/crear-contrasena`, `/cerrar-sesion`, `/api/auth/*`) get `ADMIN_HEADERS`, the same-origin write check and the prerender check, and are excluded from the sitemap (filter and build test updated). No session: pages 303 to `/ingresar?volver=<path>` (only same-origin `/admin` pages are honored), API JSON 401; non-admin: 403; secret unset or < 32 chars: 503; session lookup throws: 503 with only the error type logged. `Astro.locals.admin` is `{ id, name, email, role }`.
+  - **Admin script:** `pnpm auth:admin -- --target local|preview|production --email … [--name …] [--origin …]`. It reaches D1 with Wrangler's `getPlatformProxy`: local uses `.wrangler/state/v3`; preview and production write a throwaway config with `remote: true` under `.wrangler/tmp/` and ask the owner to type the target name. `--origin` is required for preview (all Previews share one database). It uses a random throwaway secret (it never signs a cookie). Run by hand on local D1: created, then recovered; the link set the password and signed in.
+  - **PBKDF2:** 60,000 iterations (`PBKDF2_ITERATIONS`). Local timings on an Apple M4 Max: Node `hashPassword`/`verifyPassword` p50 4.7 ms at 60k (4.0 ms at 50k, 7.8 ms at 100k); inside local workerd (`wrangler` `unstable_dev`), one `deriveBits` request p50 5.1 ms wall at 60k against 1.8 ms for an empty request, so about 3.3 ms of PBKDF2 (about 2.8 ms at 50k, 5.9 ms at 100k). Node CPU for a whole sign-in is not meaningful locally: each D1 round trip through the Miniflare proxy costs about 1.6 ms of Node CPU that a Worker does not pay. The 100,000 cap is **not verified**: local workerd accepted 100,001 and 200,000 iterations, so if the cap exists it is enforced only on Cloudflare's edge; the code stays well below it.
+  - **Hand check on `astro dev` (local D1):** no session → 303 to `/ingresar?volver=%2Fadmin%2Fclubes`; `/api/admin/*` → JSON 401; link page 200 with `no-store`, `noindex`, `no-referrer`; 7-character password 422; `abcdefgh` → 303 to `/ingresar?listo=1` with the "Listo" message; same link again 410 "Este enlace ya no sirve"; wrong password 401 with the right message; cross-site login POST 403; right password → 303 to `/admin/clubes`; `/admin` 200 with the name and "Cerrar sesión"; sign-up 400; `request-password-reset` 404; cross-site logout 403; GET logout 405; logout → `/ingresar`, and the old cookie redirects to `/ingresar`; rate limit 429 with "Hiciste muchos intentos" once five attempts from the IP were spent. The "Mostrar contraseña" toggle was not clicked in a real browser.
+  - **Preview steps for the orchestrator** (not done by the agent): back up and apply `0008_better_auth.sql` to `paleta-mendoza-preview` (`pnpm db:migrate:preview`); the owner sets `BETTER_AUTH_SECRET` on the PR's Preview (`npx wrangler preview secret put BETTER_AUTH_SECRET --name <preview-name>`) and runs `pnpm auth:admin -- --target preview --email <owner> --origin <Preview URL>`; then measure within 40 requests (see the PR).
