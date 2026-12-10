@@ -1,5 +1,4 @@
 import type { AuthService } from "./create-auth";
-import { createD1Auth } from "./d1";
 import { readAuthSecret, type AuthSecretEnv } from "./secret";
 import { readSession, type SessionLookup } from "./session";
 
@@ -21,6 +20,8 @@ export async function authForRequest(
   const workerEnv = env as WorkerEnv;
   const secret = readAuthSecret(workerEnv);
   if (!secret) return undefined;
+  // Better Auth (about 1 MB) loads only when a request needs it.
+  const { createD1Auth } = await import("./d1");
   return createD1Auth(workerEnv.DB, { secret, origin: url.origin });
 }
 

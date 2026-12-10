@@ -1,23 +1,31 @@
-import { adminRouteKind } from "../access/admin-guard";
 import {
   AUTH_BASE_PATH,
   MIN_PASSWORD_LENGTH,
   type AuthService,
 } from "./create-auth";
+import {
+  PASSWORD_SET_PARAM,
+  RETURN_PARAM,
+  safeReturnPath,
+  SIGN_IN_PATH,
+} from "./paths";
 
 // Request handling for the login pages (src/pages/ingresar.astro,
 // src/pages/crear-contrasena.astro, src/pages/cerrar-sesion.ts). Each handler
 // takes the request and returns what the page must do, so the rules are
 // tested here against Better Auth on a local D1. Forms post to the page
-// itself and work without JavaScript.
+// itself and work without JavaScript. This module loads Better Auth: only the
+// login routes import it (the paths live in ./paths.ts).
 
-export const SIGN_IN_PATH = "/ingresar";
-export const SIGN_OUT_PATH = "/cerrar-sesion";
-export const ADMIN_HOME_PATH = "/admin";
-/** The query parameter that carries the admin page asked for before login. */
-export const RETURN_PARAM = "volver";
-/** Set on /ingresar after a password was set. */
-export const PASSWORD_SET_PARAM = "listo";
+export {
+  ADMIN_HOME_PATH,
+  PASSWORD_SET_PARAM,
+  RETURN_PARAM,
+  safeReturnPath,
+  SIGN_IN_PATH,
+  SIGN_OUT_PATH,
+  signInPathFor,
+} from "./paths";
 
 export const MAX_PASSWORD_LENGTH = 128;
 
@@ -63,37 +71,6 @@ const field = (form: FormData | undefined, name: string): string => {
   const value = form?.get(name);
   return typeof value === "string" ? value : "";
 };
-
-/**
- * Where to go after signing in: the admin page asked for before the login,
- * when it is a path on this site under /admin; `/admin` otherwise. A full
- * URL, a protocol-relative `//host` or `/\host`, or any other path is
- * ignored, so the login cannot send anyone to another site.
- */
-export function safeReturnPath(value: string | null | undefined): string {
-  if (!value || !value.startsWith("/") || value.startsWith("//")) {
-    return ADMIN_HOME_PATH;
-  }
-  if (value.includes("\\")) return ADMIN_HOME_PATH;
-  const base = "https://paleta.invalid";
-  let url: URL;
-  try {
-    url = new URL(value, base);
-  } catch {
-    return ADMIN_HOME_PATH;
-  }
-  if (url.origin !== base || adminRouteKind(url.pathname) !== "page") {
-    return ADMIN_HOME_PATH;
-  }
-  return `${url.pathname}${url.search}`;
-}
-
-/** The login URL that comes back to `path` (an admin page) afterwards. */
-export function signInPathFor(path: string): string {
-  const target = safeReturnPath(path);
-  if (target === ADMIN_HOME_PATH) return SIGN_IN_PATH;
-  return `${SIGN_IN_PATH}?${new URLSearchParams({ [RETURN_PARAM]: target })}`;
-}
 
 export type SignInView = {
   email: string;

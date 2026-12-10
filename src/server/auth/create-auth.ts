@@ -1,4 +1,6 @@
-import { betterAuth } from "better-auth";
+// The minimal entry leaves out Kysely (about 600 KiB): the Drizzle adapter
+// does not need it, and migrations go through drizzle-kit.
+import { betterAuth } from "better-auth/minimal";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { admin } from "better-auth/plugins/admin";
 

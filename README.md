@@ -192,8 +192,12 @@ D1; the code is in `src/server/auth/`.
 - **Passwords:** at least 8 characters, no complexity rules. A wrong
   password and an unknown email get the same message. Hashes are PBKDF2
   (SHA-256, WebCrypto) instead of Better Auth's default scrypt, which is too
-  CPU-heavy for the Workers Free plan. Each hash stores its iteration count,
-  so the count can change without breaking old hashes.
+  CPU-heavy for the Workers Free plan, at 10,000 iterations (the NIST floor;
+  see the ADR's accepted risks). Each hash stores its iteration count, so
+  the count can change without breaking old hashes.
+- **Better Auth loads lazily:** only the admin and login routes import it,
+  so public pages never pay for it on a cold isolate
+  (`src/tests/auth-chunk-build.test.ts` checks the build).
 - **Sessions** last 30 days and slide with use. There is no cookie cache:
   signing out, a password set through a link, or a ban ends the session at
   once.

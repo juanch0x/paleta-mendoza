@@ -8,8 +8,11 @@ import {
 } from "@/server/access/admin-guard";
 import { isSameOriginWrite } from "@/server/access/csrf";
 import { ADMIN_HEADERS, refuseAdminRequest } from "@/server/access/responses";
-import { signInPathFor } from "@/server/auth/pages";
-import { isAuthConfigured, lookupSession } from "@/server/auth/worker";
+import { signInPathFor } from "@/server/auth/paths";
+
+// Better Auth is loaded only inside the admin and login branches: a public
+// page never evaluates it (a cold isolate would pay ~20 ms of CPU for it).
+const loadWorkerAuth = () => import("@/server/auth/worker");
 
 // Guards /admin/* and /api/admin/*: a same-origin request (for writes) with
 // a Better Auth session whose user has the admin role gets through;
@@ -67,6 +70,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   if (login) {
     // Without BETTER_AUTH_SECRET no login route works: refuse them all here
     // (each route also checks, as a second net).
+    const { isAuthConfigured } = await loadWorkerAuth();
     if (!(await isAuthConfigured())) {
       return refuseAdminRequest({ status: "misconfigured" }, isApi);
     }
@@ -76,6 +80,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   let access: AdminAccess;
   let sessionHeaders: Headers | undefined;
   try {
+    const { lookupSession } = await loadWorkerAuth();
     const lookup = await lookupSession(context.request);
     if (lookup.status !== "misconfigured") sessionHeaders = lookup.headers;
     access = adminAccess(lookup);
