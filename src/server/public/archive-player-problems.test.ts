@@ -76,7 +76,7 @@ const tercera = ["ana", "bea", "carla", "dora"].map(id =>
 );
 
 describe("listArchivePlayerProblems", () => {
-  it("reports nothing when every pair has known players in their category", async () => {
+  it("reports nothing when every player plays in their official category or above", async () => {
     const sources = sourcesWith(tercera, [
       archive("ok", [
         ["ana", "bea"],
@@ -85,23 +85,6 @@ describe("listArchivePlayerProblems", () => {
     ]);
 
     expect(await listArchivePlayerProblems(sources)).toEqual([]);
-  });
-
-  it("reports an archived pair that references a player missing from the registry", async () => {
-    const sources = sourcesWith(tercera, [
-      archive("desconocido", [
-        ["ana", "nadie"],
-        ["carla", "dora"],
-      ]),
-    ]);
-
-    expect(await listArchivePlayerProblems(sources)).toEqual([
-      {
-        slug: "desconocido",
-        nombre: "Clausura desconocido",
-        problems: ["la pareja 3A-1 referencia al jugador desconocido nadie."],
-      },
-    ]);
   });
 
   it("reports a player who plays below their official category on the tournament date", async () => {
@@ -126,19 +109,52 @@ describe("listArchivePlayerProblems", () => {
     ]);
   });
 
-  it("lists only the tournaments with problems, in archive order", async () => {
-    const sources = sourcesWith(tercera, [
-      archive("primero", [
-        ["ana", "nadie"],
+  it("checks an older tournament against a first category recorded later: the first row holds from the beginning", async () => {
+    // Bea's only row says Segunda from 2026-12-01; the final is on 2026-10-10.
+    const players = tercera.map(player =>
+      player.id === "bea"
+        ? {
+            ...player,
+            categorias: [{ desde: "2026-12-01", categoria: "Segunda" }],
+          }
+        : player
+    );
+    const sources = sourcesWith(players, [
+      archive("antes", [
+        ["ana", "bea"],
         ["carla", "dora"],
+      ]),
+    ]);
+
+    expect(await listArchivePlayerProblems(sources)).toEqual([
+      {
+        slug: "antes",
+        nombre: "Clausura antes",
+        problems: [
+          "la pareja 3A-1 tiene a bea jugando en Tercera, por debajo de su categoría oficial Segunda al 2026-10-10.",
+        ],
+      },
+    ]);
+  });
+
+  it("lists only the tournaments with problems, in archive order", async () => {
+    const players = tercera.map(player =>
+      player.id === "bea" || player.id === "dora"
+        ? enCategoria(player.id, "Segunda")
+        : player
+    );
+    const sources = sourcesWith(players, [
+      archive("primero", [
+        ["ana", "bea"],
+        ["carla", "nadie"],
       ]),
       archive("sin-problemas", [
-        ["ana", "bea"],
-        ["carla", "dora"],
+        ["ana", "nadie"],
+        ["carla", "otro"],
       ]),
       archive("tercero", [
-        ["ana", "bea"],
-        ["carla", "otro"],
+        ["ana", "carla"],
+        ["dora", "otro"],
       ]),
     ]);
 

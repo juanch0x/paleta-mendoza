@@ -206,7 +206,8 @@ export type PlayerListItem = {
 };
 
 /**
- * The archive player check on the list: the tournaments with problems, or
+ * The archive player check on the list (players below their official
+ * category in a finished tournament): the tournaments with problems, or
  * `failed` when the check could not run. Absent when there is no problem.
  */
 export type ArchiveCheckView =
@@ -245,7 +246,8 @@ async function runArchiveCheck(
 /**
  * The list of players by name, with their club and the category in effect on
  * `today`, a confirmation after a save, and the archived pairs that break the
- * player rules (`archiveCheck`; during the recess no other page shows them).
+ * below-category diagnostic (`archiveCheck`; during the recess no other page
+ * shows it).
  * Never writes.
  */
 export async function playerListPage(options: {

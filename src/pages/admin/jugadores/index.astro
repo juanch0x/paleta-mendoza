@@ -30,8 +30,8 @@ const result = await playerListPage({
   url: Astro.url,
   players: await playerAdminRepository(),
   clubs: await clubAdminRepository(),
-  // The archive player rules need D1, so the build cannot run them, and
-  // /torneo/diagnostico is closed between tournaments: they show here.
+  // The below-category diagnostic reads D1, and /torneo/diagnostico is
+  // closed between tournaments: it shows here.
   archiveCheck: async () => listArchivePlayerProblems(await publicSources()),
 });
 if (result.kind !== "render") return new Response(null, { status: 500 });

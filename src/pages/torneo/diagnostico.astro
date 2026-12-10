@@ -29,7 +29,7 @@ const [allPlayers, archives, categories] = await Promise.all([
   sources.archives.list(),
   sources.categories.list(),
 ]);
-// The build checks archives without players; the player rules run here.
+// Players below their official category in a finished tournament.
 const archiveProblems = findArchivesPlayerProblems(archives, {
   players: allPlayers,
   categories,
