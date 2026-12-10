@@ -66,6 +66,25 @@ describe("Better Auth in the built Worker", () => {
   );
 
   it.skipIf(!hasBuild)(
+    "is not statically imported by the session read the middleware loads on admin requests",
+    () => {
+      const workerChunks = serverModules(SERVER_DIR).filter(file =>
+        /\/worker_[\w-]+\.mjs$/.test(file)
+      );
+      expect(workerChunks.length).toBeGreaterThan(0);
+      for (const chunk of workerChunks) {
+        const reached = [...staticClosure(chunk)].map(file =>
+          relative(SERVER_DIR, file)
+        );
+        expect(
+          reached.filter(file => file.includes("create-auth_")),
+          relative(SERVER_DIR, chunk)
+        ).toEqual([]);
+      }
+    }
+  );
+
+  it.skipIf(!hasBuild)(
     "is statically imported only by login modules, never by a public page",
     () => {
       const importers = serverModules(SERVER_DIR)

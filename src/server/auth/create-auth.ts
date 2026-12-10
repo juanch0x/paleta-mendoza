@@ -14,6 +14,7 @@ import {
 import { normalizeEmail } from "../../db/email";
 import { hashPassword, verifyPassword } from "./password";
 import { ROLES } from "./roles";
+import { SESSION_SECONDS, SESSION_UPDATE_AGE_SECONDS } from "./session-store";
 import { hashVerificationIdentifier } from "./verification-identifier";
 
 // The one Better Auth instance factory (docs/adr/0001-replace-sheets-with-d1.md,
@@ -21,8 +22,8 @@ import { hashVerificationIdentifier } from "./verification-identifier";
 // a request. Pages, the middleware and scripts get an instance from here (or
 // from ./d1.ts, which adds the D1 binding) and never touch the adapter.
 
-/** Sessions last 30 days and slide with use (Better Auth's default `updateAge`). */
-export const SESSION_SECONDS = 30 * 24 * 60 * 60;
+/** Sessions last 30 days and slide with use (defined with the session read). */
+export { SESSION_SECONDS };
 
 /** A set-password link works once, for 72 hours. */
 export const SET_PASSWORD_TOKEN_SECONDS = 72 * 60 * 60;
@@ -104,8 +105,12 @@ function buildAuth(
       },
     },
     // No cookie cache: every request reads the session row, so a revoked or
-    // banned session stops working at once.
-    session: { expiresIn: SESSION_SECONDS },
+    // banned session stops working at once. The admin middleware reads the
+    // session without Better Auth (./session-store.ts), with these values.
+    session: {
+      expiresIn: SESSION_SECONDS,
+      updateAge: SESSION_UPDATE_AGE_SECONDS,
+    },
     rateLimit: {
       // Better Auth turns rate limiting off outside production by default.
       enabled: true,
