@@ -17,7 +17,7 @@ Affected, with no change to their own code expected:
 
 **Blocked by:** 14. Do not merge before the owner has applied the 13 migration and the 14 import to production. Can run in parallel with 15 (different files: `src/server/public/sources.ts` here, `src/pages/torneos/` there).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `publicSources()` returns the D1 archived tournament repository; no public page or admin check reads `jsonArchivedTournamentRepository`
 - [ ] The compare script shows no unexpected difference on local D1 and on the Preview
