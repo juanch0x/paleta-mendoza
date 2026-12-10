@@ -2,9 +2,9 @@
 
 Tournament fixtures, standings, playoffs, and news for Federación de Paleta de Mendoza.
 
-The site is deliberately simple to operate: the current tournament is read from a
-Google Sheet, while finished tournaments are stored as versioned JSON files in this
-repository. There is no database and no custom admin panel.
+The current tournament is read from a Google Sheet. Finished tournaments, the
+player registry and the clubs live in Cloudflare D1; players and clubs are
+edited in the admin panel (see `.scratch/d1-migration/spec.md`).
 
 ## Quick path: run the site locally
 
@@ -22,13 +22,12 @@ pnpm build
 
 ## How tournament data works
 
-| Tournament state | Source                             | Purpose                                     |
-| ---------------- | ---------------------------------- | ------------------------------------------- |
-| Active           | Google Sheets CSV URLs             | Editable from a phone during the tournament |
-| Archived         | `src/data/torneos/archivos/*.json` | Immutable historical record                 |
+| Tournament state | Source                                      | Purpose                                     |
+| ---------------- | ------------------------------------------- | ------------------------------------------- |
+| Active           | Google Sheets CSV URLs                      | Editable from a phone during the tournament |
+| Finished         | D1 `tournaments` with `status = 'finished'` | Historical record                           |
 
-Only one tournament should be active at a time. The site never synchronizes the
-same tournament between a Sheet and JSON: when it ends, it is frozen into JSON.
+Only one tournament should be active at a time.
 
 ### Configure the active tournament
 
@@ -126,40 +125,13 @@ references remain visible without breaking the tournament view.
 
 ## Archive a finished tournament
 
-On the `feat/d1` branch `pnpm freeze` is retired: it exits with an error,
-because it resolved Sheet names against the player JSON files, which D1
-replaced. No Sheets tournament runs there; the next tournament is entered in
-D1. The steps below apply to `main`.
-
-When every scheduled match has its final score, run the freeze command from the
-repository root:
-
-```bash
-pnpm freeze -- \
-  --slug 2026-09 \
-  --nombre "Apertura" \
-  --fecha "September 2026" \
-  --edition "Apertura" \
-  --host-club-name "Club anfitrión" \
-  --club-id "regatas" \
-  --club-logo "/images/clubs/regatas.png" \
-  --parejas-url "https://docs.google.com/...&sheet=parejas" \
-  --partidos-url "https://docs.google.com/...&sheet=partidos"
-```
-
-The command downloads both CSV files, validates the full tournament, and writes:
-
-- `src/data/torneos/archivos/<slug>/torneo.json`
-- `src/data/torneos/archivos/<slug>/parejas.csv` and `partidos.csv` (immutable source snapshots)
-- an entry in `src/data/torneos/registro.json`
-
-The generated JSON is formatted with the repository's Prettier config, so no
-manual formatting step is needed.
-
-It intentionally fails if a match has no score or a playoff reference cannot be
-resolved. Fix the Sheet first; use `--overwrite` only to correct an existing archive.
-Then review, commit, and push the generated JSON. Cloudflare Pages publishes the
-historical page on the next deployment.
+A finished tournament is a D1 `tournaments` row with `status = 'finished'`,
+with its pairs and matches. There are no archive files: the archive JSON, its
+registry, `pnpm freeze` and the one-time import of the first four
+tournaments were deleted once production held them (issue 17; they stay in
+git history). Until the admin can enter and finish a tournament in D1
+(phase 4), a Sheets tournament cannot be archived; none runs during the
+federation recess.
 
 ## Publish changes
 
@@ -355,9 +327,9 @@ their positions change only through the players admin (or by hand in D1). The
 JSON files they were imported from, and the one-time import script, were
 deleted after the import (issue 10; the production import is recorded in
 `.scratch/d1-migration/issues/08-players-tables-and-import.md`). Integer
-player ids differ between databases; the slug is the stable key, and archives
-reference players by slug. `src/data/repositories/players.test.ts` tests the
-D1 repository over SQL fixtures.
+player ids differ between databases; the slug is the stable key.
+`src/data/repositories/players.test.ts` tests the D1 repository over SQL
+fixtures.
 
 A fresh local D1 has no players. To work with the real ones, copy the clubs
 and players of the preview database into it (a read of the preview database).
@@ -379,58 +351,50 @@ npx wrangler d1 execute DB --local --file .wrangler/seed/preview-players.sql
 
 Then add your admin with `ADMIN_EMAIL=... pnpm db:admin:local`.
 
-**Tournaments (D1 `stages`, `tournaments`, `pairs`, `matches`).** The four
-archived tournaments are imported once per database as `finished` (issue 14);
-the tournament, player and statistics pages read them from D1 (issues 15
-and 16, below). The stages (Grupo 10, Repechaje 20, Cuartos de final 30,
-Semifinal 40, Final 50) are inserted by a migration
-(`drizzle/0006_seed_stages.sql`), like the categories; a new stage between
-two others is one `INSERT`. The database refuses data the
-domain would reject: a player in two pairs of one tournament and category
-(triggers and an expression index in `drizzle/0007_pairs_player_rules.sql`,
-which drizzle-kit cannot express), a match side from another tournament or
-category (composite foreign keys), sets without both sides, a malformed
-`scheduled_at`, and a second `in_progress` tournament. Every delete is
-restricted. `src/db/tournament-tables.test.ts` pins each constraint.
+**Tournaments (D1 `stages`, `tournaments`, `pairs`, `matches`).** D1 is
+the only source of finished tournaments. The first four were imported once
+per database from the archive JSON (issue 14; the production import is
+recorded in `.scratch/d1-migration/issues/14-import-archived-tournaments.md`),
+and the JSON and the import were deleted afterwards (issue 17). A fresh
+local D1 has no tournaments; insert them with SQL, as the tests do. The
+stages (Grupo 10, Repechaje 20, Cuartos de final 30, Semifinal 40, Final 50)
+are inserted by a migration (`drizzle/0006_seed_stages.sql`), like the
+categories; a new stage between two others is one `INSERT`. The database
+refuses data the domain would reject: an unknown category, stage or player
+and a pair without two players (foreign keys, NOT NULL), a player in two
+pairs of one tournament and category (triggers and an expression index in
+`drizzle/0007_pairs_player_rules.sql`, which drizzle-kit cannot express), a
+match side from another tournament or category (composite foreign keys),
+sets without both sides, a malformed `scheduled_at`, and a second
+`in_progress` tournament. Every delete is restricted.
+`src/db/tournament-tables.test.ts` pins each constraint.
 
-The import (`buildTournamentSeedSql` in `src/db/seed.ts`) reads the registry
-and the archive files and writes `.wrangler/seed/tournaments.sql`. It stores
-no display date, host club, logo, `alcance` or pair name: the D1 read model
-(`createD1ArchivedTournamentRepository`) derives them, so 24 pair names show
-the registry spelling (accents) instead of the Sheet text. It fails, naming
-the tournament, on an unknown category, stage or player, a side that is a
-label, or a tournament that fails the finish checks
-(`src/domain/tournament-finish.ts`). It is one-time per database: the scripts
-count `tournaments` first and refuse to run when it has rows, and the file
-runs as one batch, so a failure loads nothing. On a local D1 with the
-players (above):
+The D1 read model (`createD1ArchivedTournamentRepository`) stores no display
+date, host club, logo, `alcance` or pair name: it derives them on read, so a
+pair name shows the registry spelling of its players.
+`src/data/repositories/archived-tournaments.test.ts` tests it over SQL
+fixtures, and `src/data/repositories/public-page-reads.test.ts` checks every
+store of the public pages against the in-memory reference
+(`src/data/repositories/memory.ts`) and the domain (`buildPlayerStats`,
+`buildAnnualTables`), page by page over the sitemap.
 
-```bash
-pnpm db:tournaments:local    # local D1
-pnpm db:tournaments:preview  # paleta-mendoza-preview
-```
+**Archive validation.** There are no archive files to validate. Each rule
+moved where it now belongs:
 
-Production is imported by the owner after a backup (see
-`.scratch/d1-migration/issues/14-import-archived-tournaments.md`).
-`src/data/repositories/archived-tournaments-parity.test.ts` checks that the
-D1 records, standings, annual tables and stats equal the JSON ones. Without
-the preview copy in `.wrangler/seed/preview-players.sql` (CI) it runs the
-real import with stand-in players named by their slug, and skips only the
-pair-name list and the annual tables and stats, which need the real players.
+| Rule                                                   | Now                                                                                                                                   |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Official categories                                    | Foreign keys `pairs.category_id`, `matches.category_id` and `player_categories.category_id` to `categories`                           |
+| Every pair has two registered players                  | Foreign keys `pairs.player_1_id` and `player_2_id` to `players`, NOT NULL                                                             |
+| Every match scored, valid scores, a final per category | The finish checks (`src/domain/tournament-finish.ts`, pure); phase 4 runs them when the admin finishes or edits a finished tournament |
+| No one below their official category                   | A diagnostic (`src/server/public/archive-player-problems.ts`)                                                                         |
 
-**Archive validation.** The build validates every archived tournament with the
-rules that need no player registry (scores, a final per category, official
-categories; `archiveRules` in `src/data/archive-validation.ts`, through
-`validateArchive`), because prerendered pages have no D1. The rules that check
-pairs against the players (every pair has two registered players, every
-player's category history uses official categories, and no one plays below
-their official category on the tournament date; `archivePlayerRules`) run
-against the D1 players in two places: the players admin list
-(`/admin/jugadores`) shows a banner naming each tournament and its problems,
-always, including between tournaments; and `/torneo/diagnostico` lists them
-while a tournament is active (it redirects to `/torneos/` otherwise). Until a
-problem is fixed, the annual tables silently skip that player. Freeze runs
-both rule sets (`validateArchiveWithPlayers`).
+No constraint can express the last rule: it depends on the player's category
+history on the tournament date (its first match date). It runs against D1 in
+two places: the players admin list (`/admin/jugadores`) shows a banner naming
+each tournament and its problems, always, including between tournaments; and
+`/torneo/diagnostico` lists them while a tournament is active (it redirects
+to `/torneos/` otherwise). Until a problem is fixed, the annual tables
+silently skip that player.
 
 **Public player pages (on demand from D1).** `/jugadores`, every profile
 (`/jugadores/<slug>[/<periodo>]`), `/estadisticas[/<categoria>[/<periodo>]]`,
@@ -475,11 +439,7 @@ and a tournament in progress answer 404 (JSON for the endpoint). The
 active-tournament card on `/torneos` still reads the Sheets configuration
 (`activeTournamentConfig`, `hasActiveTournament()`). Caching, the
 trailing-slash 301 and the error page work as for the player pages;
-`robots.txt` lists `/sitemap-torneos.xml`. To check a running Worker
-against the archive files, run `scripts/compare-tournament-data.ts` (usage in
-the file): pair ids and the pair names listed in
-`src/data/repositories/expected-pair-name-changes.ts` are the only accepted
-differences.
+`robots.txt` lists `/sitemap-torneos.xml`.
 
 **Never combine the bypass with `astro dev --host`** (or any other way of
 exposing the dev server on the network). The loopback check reads the
@@ -504,27 +464,24 @@ behind club logos.
 
 ## Useful commands
 
-| Command                 | Purpose                                   |
-| ----------------------- | ----------------------------------------- |
-| `pnpm dev`              | Start the local development server        |
-| `pnpm test`             | Run tournament logic tests                |
-| `pnpm build`            | Type-check and build the production site  |
-| `pnpm preview`          | Preview the latest local production build |
-| `pnpm freeze -- --help` | Show archive command arguments (`main`)   |
-| `pnpm format:check`     | Check formatting                          |
-| `pnpm lint`             | Run linting                               |
+| Command             | Purpose                                   |
+| ------------------- | ----------------------------------------- |
+| `pnpm dev`          | Start the local development server        |
+| `pnpm test`         | Run tournament logic tests                |
+| `pnpm build`        | Type-check and build the production site  |
+| `pnpm preview`      | Preview the latest local production build |
+| `pnpm format:check` | Check formatting                          |
+| `pnpm lint`         | Run linting                               |
 
 ## Main project locations
 
-| Path                                             | Responsibility                                                   |
-| ------------------------------------------------ | ---------------------------------------------------------------- |
-| `src/components/tournament/ActiveTournament.tsx` | Tournament UI, fixture search, zones, and playoffs               |
-| `src/data/`                                      | CSV parsing, match resolution, standings, and archive validation |
-| `src/data/torneos/registro.json`                 | Index of historical tournaments                                  |
-| `src/data/torneos/archivos/`                     | Frozen tournament snapshots                                      |
-| `src/data/blog/`                                 | News and champion posts in Markdown                              |
-| `scripts/freeze.ts`                              | Command-line archive workflow (retired on `feat/d1`)             |
-| `.env.example`                                   | Required active-tournament environment variables                 |
+| Path                                             | Responsibility                                             |
+| ------------------------------------------------ | ---------------------------------------------------------- |
+| `src/components/tournament/ActiveTournament.tsx` | Tournament UI, fixture search, zones, and playoffs         |
+| `src/data/`                                      | CSV parsing, match resolution, standings, and repositories |
+| `src/data/repositories/d1.ts`                    | D1 repositories: players, clubs, finished tournaments      |
+| `src/data/blog/`                                 | News and champion posts in Markdown                        |
+| `.env.example`                                   | Required active-tournament environment variables           |
 
 ## Before a tournament starts
 
@@ -538,7 +495,6 @@ behind club logos.
 ## After a tournament ends
 
 - [ ] Confirm every match has a final score in the Sheet.
-- [ ] Run `pnpm freeze` (on `main`) and inspect the generated JSON diff.
-- [ ] Commit and push the archive.
-- [ ] Verify the new historical tournament page after deployment.
+- [ ] Finish the tournament in D1 (phase 4; until then it cannot be archived).
+- [ ] Verify the tournament page on `/torneos`.
 - [ ] Create the next active tournament spreadsheet.
