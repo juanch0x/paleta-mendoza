@@ -13,10 +13,7 @@ const failingSources = vi.hoisted(
     categories: { list: () => Promise.reject(new Error("D1_ERROR: detail")) },
     archives: {
       list: async () => [],
-      outlines: async () => [],
-      outlinesOf: async () => [],
       playerSlugs: async () => [],
-      records: async () => [],
     },
     pages: {
       statistics: () => Promise.reject(new Error("D1_ERROR: detail")),

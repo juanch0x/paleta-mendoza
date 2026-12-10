@@ -1,9 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  createInMemoryPublicReads,
-  createInMemoryTournamentRepository,
-} from "../../data/repositories/memory";
+import { createInMemoryPublicReads } from "../../data/repositories/memory";
+import { inMemoryArchives } from "../../tests/in-memory-archives";
 import type { ArchiveRecord, Category } from "../../data/repositories/types";
 import type { ArchivedPareja } from "../../domain/archived-tournament";
 import type { Player } from "../../domain/player";
@@ -89,7 +87,7 @@ const archives = [
 const sources: PublicSources = {
   players: { list: async () => players },
   categories: { list: async () => categories },
-  archives: createInMemoryTournamentRepository(archives),
+  archives: inMemoryArchives(archives),
   pages: createInMemoryPublicReads({ records: archives, players, categories }),
 };
 
@@ -264,9 +262,6 @@ describe("what each page reads", () => {
         ...sources,
         archives: {
           list: refuse,
-          outlines: refuse,
-          outlinesOf: refuse,
-          records: refuse,
           playerSlugs: sources.archives.playerSlugs,
         },
         pages: {

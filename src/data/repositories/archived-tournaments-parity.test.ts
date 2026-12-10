@@ -34,10 +34,8 @@ import {
 } from "./d1";
 import { EXPECTED_PAIR_NAME_CHANGES } from "./expected-pair-name-changes";
 import { jsonArchivedTournamentRepository } from "./json";
-import {
-  createInMemoryPublicReads,
-  createInMemoryTournamentRepository,
-} from "./memory";
+import { inMemoryArchives } from "../../tests/in-memory-archives";
+import { createInMemoryPublicReads } from "./memory";
 import { listStaticClubs } from "./static";
 import type { ArchiveRecord, Category } from "./types";
 
@@ -334,7 +332,7 @@ describe(`ArchivedTournamentRepository parity (JSON and D1, ${hasPreviewPlayers 
         createD1PublicReads(proxy.env.DB)
       );
       memory = sourcesOver(
-        createInMemoryTournamentRepository(fromD1),
+        inMemoryArchives(fromD1),
         createInMemoryPublicReads({ records: fromD1, players, categories })
       );
       paths = (await listOnDemandPaths(d1, {

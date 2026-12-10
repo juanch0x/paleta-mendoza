@@ -4,10 +4,8 @@ import {
   eq,
   exists,
   gt,
-  inArray,
   not,
   notExists,
-  or,
   sql,
   type SQL,
 } from "drizzle-orm";
@@ -544,7 +542,14 @@ export function createD1ArchivedTournamentRepository(
         ...(fecha !== undefined && { fecha }),
         ...(hora !== undefined && { hora }),
         ...(row.nota !== null && { nota: row.nota }),
-        sets: row.sets === null ? [] : (JSON.parse(row.sets) as SetScore[]),
+        // Scores are numbers; a score stored as text ("6") is read as its
+        // number, as the SQL aggregation casts it, so both count it alike.
+        sets:
+          row.sets === null
+            ? []
+            : (JSON.parse(row.sets) as [unknown, unknown][]).map(
+                ([a, b]): SetScore => [Number(a), Number(b)]
+              ),
         a: side(row.sideA),
         b: side(row.sideB),
       };
@@ -610,91 +615,7 @@ export function createD1ArchivedTournamentRepository(
     });
   }
 
-  /**
-   * Outlines of the finished tournaments that match `where`, newest first,
-   * in at most two queries: the tournaments with their first match date (an
-   * indexed `min()` per tournament, no match rows), and, with `withPairs`, the
-   * players of their pairs (only those that match `withPairs.only`, if given).
-   */
-  async function readOutlines(
-    where: SQL,
-    withPairs: false | { only?: SQL }
-  ): Promise<TournamentOutline[]> {
-    const tournamentQuery = db
-      .select({
-        id: tournaments.id,
-        slug: tournaments.slug,
-        name: tournaments.name,
-        // Written out: in a one-table select Drizzle leaves column names
-        // unqualified, so `tournaments.id` would bind to `matches.id`.
-        firstMatch: sql<string | null>`${sql.raw(
-          `(SELECT min("scheduled_at") FROM "matches" WHERE "matches"."tournament_id" = "tournaments"."id")`
-        )}`.as("first_match"),
-      })
-      .from(tournaments)
-      .where(where);
-    const [tournamentRows, pairRows] = withPairs
-      ? await db.batch([
-          tournamentQuery,
-          db
-            .select({
-              tournamentId: pairs.tournamentId,
-              slug1: sql<string>`${player1.slug}`.as("slug_1"),
-              slug2: sql<string>`${player2.slug}`.as("slug_2"),
-            })
-            .from(pairs)
-            .innerJoin(tournaments, eq(tournaments.id, pairs.tournamentId))
-            .innerJoin(player1, eq(player1.id, pairs.player1Id))
-            .innerJoin(player2, eq(player2.id, pairs.player2Id))
-            .where(and(where, withPairs.only))
-            .orderBy(asc(pairs.id)),
-        ])
-      : [await tournamentQuery, []];
-
-    const parejasBy = new Map<number, TournamentOutline["parejas"]>();
-    for (const { tournamentId, slug1, slug2 } of pairRows) {
-      const list = parejasBy.get(tournamentId) ?? [];
-      list.push({ jugadores: [slug1, slug2] });
-      parejasBy.set(tournamentId, list);
-    }
-
-    return tournamentRows
-      .map(row => {
-        // The first match's date, as `tournamentDate` takes it from `fecha`.
-        const fecha = row.firstMatch?.slice(0, 10);
-        const outline: TournamentOutline = {
-          slug: row.slug,
-          nombre: row.name,
-          edition: editionOf(row.name),
-          partidos: fecha ? [{ fecha }] : [],
-          parejas: parejasBy.get(row.id) ?? [],
-        };
-        return { outline, date: fecha };
-      })
-      .sort((a, b) => newestFirst(a.outline, b.outline, a.date, b.date))
-      .map(({ outline }) => outline);
-  }
-
-  /** Whether a pair has the player with this slug. */
-  const pairOf = (playerSlug: string) => {
-    const id = sql<number>`(SELECT ${players.id} FROM ${players} WHERE ${players.slug} = ${playerSlug})`;
-    return or(eq(pairs.player1Id, id), eq(pairs.player2Id, id))!;
-  };
-
   return {
-    async outlines({ withPlayers = false } = {}) {
-      return readOutlines(finished, withPlayers && {});
-    },
-    async outlinesOf(playerSlug) {
-      const played = inArray(
-        tournaments.id,
-        db
-          .select({ id: pairs.tournamentId })
-          .from(pairs)
-          .where(pairOf(playerSlug))
-      );
-      return readOutlines(and(finished, played)!, { only: pairOf(playerSlug) });
-    },
     async playerSlugs() {
       // One indexed lookup per player that stops at the first pair, instead
       // of reading every pair. Written out, for the correlated `players`.
@@ -704,15 +625,6 @@ export function createD1ArchivedTournamentRepository(
         )
       );
       return rows.map(row => row.slug);
-    },
-    async records(slugs) {
-      if (slugs.length === 0) return [];
-      const bySlug = new Map(
-        (await read(and(finished, inArray(tournaments.slug, [...slugs]))!)).map(
-          record => [record.slug, record]
-        )
-      );
-      return slugs.flatMap(slug => bySlug.get(slug) ?? []);
     },
     async list() {
       return (await read(finished))
@@ -739,21 +651,27 @@ export function createD1ArchivedTournamentRepository(
 }
 
 /**
- * The only SQLite-specific SQL of the public reads, isolated here so a
- * Postgres adapter changes these three and nothing else. `matches.sets` is a
+ * The SQLite-specific SQL functions of the public reads, isolated here. A
+ * Postgres adapter replaces these three, and also `batchRows` (see there)
+ * and the date handling in `toOutlines` (pg returns `Date` for timestamp
+ * columns, not ISO text to slice). `matches.sets` is a
  * JSON text array of [a, b] set scores, and `scheduled_at` ISO text
  * ("YYYY-MM-DDTHH:MM"). With Postgres types (jsonb, timestamp):
  * - setsWonByA: (SELECT count(*) FROM jsonb_array_elements(sets) s
- *   WHERE (s->>0)::int > (s->>1)::int)
+ *   WHERE CAST(s->>0 AS INTEGER) > CAST(s->>1 AS INTEGER))
  * - setsPlayed: coalesce(jsonb_array_length(sets), 0)
  * - yearOf: CAST(EXTRACT(YEAR FROM x) AS INTEGER)
  * Date comparisons (`since <= scheduled_at`) are plain comparisons: ISO text
  * orders as dates do, and date/timestamp columns compare natively.
  */
 const SQLITE = {
-  /** Sets side a won: a set goes to side a only when it scored more. */
+  /**
+   * Sets side a won: a set goes to side a only when it scored more. Scores
+   * are cast: SQLite ranks any text above any integer, so a score stored as
+   * text ("6") would otherwise beat 10.
+   */
   setsWonByA: (sets: string) =>
-    `(SELECT count(*) FROM json_each(${sets}) WHERE json_extract(json_each.value, '$[0]') > json_extract(json_each.value, '$[1]'))`,
+    `(SELECT count(*) FROM json_each(${sets}) WHERE CAST(json_extract(json_each.value, '$[0]') AS INTEGER) > CAST(json_extract(json_each.value, '$[1]') AS INTEGER))`,
   /** Sets played; none for an unscored match. */
   setsPlayed: (sets: string) => `coalesce(json_array_length(${sets}), 0)`,
   /** The year of an ISO date or date-time, as an integer. */
@@ -910,19 +828,35 @@ const toOutlines = (rows: readonly OutlineRow[]): TournamentOutline[] =>
       nombre: row.name,
       edition: editionOf(row.name),
       partidos: fecha ? [{ fecha }] : [],
-      parejas: [],
     }));
 
 const CATEGORIES = sql`SELECT id, name, sort_order AS "sortOrder" FROM categories ORDER BY sort_order`;
 
 const dialect = new SQLiteSyncDialect();
 
+/** The most parameters D1 binds to one statement. */
+export const D1_MAX_BOUND_PARAMETERS = 100;
+
+/**
+ * Fails loudly before D1 would reject a statement for binding too many
+ * parameters (`annualFigures` binds one per tournament slug, plus the
+ * category), so the cause is named instead of a generic D1 error.
+ */
+export function assertBindable(count: number): void {
+  if (count > D1_MAX_BOUND_PARAMETERS)
+    throw new Error(
+      `A D1 statement can bind at most ${D1_MAX_BOUND_PARAMETERS} parameters; this one has ${count}.`
+    );
+}
+
 /**
  * Runs `queries` in one D1 round trip (`D1Database.batch`) and returns each
  * one's rows as objects. Drizzle's own `db.batch` cannot bind parameters of
  * raw `sql` queries (0.45), so they are compiled here. D1-specific: a
- * Postgres adapter would run the same queries in one transaction or
- * pipeline instead.
+ * Postgres adapter runs the same queries in one REPEATABLE READ
+ * transaction, so they read one snapshot as a D1 batch does. The
+ * statistics guess relies on that: its figures and the outlines the page
+ * checks them against must come from the same data.
  */
 async function batchRows<T extends unknown[]>(
   database: D1Database,
@@ -931,6 +865,7 @@ async function batchRows<T extends unknown[]>(
   const results = await database.batch(
     queries.map(query => {
       const { sql: text, params } = dialect.sqlToQuery(query);
+      assertBindable(params.length);
       return database.prepare(text).bind(...params);
     })
   );

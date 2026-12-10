@@ -3,7 +3,6 @@ import type { PlatformProxy } from "wrangler";
 
 import { createMigratedLocalD1 } from "../../tests/local-d1";
 import { createD1ArchivedTournamentRepository } from "./d1";
-import { createInMemoryTournamentRepository } from "./memory";
 
 // Fixtures are written with plain SQL (not through the import under test).
 // Tournament 1 (Agosto) and 3 (Octubre) are finished, 2 is in progress and 4
@@ -301,124 +300,15 @@ describe("D1 ArchivedTournamentRepository", () => {
     expect(await repository.summary("clausura-regatas-2027")).toBeUndefined();
   });
 
-  const villaEmiliaOutline = {
-    slug: "clausura-villa-emilia-2026",
-    nombre: "Clausura · Villa Emilia",
-    edition: "Clausura",
-    partidos: [{ fecha: "2026-10-19" }],
-  };
-  const regatasOutline = {
-    slug: "clausura-regatas-2026",
-    nombre: "Clausura · Regatas",
-    edition: "Clausura",
-    partidos: [{ fecha: "2026-08-27" }],
-  };
-
-  it("outlines the finished tournaments with their first match date, newest first, in one query", async () => {
-    const { db, calls } = counted(proxy.env.DB);
-
-    const outlines = await createD1ArchivedTournamentRepository(db).outlines();
-
-    expect(calls()).toBe(1);
-    expect(outlines).toEqual([
-      { ...villaEmiliaOutline, parejas: [] },
-      { ...regatasOutline, parejas: [] },
-    ]);
-  });
-
-  it("outlines the finished tournaments with the players of every pair in two queries", async () => {
-    const { db, calls } = counted(proxy.env.DB);
-
-    const outlines = await createD1ArchivedTournamentRepository(db).outlines({
-      withPlayers: true,
-    });
-
-    expect(calls()).toBe(2);
-    expect(outlines).toEqual([
-      {
-        ...villaEmiliaOutline,
-        parejas: [
-          { jugadores: ["ana-diaz", "beto-paz"] },
-          { jugadores: ["caro-sosa", "dani-gil"] },
-        ],
-      },
-      {
-        ...regatasOutline,
-        parejas: [
-          { jugadores: ["beto-paz", "ana-diaz"] },
-          { jugadores: ["dani-gil", "caro-sosa"] },
-        ],
-      },
-    ]);
-  });
-
-  it("outlines a finished tournament without matches with no date, last", async () => {
-    await proxy.env.DB.prepare(
-      "UPDATE tournaments SET status = 'finished' WHERE id = 4"
-    ).run();
-    const outlines = await createD1ArchivedTournamentRepository(
-      proxy.env.DB
-    ).outlines();
-    await proxy.env.DB.prepare(
-      "UPDATE tournaments SET status = 'draft' WHERE id = 4"
-    ).run();
-
-    expect(outlines.at(-1)).toEqual({
-      ...regatasOutline,
-      slug: "clausura-regatas-2027",
-      partidos: [],
-      parejas: [],
-    });
-  });
-
-  it("outlines only the finished tournaments a player played, with that player's pairs", async () => {
-    const repository = createD1ArchivedTournamentRepository(proxy.env.DB);
-
-    expect(await repository.outlinesOf("ana-diaz")).toEqual([
-      {
-        ...villaEmiliaOutline,
-        parejas: [{ jugadores: ["ana-diaz", "beto-paz"] }],
-      },
-      { ...regatasOutline, parejas: [{ jugadores: ["beto-paz", "ana-diaz"] }] },
-    ]);
-    expect(await repository.outlinesOf("nadie")).toEqual([]);
-  });
-
-  it("reads full records only for the slugs asked, in the order given", async () => {
-    const repository = createD1ArchivedTournamentRepository(proxy.env.DB);
-    const list = await repository.list();
-    const bySlug = (slug: string) => list.find(t => t.slug === slug);
-
-    expect(
-      await repository.records([
-        "clausura-regatas-2026",
-        "apertura-villa-emilia-2027",
-        "clausura-regatas-2027",
-        "nadie",
-        "clausura-villa-emilia-2026",
-      ])
-    ).toEqual([
-      bySlug("clausura-regatas-2026"),
-      bySlug("clausura-villa-emilia-2026"),
-    ]);
-    expect(await repository.records([])).toEqual([]);
-  });
-
-  it("reads outlines and records as the in-memory repository does over the list", async () => {
+  it("lists as playerSlugs every player of a pair in the finished list", async () => {
     const d1 = createD1ArchivedTournamentRepository(proxy.env.DB);
-    const memory = createInMemoryTournamentRepository(await d1.list());
-    const slugs = ["clausura-villa-emilia-2026", "clausura-regatas-2026"];
+    const played = new Set(
+      (await d1.list()).flatMap(record =>
+        record.parejas.flatMap(pareja => pareja.jugadores)
+      )
+    );
 
-    expect(await d1.outlines()).toEqual(await memory.outlines());
-    expect(await d1.outlines({ withPlayers: true })).toEqual(
-      await memory.outlines({ withPlayers: true })
-    );
-    for (const slug of ["ana-diaz", "beto-paz", "caro-sosa", "dani-gil"])
-      expect(await d1.outlinesOf(slug)).toEqual(await memory.outlinesOf(slug));
-    expect(await d1.records(slugs)).toEqual(await memory.records(slugs));
-    expect((await d1.playerSlugs()).sort()).toEqual(
-      (await memory.playerSlugs()).sort()
-    );
+    expect((await d1.playerSlugs()).sort()).toEqual([...played].sort());
   });
 
   it("lists the players who played a finished tournament, not one only in progress", async () => {

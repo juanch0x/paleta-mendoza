@@ -190,7 +190,10 @@ function rankRows(filas: AnnualTableRow[]): void {
   filas.sort(
     (a, b) =>
       compareTableFigures(a, b) ||
-      a.player.nombreOficial.localeCompare(b.player.nombreOficial, "es")
+      a.player.nombreOficial.localeCompare(b.player.nombreOficial, "es") ||
+      // Same figures and name: the slug decides, so every store's row order
+      // gives the same table.
+      (a.player.id < b.player.id ? -1 : a.player.id > b.player.id ? 1 : 0)
   );
   let ranked = 0;
   let previous: AnnualTableRow | undefined;
@@ -206,7 +209,7 @@ function rankRows(filas: AnnualTableRow[]): void {
 }
 
 /** The last match date over every tournament; undefined when none is dated. */
-export function latestEndDate(
+function latestEndDate(
   tournaments: readonly ArchivedTournament[]
 ): string | undefined {
   let latest: string | undefined;
