@@ -17,6 +17,14 @@ import {
   type PairRecord,
 } from "../../domain/player-record";
 import { publicPlayers } from "../../domain/public-profile";
+import {
+  listOnDemandPaths,
+  listPublicPlayers,
+  resolveProfilePage,
+  resolveStatisticsPage,
+  type PublicSources,
+} from "../../server/public/pages";
+import { inMemoryArchives } from "../../tests/in-memory-archives";
 import { createMigratedLocalD1 } from "../../tests/local-d1";
 import {
   createD1ArchivedTournamentRepository,
@@ -30,6 +38,7 @@ import { createInMemoryPublicReads } from "./memory";
 import type {
   ArchiveRecord,
   Category,
+  ProfileReads,
   PublicPageReads,
   SitemapReads,
 } from "./types";
@@ -472,6 +481,124 @@ describe.each(ADAPTERS)("public page reads: %s", (_, adapter) => {
         publicPlayers(players, records).map(player => player.id)
       );
     });
+  });
+});
+
+// The pages, end to end over the fixtures: the player, profile, statistics
+// and sitemap pages read outlines and then only the records of the period
+// shown (issue 16). Over D1 every page of the sitemap must come out as over
+// the in-memory reference, and its figures as the domain gives them from the
+// tournaments in full (`buildPlayerStats`, `buildAnnualTables`).
+describe("the public player and statistics pages over D1", () => {
+  const sourcesOver = (
+    archives: PublicSources["archives"],
+    pages: PublicSources["pages"]
+  ): PublicSources => ({
+    players: { list: async () => players },
+    categories: { list: async () => categories },
+    archives,
+    pages,
+  });
+  let d1: PublicSources;
+  let memory: PublicSources;
+  let paths: string[];
+
+  const resolve = (sources: PublicSources, path: string) => {
+    const [section, first, ...rest] = path.split("/").filter(Boolean);
+    return section === "jugadores"
+      ? first === undefined
+        ? listPublicPlayers(sources)
+        : resolveProfilePage(sources, {
+            id: first,
+            periodo: rest.join("/") || undefined,
+          })
+      : resolveStatisticsPage(
+          sources,
+          [first, ...rest].filter(Boolean).join("/") || undefined,
+          { published: true }
+        );
+  };
+
+  beforeAll(async () => {
+    d1 = sourcesOver(
+      createD1ArchivedTournamentRepository(proxy.env.DB),
+      createD1PublicReads(proxy.env.DB)
+    );
+    memory = sourcesOver(inMemoryArchives(records), reference);
+    paths = (await listOnDemandPaths(d1, {
+      statisticsPublished: true,
+    })) as string[];
+  });
+
+  it("lists the same players and sitemap paths as the reference", async () => {
+    expect(await listPublicPlayers(d1)).toEqual(
+      await listPublicPlayers(memory)
+    );
+    expect(paths).toEqual(
+      await listOnDemandPaths(memory, { statisticsPublished: true })
+    );
+    // Every kind of page is in the sitemap: the player list, profiles with
+    // their period pages, and statistics with their category and period pages.
+    expect(paths).toEqual(
+      expect.arrayContaining([
+        "/jugadores/",
+        "/jugadores/ana/",
+        "/jugadores/ana/2025/",
+        "/estadisticas/",
+        "/estadisticas/tercera/",
+        "/estadisticas/tercera/2026/apertura/",
+      ])
+    );
+  });
+
+  it("resolves every profile and statistics page of the sitemap as the reference and the domain do", async () => {
+    // A player's period pages share one profile read, as in a request.
+    const profiles = new Map<string, Promise<ProfileReads>>();
+    const shared: PublicSources = {
+      ...d1,
+      pages: {
+        ...d1.pages,
+        profile: slug => {
+          if (!profiles.has(slug)) profiles.set(slug, d1.pages.profile(slug));
+          return profiles.get(slug)!;
+        },
+      },
+    };
+    const pages = await Promise.all(paths.map(path => resolve(shared, path)));
+    const kinds = new Set<string>();
+    for (const [i, path] of paths.entries()) {
+      const page = pages[i];
+      expect(page, path).not.toMatchObject({ kind: "not-found" });
+      expect(page, path).toEqual(await resolve(memory, path));
+      // A profile's figures, aggregated per pair, are the record the
+      // tournaments in full give.
+      if (page && "kind" in page && page.kind === "profile") {
+        kinds.add(page.kind);
+        const torneos = page.view.torneos.map(
+          ({ slug }) => records.find(record => record.slug === slug)!
+        );
+        const [whole] = buildPlayerStats([page.player], torneos, categories);
+        expect(page.stats, path).toEqual({
+          titulos: whole.titulos,
+          subcampeonatos: whole.subcampeonatos,
+          historial: whole.historial,
+        });
+      }
+      // A statistics page's tables, aggregated in the store, are the ones
+      // the tournaments in full give.
+      if (page && "kind" in page && page.kind === "statistics") {
+        kinds.add(page.kind);
+        const torneos = page.view.torneos.map(
+          ({ slug }) => records.find(record => record.slug === slug)!
+        );
+        expect(page.tables, path).toEqual(
+          buildAnnualTables(players, torneos, categories).filter(
+            table => table.categoria === page.categoria
+          )
+        );
+      }
+    }
+    expect([...kinds].sort()).toEqual(["profile", "statistics"]);
   });
 });
 

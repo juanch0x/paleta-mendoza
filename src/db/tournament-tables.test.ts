@@ -283,9 +283,33 @@ describe("stages, tournaments, pairs and matches (migrated local D1)", () => {
         await expect(run(sql)).rejects.toThrow(/FOREIGN KEY constraint failed/);
       }
     });
+
+    // Replaces the archive rule that every pair has two registered players.
+    it("refuses a pair without two players", async () => {
+      for (const sql of [
+        "INSERT INTO pairs (tournament_id, category_id, player_1_id, player_2_id) VALUES (2, 'cuarta', NULL, 6)",
+        "INSERT INTO pairs (tournament_id, category_id, player_1_id, player_2_id) VALUES (2, 'cuarta', 5, NULL)",
+        "INSERT INTO pairs (tournament_id, category_id, player_1_id) VALUES (2, 'cuarta', 5)",
+      ]) {
+        await expect(run(sql)).rejects.toThrow(/NOT NULL constraint failed/);
+      }
+    });
   });
 
   describe("matches", () => {
+    // Replaces the archive rule that every category is an official one.
+    it("refuses an unknown category", async () => {
+      await expect(
+        run(
+          matchInsert({
+            category_id: "quinta",
+            side_a_pair_id: null,
+            side_b_pair_id: null,
+          })
+        )
+      ).rejects.toThrow(/FOREIGN KEY constraint failed/);
+    });
+
     it("refuses a side that is a pair of another tournament or category", async () => {
       // Pair 3 is in tournament 2; pair 4 is in Cuarta.
       for (const side of [3, 4]) {
