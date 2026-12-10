@@ -82,7 +82,7 @@ export function editionOf(name: string): string {
 }
 
 /**
- * The scope line of a tournament, as `freeze` derived it: "Fase de grupos y
+ * The scope line of a tournament: "Fase de grupos y
  * playoffs" when any match is not a group match, else "Fase de grupos".
  */
 export function tournamentScope(tournament: {

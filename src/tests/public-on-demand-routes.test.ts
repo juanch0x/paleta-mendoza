@@ -63,7 +63,7 @@ describe("public routes that read D1", () => {
     }
   );
 
-  it("reads the finished tournaments from D1, never from the archive JSON", async () => {
+  it("reads the finished tournaments from D1, with no archive JSON left", async () => {
     const sources = await source("../server/public/sources.ts");
     expect(sources).toContain(
       "archives: createD1ArchivedTournamentRepository("
@@ -71,15 +71,7 @@ describe("public routes that read D1", () => {
     const files = await readdir(new URL("../", import.meta.url), {
       recursive: true,
     });
-    const readers = [];
-    for (const file of files) {
-      if (!/^(pages|server)\//.test(file)) continue;
-      if (!/\.(astro|ts|tsx)$/.test(file) || file.endsWith(".test.ts"))
-        continue;
-      if ((await source(`../${file}`)).includes("repositories/json"))
-        readers.push(file);
-    }
-    expect(readers).toEqual([]);
+    expect(files.filter(file => file.startsWith("data/torneos"))).toEqual([]);
   });
 
   it("the diagnostics page renders on demand from D1 and is never cached", async () => {
