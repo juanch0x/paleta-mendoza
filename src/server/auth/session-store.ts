@@ -44,6 +44,19 @@ export type StoredSession = {
   ban: { banned: boolean; expiresAt: Date | null };
 };
 
+/**
+ * Whether a user's ban (the admin plugin's `banned` and `banExpires`) is in
+ * force: banned with no end date, or an end date still ahead. Both session
+ * reads (this one and Better Auth's, ./session.ts) refuse such a user.
+ */
+export function isBanInForce(
+  ban: { banned?: boolean | null; expiresAt?: Date | null },
+  now = Date.now()
+): boolean {
+  if (ban.banned !== true) return false;
+  return !ban.expiresAt || new Date(ban.expiresAt).getTime() > now;
+}
+
 /** Where sessions are read from. Only the lookup by token is needed. */
 export interface SessionStore {
   findByToken(token: string): Promise<StoredSession | undefined>;
@@ -182,8 +195,7 @@ export async function readSessionQuickly(
   // Defence in depth: banning (`banUser`) deletes the user's sessions, but a
   // session that somehow survived a ban still in force is refused here.
   // Not handed to Better Auth: its `getSession` does not check bans.
-  const { ban } = found;
-  if (ban.banned && (!ban.expiresAt || ban.expiresAt.getTime() > now)) {
+  if (isBanInForce(found.ban, now)) {
     return { status: "anonymous", headers: new Headers() };
   }
   const expiresAt = found.expiresAt.getTime();

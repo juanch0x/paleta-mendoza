@@ -1,4 +1,5 @@
 import type { Auth } from "./create-auth";
+import { isBanInForce } from "./session-store";
 
 /** The signed-in user as the admin pages see it (`Astro.locals.admin`). */
 export type SignedInUser = {
@@ -23,8 +24,9 @@ export type SessionLookup =
  * Reads the session of a request from its cookie, through Better Auth. Every
  * read looks up the session row (no cookie cache), so a revoked session
  * stops working at once; banning a user (`banUser`) deletes their sessions.
- * Better Auth's read does not check bans itself: the admin middleware's
- * quick read (./session-store.ts) also refuses a still-banned user.
+ * Better Auth's read does not check bans, so a user whose ban is still in
+ * force is refused here (`anonymous`), as in the quick read
+ * (./session-store.ts), in case a session of theirs survived.
  */
 export async function readSession(
   auth: Auth,
@@ -36,7 +38,10 @@ export async function readSession(
   });
   if (!response) return { status: "anonymous", headers };
 
-  const { id, name, email, role } = response.user;
+  const { id, name, email, role, banned, banExpires } = response.user;
+  if (isBanInForce({ banned, expiresAt: banExpires })) {
+    return { status: "anonymous", headers };
+  }
   return {
     status: "signed-in",
     user: { id, name, email, role: role ?? null },

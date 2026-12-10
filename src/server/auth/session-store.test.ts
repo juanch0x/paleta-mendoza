@@ -28,6 +28,12 @@ import {
 
 // The session read without Better Auth must answer exactly as Better Auth
 // would, or hand the request to Better Auth. Real sessions on a local D1.
+// `lookupSession` (./worker.ts) runs with the Worker env filled with the
+// test database and secret.
+
+const env = vi.hoisted(() => ({}) as Record<string, unknown>);
+vi.mock("cloudflare:workers", () => ({ env }));
+const { lookupSession } = await import("./worker");
 
 let testAuth: TestAuth;
 let counter = 0;
@@ -36,6 +42,8 @@ const freshIp = () => `198.51.100.${100 + ++counter}`;
 
 beforeAll(async () => {
   testAuth = await createTestAuth();
+  env.DB = testAuth.db;
+  env.BETTER_AUTH_SECRET = TEST_SECRET;
 }, 60_000);
 
 afterAll(async () => {
@@ -271,8 +279,37 @@ describe("bans (defence in depth: banUser already deletes the sessions)", () => 
       status: "anonymous",
       headers: new Headers(),
     });
-    // Better Auth's own read would have let it in.
-    expect((await betterAuth(cookie)).status).toBe("signed-in");
+    // Better Auth's getSession lets it in; our wrapper of it refuses it too.
+    const raw = await testAuth
+      .make()
+      .auth.api.getSession({ headers: new Headers({ Cookie: cookie }) });
+    expect(raw?.user.banned).toBe(true);
+    expect((await betterAuth(cookie)).status).toBe("anonymous");
+  });
+
+  it("refuses it on the Better Auth fallback too (a don't-remember or cookie-cache cookie)", async () => {
+    const names = sessionCookieNames(true);
+    const extras = [`${names.dontRemember}=x`, `${names.sessionData}=stale`];
+
+    // Control: without a ban, the same requests go through the fallback and sign in.
+    const { cookie: unbanned } = await signedInCookie();
+    for (const extra of extras) {
+      const request = new Request(`${ORIGIN}/admin`, {
+        headers: { Cookie: `${unbanned}; ${extra}` },
+      });
+      expect((await quick(`${unbanned}; ${extra}`)).status).toBe(
+        "needs-better-auth"
+      );
+      expect((await lookupSession(request)).status).toBe("signed-in");
+    }
+
+    const cookie = await banWithLiveSession(null);
+    for (const extra of extras) {
+      const request = new Request(`${ORIGIN}/admin`, {
+        headers: { Cookie: `${cookie}; ${extra}` },
+      });
+      expect((await lookupSession(request)).status).toBe("anonymous");
+    }
   });
 
   it("refuses a ban that has not expired yet", async () => {
