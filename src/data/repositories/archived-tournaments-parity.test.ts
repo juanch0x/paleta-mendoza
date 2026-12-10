@@ -37,7 +37,7 @@ import { jsonArchivedTournamentRepository } from "./json";
 import { inMemoryArchives } from "../../tests/in-memory-archives";
 import { createInMemoryPublicReads } from "./memory";
 import { listStaticClubs } from "./static";
-import type { ArchiveRecord, Category } from "./types";
+import type { ArchiveRecord, Category, ProfileReads } from "./types";
 
 // The real players live only in D1. Where the gitignored copy of the preview
 // database's clubs and players exists (README, "Players"), the test loads it.
@@ -350,25 +350,41 @@ describe(`ArchivedTournamentRepository parity (JSON and D1, ${hasPreviewPlayers 
       expect(paths.length).toBeGreaterThan(players.length);
     });
 
+    // The cost is local D1 round trips (about 7 ms each, one per page). A
+    // player's period pages share one profile read, and the pages resolve
+    // concurrently, so the test stays well under the default timeout on CI.
     it("resolves every profile and statistics page of the sitemap as the whole list does", async () => {
-      for (const path of paths) {
+      const profiles = new Map<string, Promise<ProfileReads>>();
+      const shared: PublicSources = {
+        ...d1,
+        pages: {
+          ...d1.pages,
+          profile: slug => {
+            if (!profiles.has(slug)) profiles.set(slug, d1.pages.profile(slug));
+            return profiles.get(slug)!;
+          },
+        },
+      };
+      const resolve = (sources: PublicSources, path: string) => {
         const [section, first, ...rest] = path.split("/").filter(Boolean);
-        const resolve = (sources: PublicSources) =>
-          section === "jugadores"
-            ? first === undefined
-              ? listPublicPlayers(sources)
-              : resolveProfilePage(sources, {
-                  id: first,
-                  periodo: rest.join("/") || undefined,
-                })
-            : resolveStatisticsPage(
-                sources,
-                [first, ...rest].filter(Boolean).join("/") || undefined,
-                { published: true }
-              );
-        const page = await resolve(d1);
+        return section === "jugadores"
+          ? first === undefined
+            ? listPublicPlayers(sources)
+            : resolveProfilePage(sources, {
+                id: first,
+                periodo: rest.join("/") || undefined,
+              })
+          : resolveStatisticsPage(
+              sources,
+              [first, ...rest].filter(Boolean).join("/") || undefined,
+              { published: true }
+            );
+      };
+      const pages = await Promise.all(paths.map(path => resolve(shared, path)));
+      for (const [i, path] of paths.entries()) {
+        const page = pages[i];
         expect(page, path).not.toMatchObject({ kind: "not-found" });
-        expect(page, path).toEqual(await resolve(memory));
+        expect(page, path).toEqual(await resolve(memory, path));
         // A profile's figures, aggregated per pair, are the record the
         // tournaments in full give.
         if (page && "kind" in page && page.kind === "profile") {
