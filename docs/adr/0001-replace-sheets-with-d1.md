@@ -19,8 +19,14 @@ Data model diagram: https://claude.ai/artifact/HYV5QUkt16qUSHw2yzN9ZC
   - **Stats, profiles and the sitemap aggregate in SQL.** Each page makes one D1 batch that returns per-player figures (about 20 rows), not match rows. Decoding D1 rows and mapping them in the Worker was most of the CPU, and with reads in JavaScript it grew with every tournament (a projected 31–43 ms for a profile at 50 tournaments). With SQL, the pages measure 3–4 ms p50 and at most 6.6 ms p90, and barely grow.
   - **The live tournament (phase 4) caches its polled endpoint for 15–30 s,** so many viewers cost one D1 read per interval instead of one per viewer.
 - **Portability:** we may leave D1 for Postgres (for example Supabase) if the free tier stops fitting. Pages and the domain depend only on repository interfaces (`src/data/repositories/types.ts`). D1 and SQLite specifics stay inside the D1 adapter; its SQL is portable except for a small, documented `SQLITE` helper. A contract suite runs the same tests on every adapter, with an in-memory reference implementation.
-- **Auth:** HTTP Basic Auth (admin email plus the Worker secret `ADMIN_PASSWORD`) identifies the admin, and the `admins`, `tournament_operators` and `unofficial_operators` tables decide what each person can do. The identity step is pluggable (`IdentityResolver`), so it can be replaced without touching the permission lookup. Previews get no default password.
-  - Cloudflare Access (email codes) was the plan, and is deferred to v2: Zero Trust asks for a payment card even on the Free plan (owner, 2026-12-04, issue 04). Operator login is decided in phase 4.
+- **Auth:** Better Auth, with email and password (owner, 2026-12-10; issues 18 and 19). It replaces the interim HTTP Basic Auth (`ADMIN_PASSWORD`, `IdentityResolver`), which is deleted. We chose it for three reasons:
+  - **Portability.** Its tables (users, accounts, sessions, verification tokens, rate limits) live in our own database through its Drizzle adapter, which supports SQLite, Postgres and MySQL. If we leave D1 (for example for Supabase), auth moves with the data. The adapter provider is set in one place, and D1 specifics stay in adapters, as for the rest of the data layer.
+  - **No coupling to Cloudflare.** Login is plain application code and does not depend on a Cloudflare product.
+  - **No extra service.** There is no hosted identity provider, and no email provider.
+- **Accounts and roles:** sign-up is disabled. The owner is the only admin (the admin plugin's `role`); an admin account is created or recovered only by a local script the owner runs in their own terminal, which prints a one-time link. The admin creates operators in the admin panel with a name and an email. The system issues a one-time "set your password" link, valid for 72 hours, which the admin sends by WhatsApp; the system sends no email. A forgotten password is handled the same way: the admin regenerates the link, which replaces the password with a random one and revokes the user's sessions at once. Operators are never deleted, only deactivated (a reversible ban that revokes their sessions), so authorship history survives.
+  - Passwords: at least 8 characters, no complexity rules. They are hashed with WebCrypto PBKDF2 instead of Better Auth's default scrypt, which is too CPU-heavy for the Free plan's 10 ms limit.
+  - Sessions last 30 days and slide with use; logout ends the session. Login attempts are limited to 5 per minute per IP, stored in the database, because Worker memory is not shared across isolates.
+  - Which tournaments an operator may run is phase 4a (many-to-many, assigned from the tournament side). Previews get no default password.
 - **Store relational, read as a document.** The API returns a whole tournament as one JSON in the shape the domain code already uses, so `resolver.ts` and `standings.ts` don't change.
 - **Federation and unofficial tournaments are separate tables.** They follow different rules: official categories versus free per-event categories, a fixed scoring versus scoring per category, and official rankings versus none. With separate tables, an unofficial result cannot leak into a federation ranking. Both share the `players` registry and the domain engine.
 - **Everything moves to D1, including players.** The per-player JSON files, the archived tournament JSON files and the `freeze` script are removed. A finished tournament is a row with `status = finished`. The Sheets code (`csv.ts`, the `sheet` source, `freeze`) is deleted once the archives and Núcleo GYE are imported and pass a parity test (the same standings and stats from JSON and from D1).
@@ -36,7 +42,7 @@ Shared:
 - `players`: `id` INTEGER PK, `slug` UNIQUE, `name` (full name), `club_id` NULL FK.
 - `player_categories`: `player_id`, `since` (date), `category_id`, with PK (`player_id`, `since`). A promotion or demotion is derived by comparing `sort_order` with the previous row.
 - `player_positions`: `player_id`, `year`, `position` (`delantero` | `zaguero`), with PK (`player_id`, `year`). It holds one position per season.
-- `admins`: `email` PK.
+- Auth tables: Better Auth's `user` (with the admin plugin's `role`, `banned`, `ban_reason`, `ban_expires`), `account`, `session`, `verification` and `rate_limit`, generated as Drizzle schema and migrated like any other table. They replace `admins` (`email` PK), which issue 18 drops.
 
 Federation:
 
@@ -50,7 +56,7 @@ Federation:
   - Each side is a pair or NULL (to be defined). It uses a composite FK (side, `tournament_id`, `category_id`) to `pairs`.
   - `CHECK`s: the sides differ, sets require both sides, `sets` is a JSON array, `scheduled_at` matches its pattern, and the `grupo` stage requires a zone.
   - `version` guards live scoring against lost updates: an update applies only if the version is unchanged.
-- `tournament_operators`: `email`, `tournament_id`, `expires_at`.
+- `tournament_operators`: `email`, `tournament_id`, `expires_at`. To be redesigned in phase 4a as a many-to-many between tournaments and Better Auth users (the same operator works sequential tournaments), assigned from the tournament side.
 
 Unofficial:
 
@@ -98,7 +104,7 @@ Cross-cutting rules:
 - **Walkover or retirement:** the winner gets the maximum score of the scoring (12-0 12-0, 21-0), and it counts as played. This is the federation rule; there is no walkover field.
 - **A player substitution** is written in the match `note`, not as a pair edit.
 - **Courts** are not modelled. Every Mendoza club has one court.
-- **Operator login:** the session lasts the whole tournament, and the operator logs in the day before.
+- **Operator login:** the session lasts the whole tournament (30 days, sliding), and the operator logs in the day before.
 - **Rollout:** there is no Sheets backup. Before March, a dress rehearsal replays an archived tournament through the operator screens on the preview database, ideally with the real operator. If something fails on the day, the admin loads from a phone. The UI is mobile first.
 - **Backups:** run `wrangler d1 export` before every schema migration, and a weekly export, on top of D1's 7-day Time Travel.
 
@@ -108,6 +114,10 @@ Cross-cutting rules:
 - **Supabase:** rejected for now. Free projects pause after 7 idle days, which would happen during every recess. It stays the main fallback if D1's free limits stop fitting, which is why the data layer is kept portable.
 - **A stored aggregate, or a per-isolate memo, for stats:** rejected (issue 16). A stored aggregate can drift from the matches. A memo helps little at our traffic, because most requests land on a cold isolate. Aggregating in SQL kept D1 the single source of truth and fit the CPU limit.
 - **Workers Paid ($5/month):** not needed so far. It lifts both the CPU limit and the daily read limit, and stays the last resort if the free tier stops fitting.
+- **Cloudflare Access (email one-time codes):** rejected (it was the first plan, issue 04). It couples login to a Cloudflare product, so auth would not move with the data if we left D1, and Zero Trust asks for a payment card even on the Free plan (owner, 2026-12-04).
+- **Keeping HTTP Basic Auth:** rejected. It was an interim login with one shared password, no logout, no rate limiting and no way to give operators their own accounts.
+- **Better Auth's default scrypt hashing:** rejected. It is CPU-heavy against the Free plan's 10 ms CPU limit; PBKDF2 runs natively in WebCrypto.
+- **Emailing the set-password link:** rejected. It needs an email provider; the admin sends the link by WhatsApp instead.
 - **Prisma:** rejected. Prisma Migrate for D1 is early access, and migrations are central here.
 - **A season table for scoring, or validity columns on categories:** rejected (YAGNI). Each tournament stores its own scoring, and adding a category is an `INSERT`.
 - **A `final_summary` snapshot at finish:** rejected. It can be backfilled with the current code on the day a rule changes.
