@@ -24,6 +24,7 @@ import {
   resolveStatisticsPage,
   type PublicSources,
 } from "../../server/public/pages";
+import { listArchivePlayerProblems } from "../../server/public/archive-player-problems";
 import { inMemoryArchives } from "../../tests/in-memory-archives";
 import { createMigratedLocalD1 } from "../../tests/local-d1";
 import {
@@ -599,6 +600,23 @@ describe("the public player and statistics pages over D1", () => {
       }
     }
     expect([...kinds].sort()).toEqual(["profile", "statistics"]);
+  });
+
+  // The diagnostic on /admin/jugadores, over the D1 sources: it looks the
+  // pair's players up by slug in the player list, so it must read slugs,
+  // not integer ids, from the D1 adapter.
+  it("reports hugo, Tercera, in Agosto's Cuarta pair as below his official category", async () => {
+    const problems = await listArchivePlayerProblems(d1);
+    expect(problems).toEqual([
+      {
+        slug: "agosto",
+        nombre: "Apertura · Regatas",
+        problems: [
+          "la pareja 14 tiene a hugo jugando en Cuarta, por debajo de su categoría oficial Tercera al 2026-08-10.",
+        ],
+      },
+    ]);
+    expect(problems).toEqual(await listArchivePlayerProblems(memory));
   });
 });
 
