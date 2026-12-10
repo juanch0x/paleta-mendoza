@@ -1,9 +1,10 @@
 /**
  * The finish checks: what a tournament must satisfy before it counts as
  * finished. Every match has a complete result under the tournament's
- * scoring, and every category has a final. Pure: the archive import runs
- * them on each archived tournament, and phase 4 runs them when the admin
- * finishes a live tournament.
+ * scoring, and every category has a final. Pure: phase 4 runs them when
+ * the admin finishes a tournament or edits a finished one. They replace the
+ * score and final rules of the archive validation, deleted with the archive
+ * JSON (issue 17).
  */
 
 import { parseSets, type ScoringRule } from "./parse-sets.js";
@@ -12,7 +13,7 @@ export type FinishCheckMatch = {
   id: string;
   categoria: string;
   fase: string;
-  /** `[a, b]` points per set, as the archives and `matches.sets` store them. */
+  /** `[a, b]` points per set, as `matches.sets` stores them. */
   sets: readonly unknown[];
 };
 

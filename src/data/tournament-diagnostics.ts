@@ -171,7 +171,7 @@ export function diagnoseTournamentSheets(
 
 /**
  * The live tournament keeps working with unregistered names; they are only
- * surfaced so the organizer can fix them before the freeze step rejects them.
+ * surfaced so the organizer can fix them before the tournament is finished.
  */
 function warnUnknownPlayers(
   grid: SheetGrid | undefined,

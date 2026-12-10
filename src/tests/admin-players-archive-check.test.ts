@@ -16,6 +16,9 @@ describe("players admin list: archive player check", () => {
     );
     expect(page).toContain('view.archiveCheck?.kind === "problems"');
     expect(page).toContain('id="archive-problems"');
+    expect(page).toContain(
+      "Estos jugadores jugaron un torneo en una categoría inferior a su"
+    );
     expect(page).toContain('view.archiveCheck?.kind === "failed"');
     expect(page).toContain('id="archive-check-failed"');
   });

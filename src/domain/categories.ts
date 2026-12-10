@@ -9,14 +9,6 @@ export type OrderedCategory = {
   sortOrder: number;
 };
 
-/** True when `categoria` names a category of `categories`. */
-export function isOfficialCategory(
-  categoria: string,
-  categories: readonly OrderedCategory[]
-): boolean {
-  return categories.some(category => category.name === categoria);
-}
-
 /** The `sortOrder` of a category name, or undefined when it is unknown. */
 function sortOrderOf(
   categoria: string,

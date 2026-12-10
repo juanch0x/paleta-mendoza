@@ -9,14 +9,14 @@ import type {
   PositionRow,
 } from "../../domain/player-official-change.js";
 
-/** A frozen tournament as stored in the archive, with its display metadata. */
+/** A finished tournament in the document shape the domain uses, with its display metadata. */
 export type ArchiveRecord = ArchivedTournament & {
   fecha: string;
   edition: string;
   hostClubName: string;
   clubId: ClubId;
   alcance: string;
-  /** The host club's logo path. Always set from D1; one archive file lacks it. */
+  /** The host club's logo path, from the D1 `clubs` row. */
   clubLogo?: string;
 };
 
@@ -113,7 +113,7 @@ export interface PlayerAdminRepository {
   ): Promise<"updated" | "not-found">;
 }
 
-/** Only finished tournaments listed in the archive registry; never the active one. */
+/** Only finished tournaments; never a draft or the one in progress. */
 export interface ArchivedTournamentRepository {
   list(): Promise<ArchiveRecord[]>;
 }
