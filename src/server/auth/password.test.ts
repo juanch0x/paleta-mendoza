@@ -33,6 +33,23 @@ describe("password hashing", () => {
     expect(first).not.toBe(second);
   });
 
+  it("keeps verifying a hash made with the previous 60,000 iterations", async () => {
+    const previous = await hashPassword("caballo azul", { iterations: 60_000 });
+
+    expect(PBKDF2_ITERATIONS).not.toBe(60_000);
+    expect(previous.startsWith("pbkdf2-sha256$60000$")).toBe(true);
+    await expect(
+      verifyPassword({ hash: previous, password: "caballo azul" })
+    ).resolves.toBe(true);
+    await expect(
+      verifyPassword({ hash: previous, password: "otra cosa" })
+    ).resolves.toBe(false);
+  });
+
+  it("never hashes below the NIST floor of 10,000 iterations", () => {
+    expect(PBKDF2_ITERATIONS).toBeGreaterThanOrEqual(10_000);
+  });
+
   it("keeps verifying a hash made with an older iteration count", async () => {
     const old = await hashPassword("caballo azul", { iterations: 1_000 });
 

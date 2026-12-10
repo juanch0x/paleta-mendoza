@@ -13,12 +13,16 @@
 const ALGORITHM = "pbkdf2-sha256";
 
 /**
- * Iterations for new hashes. Chosen from the CPU measurement in issue 18:
- * a login must stay under 10 ms of CPU. Do not go below 50,000 without the
- * owner's OK, and keep it at or under 100,000 (the PBKDF2 cap reported for
- * Cloudflare's WebCrypto).
+ * Iterations for new hashes: 10,000, the NIST SP 800-63B floor (owner,
+ * 2026-12-10). On Cloudflare's edge PBKDF2 costs about 0.18 ms per 1,000
+ * iterations (60,000 measured 10.5-11.7 ms), so anything near OWASP's 600,000
+ * cannot fit the Workers Free plan's 10 ms of CPU per request. With 3-4
+ * accounts and a low-value target the owner accepted the floor
+ * (docs/adr/0001-replace-sheets-with-d1.md). Never go below 10,000, and keep
+ * it at or under 100,000 (the PBKDF2 cap reported for Cloudflare's WebCrypto).
+ * Hashes made with another count (60,000 before this change) still verify.
  */
-export const PBKDF2_ITERATIONS = 60_000;
+export const PBKDF2_ITERATIONS = 10_000;
 
 const SALT_BYTES = 16;
 const KEY_BITS = 256;
