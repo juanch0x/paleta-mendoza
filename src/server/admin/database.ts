@@ -1,12 +1,14 @@
 import {
   createD1CategoryRepository,
   createD1ClubAdminRepository,
+  createD1PairAdminRepository,
   createD1PlayerAdminRepository,
   createD1TournamentAdminRepository,
 } from "../../data/repositories/d1";
 import type {
   CategoryRepository,
   ClubAdminRepository,
+  PairAdminRepository,
   PlayerAdminRepository,
   TournamentAdminRepository,
 } from "../../data/repositories/types";
@@ -52,4 +54,9 @@ export async function categoryRepository(): Promise<CategoryRepository> {
 /** The federation tournaments as the admin edits them, on the `DB` binding. */
 export async function tournamentAdminRepository(): Promise<TournamentAdminRepository> {
   return createD1TournamentAdminRepository(await database());
+}
+
+/** The pairs of the federation tournaments, on the `DB` binding. */
+export async function pairAdminRepository(): Promise<PairAdminRepository> {
+  return createD1PairAdminRepository(await database());
 }

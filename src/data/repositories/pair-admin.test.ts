@@ -1,0 +1,209 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { PlatformProxy } from "wrangler";
+
+import { createMigratedLocalD1 } from "../../tests/local-d1";
+import { createD1PairAdminRepository, isConstraintError } from "./d1";
+
+// Each test starts from the same tables, written with plain SQL (not through
+// the repository under test): tournament 1 is a draft with two pairs in
+// Tercera, the first one used by a match; 2 is finished.
+const RESET = [
+  "DELETE FROM matches",
+  "DELETE FROM pairs",
+  "DELETE FROM tournaments",
+  "DELETE FROM players",
+  "DELETE FROM clubs",
+  "INSERT INTO clubs (id, name, logo_path) VALUES ('regatas', 'Regatas', '/images/clubs/regatas.png')",
+  "INSERT INTO players (id, slug, name, club_id) VALUES (1, 'ana-diaz', 'Ana Díaz', 'regatas'), (2, 'beto-paz', 'Beto Paz', NULL), (3, 'caro-sosa', 'Caro Sosa', NULL), (4, 'dani-gil', 'Dani Gil', NULL), (5, 'eva-ruiz', 'Eva Ruiz', NULL)",
+  "INSERT INTO tournaments (id, slug, name, club_id, status) VALUES (1, 'borrador', 'Borrador', 'regatas', 'draft'), (2, 'viejo', 'Viejo', 'regatas', 'finished')",
+  "INSERT INTO pairs (id, tournament_id, category_id, zone, player_1_id, player_2_id) VALUES (10, 1, 'tercera', 'A', 1, 2), (11, 1, 'tercera', NULL, 3, 4), (20, 2, 'tercera', NULL, 1, 2)",
+  "INSERT INTO matches (tournament_id, category_id, stage_id, number, side_a_pair_id, side_b_pair_id) VALUES (1, 'tercera', 'final', 1, 10, NULL)",
+];
+
+const write = (overrides: Record<string, unknown> = {}) => ({
+  tournamentSlug: "borrador",
+  categoryId: "primera",
+  zone: null,
+  player1: "ana-diaz",
+  player2: "eva-ruiz",
+  ...overrides,
+});
+
+describe("D1 PairAdminRepository", () => {
+  let proxy: PlatformProxy<{ DB: D1Database }>;
+  const repository = () => createD1PairAdminRepository(proxy.env.DB);
+  const pairRows = async () =>
+    (
+      await proxy.env.DB.prepare(
+        "SELECT id, category_id, zone, player_1_id, player_2_id FROM pairs WHERE tournament_id = 1 ORDER BY id"
+      ).all()
+    ).results;
+
+  beforeAll(async () => {
+    proxy = await createMigratedLocalD1();
+  }, 30_000);
+
+  afterAll(async () => {
+    await proxy?.dispose();
+  });
+
+  beforeEach(async () => {
+    await proxy.env.DB.batch(RESET.map(sql => proxy.env.DB.prepare(sql)));
+  });
+
+  it("lists a tournament's pairs with registry names and whether a match uses them", async () => {
+    await expect(repository().list("borrador")).resolves.toEqual([
+      {
+        id: 10,
+        categoryId: "tercera",
+        zone: "A",
+        player1: { slug: "ana-diaz", name: "Ana Díaz" },
+        player2: { slug: "beto-paz", name: "Beto Paz" },
+        usedByMatches: true,
+      },
+      {
+        id: 11,
+        categoryId: "tercera",
+        zone: null,
+        player1: { slug: "caro-sosa", name: "Caro Sosa" },
+        player2: { slug: "dani-gil", name: "Dani Gil" },
+        usedByMatches: false,
+      },
+    ]);
+  });
+
+  it("lists the registry by name, with the club when the player has one", async () => {
+    const players = await repository().players();
+    expect(players[0]).toEqual({
+      slug: "ana-diaz",
+      name: "Ana Díaz",
+      clubName: "Regatas",
+    });
+    expect(players.map(p => p.slug)).toEqual([
+      "ana-diaz",
+      "beto-paz",
+      "caro-sosa",
+      "dani-gil",
+      "eva-ruiz",
+    ]);
+  });
+
+  it("creates a pair in another category with an already-paired player", async () => {
+    await expect(repository().create(write({ zone: "B" }))).resolves.toBe(
+      "created"
+    );
+    expect(await pairRows()).toContainEqual(
+      expect.objectContaining({
+        category_id: "primera",
+        zone: "B",
+        player_1_id: 1,
+        player_2_id: 5,
+      })
+    );
+  });
+
+  it.each([
+    [
+      "the same two players in reverse order",
+      { categoryId: "tercera", player1: "beto-paz", player2: "ana-diaz" },
+    ],
+    [
+      "a player already paired in the category",
+      { categoryId: "tercera", player1: "eva-ruiz", player2: "caro-sosa" },
+    ],
+    ["the same player twice", { player1: "eva-ruiz", player2: "eva-ruiz" }],
+    ["an unknown player", { player2: "nadie" }],
+    ["an unknown category", { categoryId: "quinta" }],
+    ["a zone of two letters", { zone: "AB" }],
+  ])("answers conflict for %s and writes nothing", async (_, overrides) => {
+    const before = await pairRows();
+    await expect(repository().create(write(overrides))).resolves.toBe(
+      "conflict"
+    );
+    expect(await pairRows()).toEqual(before);
+  });
+
+  it("does not create a pair in a finished or unknown tournament", async () => {
+    await expect(
+      repository().create(write({ tournamentSlug: "viejo" }))
+    ).resolves.toBe("not-editable");
+    await expect(
+      repository().create(write({ tournamentSlug: "nada" }))
+    ).resolves.toBe("not-editable");
+  });
+
+  it("changes the players and zone of a pair used by a match", async () => {
+    await expect(
+      repository().update(write({ id: 10, categoryId: "tercera", zone: "C" }))
+    ).resolves.toBe("updated");
+    expect((await pairRows())[0]).toEqual({
+      id: 10,
+      category_id: "tercera",
+      zone: "C",
+      player_1_id: 1,
+      player_2_id: 5,
+    });
+  });
+
+  it("refuses to change the category of a pair used by a match", async () => {
+    const before = await pairRows();
+    await expect(
+      repository().update(write({ id: 10, player2: "beto-paz" }))
+    ).resolves.toBe("not-editable");
+    expect(await pairRows()).toEqual(before);
+  });
+
+  it("changes the category of a pair no match uses", async () => {
+    await expect(
+      repository().update(
+        write({ id: 11, player1: "caro-sosa", player2: "dani-gil" })
+      )
+    ).resolves.toBe("updated");
+    expect((await pairRows())[1]).toMatchObject({ category_id: "primera" });
+  });
+
+  it("answers conflict when the new players clash, and writes nothing", async () => {
+    const before = await pairRows();
+    await expect(
+      repository().update(
+        write({
+          id: 11,
+          categoryId: "tercera",
+          player1: "caro-sosa",
+          player2: "ana-diaz",
+        })
+      )
+    ).resolves.toBe("conflict");
+    expect(await pairRows()).toEqual(before);
+  });
+
+  it("does not update a pair of another tournament or a finished one", async () => {
+    await expect(
+      repository().update(write({ id: 20, tournamentSlug: "borrador" }))
+    ).resolves.toBe("not-editable");
+    await expect(
+      repository().update(write({ id: 20, tournamentSlug: "viejo" }))
+    ).resolves.toBe("not-editable");
+  });
+
+  it("refuses a category change through the matches foreign key as a last guard", async () => {
+    // Without the repository's own guard, the composite key still refuses it.
+    const error = await proxy.env.DB.prepare(
+      "UPDATE pairs SET category_id = 'primera' WHERE id = 10"
+    )
+      .run()
+      .catch((e: unknown) => e);
+    expect(isConstraintError(error)).toBe(true);
+  });
+});
+
+describe("isConstraintError", () => {
+  it("finds a constraint failure in the causes", () => {
+    const cause = new Error("D1_ERROR: UNIQUE constraint failed: pairs.x");
+    expect(isConstraintError(new Error("Failed query", { cause }))).toBe(true);
+  });
+
+  it("does not take a lost connection for a constraint", () => {
+    expect(isConstraintError(new Error("D1_ERROR: network lost"))).toBe(false);
+  });
+});

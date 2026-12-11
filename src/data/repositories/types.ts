@@ -297,3 +297,55 @@ export interface TournamentAdminRepository {
     scoring: TournamentScoring;
   }): Promise<"updated" | "not-editable">;
 }
+
+/** A player of a pair, as the admin's pairs list shows them. */
+export type PairPlayerName = { slug: string; name: string };
+
+/** A pair of a tournament as the admin lists and edits it. */
+export type PairAdminEntry = {
+  id: number;
+  categoryId: string;
+  /** One letter or digit, or `null`. */
+  zone: string | null;
+  player1: PairPlayerName;
+  player2: PairPlayerName;
+  /** Whether any match has this pair on a side. */
+  usedByMatches: boolean;
+};
+
+/** A registry player as the pair selector offers them. */
+export type PairPlayerOption = PairPlayerName & {
+  /** The player's club name, to tell apart players with the same name. */
+  clubName?: string;
+};
+
+/** A pair to write, with its players by slug. */
+export type PairWrite = {
+  tournamentSlug: string;
+  categoryId: string;
+  zone: string | null;
+  player1: string;
+  player2: string;
+};
+
+/**
+ * The pairs of a tournament as the admin creates and edits them. Pairs are
+ * never deleted here. The writes are guarded in the store: a tournament
+ * that finished between the page's check and the write, or a pair that is
+ * not in it, is not changed (`"not-editable"`), and a write the store's own
+ * rules refuse (a player paired meanwhile, a category change while a match
+ * uses the pair) is `"conflict"`, never a raw error.
+ */
+export interface PairAdminRepository {
+  /** The pairs of the tournament with this slug, in creation order. */
+  list(tournamentSlug: string): Promise<PairAdminEntry[]>;
+  /** Every registry player, by name (Spanish collation). */
+  players(): Promise<PairPlayerOption[]>;
+  /** The official categories, highest first. */
+  categories(): Promise<Category[]>;
+  create(pair: PairWrite): Promise<"created" | "conflict" | "not-editable">;
+  /** Changes the pair `id` of the tournament: category, players and zone. */
+  update(
+    pair: PairWrite & { id: number }
+  ): Promise<"updated" | "conflict" | "not-editable">;
+}
