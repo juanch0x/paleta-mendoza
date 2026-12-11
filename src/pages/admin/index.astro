@@ -5,19 +5,22 @@ import Footer from "@/components/Footer.astro";
 import { SITE } from "@/config";
 import Button from "@/components/admin/Button.astro";
 import LogoutButton from "@/components/admin/LogoutButton.astro";
-import { CLUBS_PATH } from "@/server/admin/clubs";
-import { OPERATORS_PATH } from "@/server/admin/operators";
-import { PLAYERS_PATH } from "@/server/admin/players";
+import { panelMenu } from "@/server/admin/menu";
 
-// Rendered on demand: src/middleware.ts reads the Better Auth session and
-// checks the admin role before this page runs, and refuses everyone else.
+// The one panel for the admin and the operators (issue 20). Rendered on
+// demand: src/middleware.ts reads the Better Auth session and lets in only
+// the admin and active operators. The menu comes from the permission helper
+// (src/server/access/permissions.ts) through src/server/admin/menu.ts.
 export const prerender = false;
 
-const admin = Astro.locals.admin;
-if (!admin) {
+const panel = Astro.locals.panel;
+if (!panel) {
   // Unreachable while the middleware guards /admin; never render without it.
   return new Response("Forbidden", { status: 403 });
 }
+
+const { user, role } = panel;
+const menu = panelMenu(user);
 ---
 
 <Layout title={`Administración | ${SITE.title}`}>
@@ -29,29 +32,52 @@ if (!admin) {
     <dl class="mt-6 space-y-4 text-xl">
       <div>
         <dt class="font-semibold">Sesión iniciada como</dt>
-        <dd data-testid="admin-name">{admin.name}</dd>
-        <dd data-testid="admin-email">{admin.email}</dd>
+        <dd data-testid="admin-name">{user.name}</dd>
+        <dd data-testid="admin-email">{user.email}</dd>
       </div>
       <div>
-        <dt class="font-semibold">Administrador</dt>
-        <dd data-testid="admin-status">Sí</dd>
+        <dt class="font-semibold">Tu rol</dt>
+        <dd data-testid="admin-status">
+          {role === "admin" ? "Administrador" : "Operador"}
+        </dd>
       </div>
     </dl>
 
-    <h2 class="mt-10 text-2xl font-semibold">Pantallas</h2>
-    <ul class="mt-4 space-y-3">
-      <li>
-        <Button href={CLUBS_PATH} class="w-full sm:w-auto">Clubes</Button>
-      </li>
-      <li>
-        <Button href={PLAYERS_PATH} class="w-full sm:w-auto">Jugadores</Button>
-      </li>
-      <li>
-        <Button href={OPERATORS_PATH} class="w-full sm:w-auto"
-          >Operadores</Button
-        >
-      </li>
-    </ul>
+    {
+      menu.length > 0 && (
+        <>
+          <h2 class="mt-10 text-2xl font-semibold">Pantallas</h2>
+          <ul class="mt-4 space-y-3">
+            {menu.map(item => (
+              <li>
+                <Button href={item.href} class="w-full sm:w-auto">
+                  {item.label}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )
+    }
+
+    {
+      // An operator's menu is only "Torneos". Issue 21 adds the Torneos
+      // screen (for both roles) and issue 26 lists the tournaments assigned
+      // to the operator; until then the list is empty.
+      role === "operator" && (
+        <section id="torneos" aria-labelledby="torneos-titulo">
+          <h2 id="torneos-titulo" class="mt-10 text-2xl font-semibold">
+            Torneos
+          </h2>
+          <p class="mt-4 text-xl" data-testid="operator-no-tournaments">
+            Todavía no tenés torneos asignados.
+          </p>
+          <p class="text-foreground/75 mt-2 text-lg">
+            Cuando el administrador te asigne un torneo, lo vas a ver acá.
+          </p>
+        </section>
+      )
+    }
 
     <LogoutButton class="border-muted mt-12 border-t-2 pt-6" />
   </main>

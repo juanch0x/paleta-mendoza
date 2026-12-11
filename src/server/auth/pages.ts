@@ -4,13 +4,12 @@ import {
   type AuthService,
 } from "./create-auth";
 import {
-  OPERATOR_HOME_PATH,
+  landingPathFor,
   PASSWORD_SET_PARAM,
   RETURN_PARAM,
   safeReturnPath,
   SIGN_IN_PATH,
 } from "./paths";
-import { isAdminRole } from "./roles";
 import { isBanInForce } from "./session-store";
 
 // Request handling for the login pages (src/pages/ingresar.astro,
@@ -22,7 +21,6 @@ import { isBanInForce } from "./session-store";
 
 export {
   ADMIN_HOME_PATH,
-  OPERATOR_HOME_PATH,
   PASSWORD_SET_PARAM,
   RETURN_PARAM,
   safeReturnPath,
@@ -170,10 +168,9 @@ export async function signInPage(options: {
     for (const cookie of response.headers.getSetCookie()) {
       cookies.append("Set-Cookie", cookie);
     }
-    // The admin goes where they asked; anyone else to their own page (the
-    // middleware would send them there from /admin anyway).
-    const role = await signedInRole(response);
-    const location = isAdminRole(role) ? returnPath : OPERATOR_HOME_PATH;
+    // Everyone goes where they asked when their role may open it, and to
+    // /admin otherwise (an operator who asked for an admin-only page).
+    const location = landingPathFor(await signedInRole(response), returnPath);
     return { kind: "redirect", location, headers: cookies };
   }
   if (response.status === 429)

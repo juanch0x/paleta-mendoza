@@ -125,7 +125,7 @@ const isSignedIn = async (cookie: string) =>
     .status === "signed-in";
 
 describe("creating an operator", () => {
-  it("shows a link once; it sets an 8-character password and the operator lands on /operador", async () => {
+  it("shows a link once; it sets an 8-character password and the operator lands on /admin", async () => {
     const result = await newOperatorPage({
       request: post("/admin/operadores/nuevo", {
         name: "  Ana   Pérez ",
@@ -148,7 +148,7 @@ describe("creating an operator", () => {
       "redirect"
     );
     const signedIn = await login("ana.perez@example.com", "abcdefgh");
-    expect(signedIn.kind === "redirect" && signedIn.location).toBe("/operador");
+    expect(signedIn.kind === "redirect" && signedIn.location).toBe("/admin");
   });
 
   it("builds the link on the current origin", async () => {
@@ -445,7 +445,7 @@ describe("deactivating and reactivating", () => {
       location: `/admin/operadores?reactivado=${operator.id}`,
     });
     const back = await login(email, "mi clave segura");
-    expect(back.kind === "redirect" && back.location).toBe("/operador");
+    expect(back.kind === "redirect" && back.location).toBe("/admin");
   });
 
   it("cannot deactivate the admin from the panel", async () => {

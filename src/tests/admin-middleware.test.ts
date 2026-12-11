@@ -129,6 +129,18 @@ const expectLoginRedirect = (response: Response, location = "/ingresar") => {
   expectSecurityHeaders(response);
 };
 
+// Every page under the admin-only sections, as Astro routes it: a URL that
+// matches it and its route pattern.
+const adminOnlyPages = Object.keys(
+  import.meta.glob("../pages/admin/{clubes,jugadores,operadores}/**/*.astro")
+).map(file => {
+  const routePattern = file
+    .replace("../pages", "")
+    .replace(/\.astro$/, "")
+    .replace(/\/index$/, "");
+  return [routePattern.replace(/\[[^\]]+\]/g, "x"), routePattern] as const;
+});
+
 describe("admin middleware", () => {
   it("passes public routes through untouched", async () => {
     const { response, next } = await call({ url: `${ORIGIN}/torneos` });
@@ -153,6 +165,24 @@ describe("admin middleware", () => {
       role: "admin",
     });
     expect(locals.admin?.id).toEqual(expect.any(String));
+    expect(locals.panel).toEqual({ user: locals.admin, role: "admin" });
+  });
+
+  describe.each(adminOnlyPages)("the admin on %s", (path, routePattern) => {
+    it.each(["GET", "POST"])("reaches the page on %s", async method => {
+      const { response, next, locals } = await call({
+        url: `${ORIGIN}${path}`,
+        routePattern,
+        cookie: adminCookie,
+        method,
+        headers: { "Sec-Fetch-Site": "same-origin" },
+      });
+
+      expect(next).toHaveBeenCalledOnce();
+      expect(response.status).toBe(200);
+      expectSecurityHeaders(response);
+      expect(locals.admin?.email).toBe("owner@example.com");
+    });
   });
 
   describe("without a session", () => {
@@ -193,48 +223,148 @@ describe("admin middleware", () => {
   });
 
   describe("a signed-in operator", () => {
-    it.each(["/admin", "/admin/clubes", "/admin/operadores"])(
-      "is sent from %s to /operador",
+    it("gets into /admin, with the security headers and their panel role in locals", async () => {
+      const { response, next, locals } = await call({
+        url: `${ORIGIN}/admin`,
+        cookie: operatorCookie,
+      });
+
+      expect(next).toHaveBeenCalledOnce();
+      expect(response.status).toBe(200);
+      expectSecurityHeaders(response);
+      expect(locals.panel).toMatchObject({
+        role: "operator",
+        user: { email: "operador@example.com", role: "user" },
+      });
+      expect(locals.admin).toBeUndefined();
+    });
+
+    it("finds every admin-only page to check", () => {
+      expect(adminOnlyPages.map(([, routePattern]) => routePattern)).toEqual(
+        expect.arrayContaining([
+          "/admin/clubes",
+          "/admin/clubes/nuevo",
+          "/admin/clubes/[id]/editar",
+          "/admin/jugadores",
+          "/admin/jugadores/nuevo",
+          "/admin/jugadores/[slug]/editar",
+          "/admin/operadores",
+          "/admin/operadores/nuevo",
+          "/admin/operadores/[id]/enlace-nuevo",
+        ])
+      );
+    });
+
+    describe.each(adminOnlyPages)("on %s", (path, routePattern) => {
+      it.each(["GET", "POST"])(
+        "gets a 403 page on %s, before the page runs",
+        async method => {
+          const { response, next, locals } = await call({
+            url: `${ORIGIN}${path}`,
+            routePattern,
+            cookie: operatorCookie,
+            method,
+            headers: { "Sec-Fetch-Site": "same-origin" },
+          });
+
+          expect(next).not.toHaveBeenCalled();
+          expect(response.status).toBe(403);
+          expect(response.headers.get("Content-Type")).toContain("text/html");
+          await expect(response.text()).resolves.toContain(
+            "Esta sección es solo para el administrador."
+          );
+          expectSecurityHeaders(response);
+          expect(locals.panel).toBeUndefined();
+        }
+      );
+    });
+
+    it.each(["/admin/no-existe", "/admin/torneosx"])(
+      "gets a 403 on the unknown admin path %s",
       async path => {
         const { response, next } = await call({
           url: `${ORIGIN}${path}`,
+          routePattern: "/admin/[...path]",
           cookie: operatorCookie,
         });
 
         expect(next).not.toHaveBeenCalled();
-        expect(response.status).toBe(303);
-        expect(response.headers.get("Location")).toBe("/operador");
-        expectSecurityHeaders(response);
+        expect(response.status).toBe(403);
       }
     );
 
-    it("never reaches an operator management action (a same-origin POST)", async () => {
+    it("gets a 403 on an admin-only page spelled differently", async () => {
       const { response, next } = await call({
-        url: `${ORIGIN}/admin/operadores/nuevo`,
+        url: `${ORIGIN}/ADMIN/%63lubes`,
+        routePattern: "/404",
+        isPrerendered: true,
+        cookie: operatorCookie,
+      });
+
+      expect(next).not.toHaveBeenCalled();
+      expect(response.status).toBe(403);
+    });
+
+    describe.each([
+      "/api/admin",
+      "/api/admin/clubes",
+      "/api/admin/clubs",
+      "/api/admin/jugadores",
+      "/api/admin/players",
+      "/api/admin/operadores/nuevo",
+      "/api/admin/operators",
+    ])("on %s", path => {
+      it.each(["GET", "POST"])(
+        "gets a JSON 403 on %s, before the endpoint runs",
+        async method => {
+          const { response, next } = await call({
+            url: `${ORIGIN}${path}`,
+            routePattern: "/api/admin/[...path]",
+            cookie: operatorCookie,
+            method,
+            headers: { "Sec-Fetch-Site": "same-origin" },
+          });
+
+          expect(next).not.toHaveBeenCalled();
+          expect(response.status).toBe(403);
+          expectSecurityHeaders(response);
+          await expect(response.json()).resolves.toEqual({
+            error: "No tenés acceso a esta sección",
+          });
+        }
+      );
+    });
+
+    it("passes a same-origin POST to /admin on to the page", async () => {
+      const { response, next } = await call({
+        url: `${ORIGIN}/admin`,
         cookie: operatorCookie,
         method: "POST",
         headers: { "Sec-Fetch-Site": "same-origin" },
       });
 
-      expect(next).not.toHaveBeenCalled();
-      expect(response.status).toBe(303);
-      expect(response.headers.get("Location")).toBe("/operador");
+      expect(next).toHaveBeenCalledOnce();
+      expect(response.status).toBe(200);
     });
 
-    it.each(["GET", "POST"])(
-      "gets a JSON 403 on %s /api/admin/*",
-      async method => {
+    it.each([
+      ["/admin", "/admin"],
+      ["/admin/clubes/nuevo", "/admin/clubes/nuevo"],
+    ])(
+      "refuses an operator's cross-site POST to %s",
+      async (path, routePattern) => {
         const { response, next } = await call({
-          url: `${ORIGIN}/api/admin/operators`,
+          url: `${ORIGIN}${path}`,
+          routePattern,
           cookie: operatorCookie,
-          method,
-          headers: { "Sec-Fetch-Site": "same-origin" },
+          method: "POST",
+          headers: { "Sec-Fetch-Site": "cross-site" },
         });
 
         expect(next).not.toHaveBeenCalled();
         expect(response.status).toBe(403);
+        await expect(response.text()).resolves.toContain("Pedido rechazado");
         expectSecurityHeaders(response);
-        await expect(response.json()).resolves.toHaveProperty("error");
       }
     );
   });
@@ -252,32 +382,36 @@ describe("admin middleware", () => {
       expectSecurityHeaders(response);
     });
 
-    it("gets 403 on /operador", async () => {
+    it("gets 403 on /admin", async () => {
       const { response, next } = await call({
-        url: `${ORIGIN}/operador`,
+        url: `${ORIGIN}/admin`,
         cookie: otherRoleCookie,
       });
 
       expect(next).not.toHaveBeenCalled();
       expect(response.status).toBe(403);
+      await expect(response.text()).resolves.toContain(
+        "Tu cuenta no puede usar el panel de administración."
+      );
     });
   });
 
-  describe("the operator page", () => {
-    it("lets the operator in, with the security headers and the user in locals", async () => {
+  describe("the operator's old page (/operador)", () => {
+    it.each([
+      ["an operator", () => operatorCookie],
+      ["the admin", () => adminCookie],
+      ["a user with an unknown role", () => otherRoleCookie],
+    ])("sends %s to /admin", async (_who, cookie) => {
       const { response, next, locals } = await call({
         url: `${ORIGIN}/operador`,
-        cookie: operatorCookie,
+        cookie: cookie(),
       });
 
-      expect(next).toHaveBeenCalledOnce();
-      expect(response.status).toBe(200);
+      expect(next).not.toHaveBeenCalled();
+      expect(response.status).toBe(303);
+      expect(response.headers.get("Location")).toBe("/admin");
       expectSecurityHeaders(response);
-      expect(locals.operator).toMatchObject({
-        email: "operador@example.com",
-        role: "user",
-      });
-      expect(locals.admin).toBeUndefined();
+      expect(locals.panel).toBeUndefined();
     });
 
     it("redirects to the login without a session", async () => {
@@ -285,18 +419,6 @@ describe("admin middleware", () => {
 
       expect(next).not.toHaveBeenCalled();
       expectLoginRedirect(response, "/ingresar");
-    });
-
-    it("sends the admin to /admin", async () => {
-      const { response, next } = await call({
-        url: `${ORIGIN}/operador`,
-        cookie: adminCookie,
-      });
-
-      expect(next).not.toHaveBeenCalled();
-      expect(response.status).toBe(303);
-      expect(response.headers.get("Location")).toBe("/admin");
-      expectSecurityHeaders(response);
     });
 
     it.each([
@@ -346,6 +468,37 @@ describe("admin middleware", () => {
         call({ url: `${ORIGIN}/operador`, isPrerendered: true })
       ).rejects.toThrow(/prerender = false/);
     });
+  });
+
+  it("keeps a deactivated operator out of /admin, even with a session that survived", async () => {
+    const userId = await createAccountWithPassword(testAuth, {
+      email: "desactivado@example.com",
+      password: "caballo azul",
+      role: "user",
+    });
+    const cookie = cookiesFrom(
+      await testAuth
+        .make()
+        .auth.handler(
+          authRequest(
+            "/sign-in/email",
+            { email: "desactivado@example.com", password: "caballo azul" },
+            { ip: "192.0.2.5" }
+          )
+        )
+    );
+    expect(
+      (await call({ url: `${ORIGIN}/admin`, cookie })).response.status
+    ).toBe(200);
+
+    // Mark the ban without deleting the sessions (banUser deletes them), so
+    // the guard's own ban check is what keeps the operator out.
+    const context = await testAuth.make().auth.$context;
+    await context.internalAdapter.updateUser(userId, { banned: true });
+
+    const { response, next } = await call({ url: `${ORIGIN}/admin`, cookie });
+    expect(next).not.toHaveBeenCalled();
+    expectLoginRedirect(response);
   });
 
   it("stops letting a session in once it is signed out", async () => {

@@ -5,28 +5,27 @@ import {
   adminRouteKind,
   isLoginRoute,
   isOperatorRoute,
+  panelRouteAccess,
   type AdminAccess,
 } from "@/server/access/admin-guard";
 import { isSameOriginWrite } from "@/server/access/csrf";
 import { ADMIN_HEADERS, refuseAdminRequest } from "@/server/access/responses";
-import {
-  ADMIN_HOME_PATH,
-  OPERATOR_HOME_PATH,
-  signInPathFor,
-} from "@/server/auth/paths";
+import { ADMIN_HOME_PATH, signInPathFor } from "@/server/auth/paths";
 
 // Better Auth is loaded only inside the admin and login branches: a public
 // page never evaluates it (a cold isolate would pay ~20 ms of CPU for it).
 const loadWorkerAuth = () => import("@/server/auth/worker");
 
-// Guards /admin/* and /api/admin/*: a same-origin request (for writes) with
-// a Better Auth session whose user has the admin role gets through; an
-// operator is sent to /operador (pages) or gets a 403 (API); everything else
-// is refused here, before any admin page or endpoint runs. /operador is the
-// operator's page: the operator gets through and the admin is sent to
-// /admin. The login routes (/ingresar, /crear-contrasena, /cerrar-sesion,
-// /api/auth/*) are open. All of them get the same write check and response
-// headers. See src/server/access/ and src/server/auth/.
+// Guards /admin/* and /api/admin/*, the one panel for the admin and the
+// operators (issue 20): a same-origin request (for writes) with a Better
+// Auth session whose user is the admin or an operator gets through to the
+// sections their role may open (src/server/access/permissions.ts); an
+// operator gets a 403 (HTML or JSON) on the admin-only ones, and everything
+// else is refused here, before any admin page or endpoint runs. /operador,
+// the operator's old page, sends anyone signed in to /admin. The login
+// routes (/ingresar, /crear-contrasena, /cerrar-sesion, /api/auth/*) are
+// open. All of them get the same write check and response headers. See
+// src/server/access/ and src/server/auth/.
 
 /** A 303 to another page, as the guard answers it. */
 const seeOther = (location: string) =>
@@ -118,31 +117,36 @@ export const onRequest = defineMiddleware(async (context, next) => {
   }
 
   if (operatorPage) {
-    if (access.status === "admin") {
-      return withAdminHeaders(seeOther(ADMIN_HOME_PATH), sessionHeaders);
-    }
-    if (access.status !== "operator") {
+    // The operator's old page: anyone signed in goes to the one panel, which
+    // decides what their role may open.
+    if (access.status === "misconfigured") {
       return withAdminHeaders(
         refuseAdminRequest(access, false),
         sessionHeaders
       );
     }
-    context.locals.operator = access.user;
-    return withAdminHeaders(await next(), sessionHeaders);
+    return withAdminHeaders(seeOther(ADMIN_HOME_PATH), sessionHeaders);
   }
 
-  if (access.status === "operator") {
-    // An operator has no business in the admin panel: pages send them to
-    // their own page, the API refuses them.
-    const response = isApi
-      ? refuseAdminRequest({ status: "forbidden" }, true)
-      : seeOther(OPERATOR_HOME_PATH);
-    return withAdminHeaders(response, sessionHeaders);
-  }
-  if (access.status !== "admin") {
+  if (access.status !== "admin" && access.status !== "operator") {
     return withAdminHeaders(refuseAdminRequest(access, isApi), sessionHeaders);
   }
 
-  context.locals.admin = access.user;
+  // Every spelling of the route the guard sees must be in a section the
+  // role may open; an operator gets a 403 on the admin-only ones, before the
+  // page or endpoint runs (each handler checks again).
+  const routePaths = [
+    ...(routeKind ? [context.routePattern] : []),
+    ...(adminRouteKind(context.url.pathname) ? [context.url.pathname] : []),
+  ];
+  if (!panelRouteAccess(access.user, routePaths).allowed) {
+    return withAdminHeaders(
+      refuseAdminRequest({ status: "admin-only" }, isApi),
+      sessionHeaders
+    );
+  }
+
+  context.locals.panel = { user: access.user, role: access.status };
+  if (access.status === "admin") context.locals.admin = access.user;
   return withAdminHeaders(await next(), sessionHeaders);
 });
