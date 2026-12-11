@@ -5,7 +5,7 @@ import Footer from "@/components/Footer.astro";
 import { SITE } from "@/config";
 import Button from "@/components/admin/Button.astro";
 import LogoutButton from "@/components/admin/LogoutButton.astro";
-import { panelMenu } from "@/server/admin/menu";
+import { panelHome } from "@/server/admin/menu";
 
 // The one panel for the admin and the operators (issue 20). Rendered on
 // demand: src/middleware.ts reads the Better Auth session and lets in only
@@ -20,7 +20,7 @@ if (!panel) {
 }
 
 const { user, role } = panel;
-const menu = panelMenu(user);
+const { menu, tournaments } = panelHome(user, role);
 ---
 
 <Layout title={`Administración | ${SITE.title}`}>
@@ -61,16 +61,16 @@ const menu = panelMenu(user);
     }
 
     {
-      // An operator's menu is only "Torneos". Issue 21 adds the Torneos
-      // screen (for both roles) and issue 26 lists the tournaments assigned
-      // to the operator; until then the list is empty.
-      role === "operator" && (
+      // An operator's menu is only "Torneos" (panelHome). Issue 21 adds the
+      // Torneos screen (for both roles) and issue 26 lists the tournaments
+      // assigned to the operator; until then the list is empty.
+      tournaments && (
         <section id="torneos" aria-labelledby="torneos-titulo">
           <h2 id="torneos-titulo" class="mt-10 text-2xl font-semibold">
             Torneos
           </h2>
           <p class="mt-4 text-xl" data-testid="operator-no-tournaments">
-            Todavía no tenés torneos asignados.
+            {tournaments.emptyCopy}
           </p>
           <p class="text-foreground/75 mt-2 text-lg">
             Cuando el administrador te asigne un torneo, lo vas a ver acá.

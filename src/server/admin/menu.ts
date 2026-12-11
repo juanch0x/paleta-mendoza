@@ -1,4 +1,9 @@
-import { can, type PanelSection, type PanelUser } from "../access/permissions";
+import {
+  can,
+  type PanelRole,
+  type PanelSection,
+  type PanelUser,
+} from "../access/permissions";
 import { CLUBS_PATH } from "./clubs";
 import { OPERATORS_PATH } from "./operators";
 import { PLAYERS_PATH } from "./players";
@@ -24,4 +29,27 @@ export function panelMenu(user: PanelUser): MenuItem[] {
   return MENU.filter(
     item => can(user, { type: "open-section", section: item.section }).allowed
   );
+}
+
+export const NO_TOURNAMENTS_COPY = "Todavía no tenés torneos asignados.";
+
+/**
+ * What /admin shows: the role's menu, and for an operator their Torneos
+ * block (`tournaments`; `null` for the admin until issue 21). Until issue 26
+ * an operator has no tournaments, so the block only carries its empty copy.
+ */
+export type PanelHome = {
+  menu: MenuItem[];
+  tournaments: { emptyCopy: string } | null;
+};
+
+export function panelHome(user: PanelUser, role: PanelRole): PanelHome {
+  return {
+    menu: panelMenu(user),
+    tournaments:
+      role === "operator" &&
+      can(user, { type: "open-section", section: "tournaments" }).allowed
+        ? { emptyCopy: NO_TOURNAMENTS_COPY }
+        : null,
+  };
 }
