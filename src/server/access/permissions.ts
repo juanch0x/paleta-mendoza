@@ -33,7 +33,9 @@ export type { TournamentStatus };
  * `create-tournament` creates a draft; `edit-tournament-details` changes a
  * tournament's name and club, and `edit-tournament-scoring` its scoring.
  * `add-pair` and `edit-pair` create and edit a tournament's pairs (issue
- * 22). Every action on one tournament needs `context.tournament`.
+ * 22). `add-match`, `edit-match` and `delete-match` create, edit and delete
+ * a tournament's matches (issue 23); `delete-match` also needs
+ * `context.match`. Every action on one tournament needs `context.tournament`.
  */
 export type PanelAction = SectionAction | TournamentAction;
 
@@ -47,7 +49,10 @@ export type TournamentAction =
   | { type: "edit-tournament-details" }
   | { type: "edit-tournament-scoring" }
   | { type: "add-pair" }
-  | { type: "edit-pair" };
+  | { type: "edit-pair" }
+  | { type: "add-match" }
+  | { type: "edit-match" }
+  | { type: "delete-match" };
 
 /** What an action on one tournament needs to know about it. */
 export type TournamentFacts = {
@@ -56,12 +61,22 @@ export type TournamentFacts = {
   hasResults: boolean;
 };
 
+/** What an action on one match needs to know about it. */
+export type MatchFacts = {
+  /** Whether the match has a result (`matches.sets` is set). */
+  hasResult: boolean;
+};
+
 /**
  * What a decision may need to know beyond the user and the action: for an
- * action on one tournament, its status and whether it has results. Issue 26
- * adds who is assigned to it, compared with the user's `id`.
+ * action on one tournament, its status and whether it has results; for an
+ * action on one match, whether it has a result. Issue 26 adds who is
+ * assigned to the tournament, compared with the user's `id`.
  */
-export type PermissionContext = { tournament?: TournamentFacts };
+export type PermissionContext = {
+  tournament?: TournamentFacts;
+  match?: MatchFacts;
+};
 
 /**
  * The answer. When not allowed, `reason` is the plain Spanish text shown next
@@ -98,6 +113,8 @@ export const PERMISSION_REASONS = {
     "La puntuación solo se cambia mientras el torneo está en borrador.",
   scoringHasResults:
     "El torneo ya tiene resultados cargados, así que la puntuación no se puede cambiar.",
+  unknownMatch: "No pudimos leer el estado del partido.",
+  matchHasResult: "Ya tiene resultado: un partido con resultado no se borra.",
 } as const;
 
 const ALLOWED: Permission = { allowed: true };
@@ -169,9 +186,13 @@ export function can(
     // Name and club, and the pairs: the admin in any status but finished
     // (issue 30). The operator rules for pairs (only in draft, only their
     // tournaments) come with issue 26.
+    // The matches too, in draft and in progress (issue 23); the operator
+    // rules come with issue 26.
     case "edit-tournament-details":
     case "add-pair":
     case "edit-pair":
+    case "add-match":
+    case "edit-match":
       return firstRefusal([
         () => manageTournaments(role),
         () => notFinished(context.tournament),
@@ -181,6 +202,13 @@ export function can(
         () => manageTournaments(role),
         () => notFinished(context.tournament),
         () => scoringChangeable(context.tournament),
+      ]);
+    // A match with a result is never deleted, by anyone, in any status.
+    case "delete-match":
+      return firstRefusal([
+        () => manageTournaments(role),
+        () => notFinished(context.tournament),
+        () => withoutResult(context.match),
       ]);
     default:
       return assertNever(action);
@@ -229,6 +257,12 @@ function scoringChangeable(
   if (tournament.hasResults)
     return notNow(PERMISSION_REASONS.scoringHasResults);
   return ALLOWED;
+}
+
+/** A match is deleted only while it has no result. */
+function withoutResult(match: MatchFacts | undefined): Permission {
+  if (!match) return notNow(PERMISSION_REASONS.unknownMatch);
+  return match.hasResult ? notNow(PERMISSION_REASONS.matchHasResult) : ALLOWED;
 }
 
 /** The first refusal among the checks, run in order; allowed if none. */
