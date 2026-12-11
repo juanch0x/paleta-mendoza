@@ -48,6 +48,9 @@ export const editTournamentDetailsPath = (slug: string) =>
   `${tournamentPath(slug)}/editar`;
 export const editTournamentScoringPath = (slug: string) =>
   `${tournamentPath(slug)}/puntuacion`;
+/** The tournament's public page, as the screen shows its "Dirección". */
+export const publicTournamentPath = (slug: string) =>
+  `/torneos/${encodeURIComponent(slug)}/`;
 
 export const TOURNAMENT_FAILURES = {
   load: "No pudimos cargar los torneos. Revisá tu conexión y volvé a intentar.",

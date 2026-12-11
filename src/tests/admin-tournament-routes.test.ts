@@ -1,9 +1,16 @@
 import { describe, expect, it } from "vitest";
 
 import type { TournamentAdminRepository } from "../data/repositories/types";
+import { RESERVED_TOURNAMENT_SLUGS } from "../domain/tournament-validation";
+import {
+  tournamentRoute,
+  type RouteRepositories,
+} from "../server/admin/tournament-route";
 import {
   TOURNAMENT_ROUTE_HANDLERS,
+  type PageResult,
   type Panel,
+  type TournamentPageOptions,
 } from "../server/admin/tournaments";
 
 // Every tournament page (/admin/torneos/**) and endpoint
@@ -12,11 +19,12 @@ import {
 // permission helper refuses: until issue 26, everything for an operator.
 //
 // The .astro pages cannot be rendered here (Astro's container needs the
-// Cloudflare adapter's Vite setup, which does not run under Vitest), so each
-// route is held to its handler in TOURNAMENT_ROUTE_HANDLERS: the route must
-// be listed, its source must call that handler with `Astro.locals.panel`,
-// and the handler, called as an operator, must answer `forbidden` before it
-// reads or writes anything. A new route that skips the check fails here.
+// Cloudflare adapter's Vite setup, which does not run under Vitest). So the
+// pattern that could go wrong is removed instead of policed: every route
+// runs its handler through `tournamentRoute`, which returns the 403 before
+// the route does anything else and builds the repositories itself. This
+// test holds each route to that helper and its handler, and runs every
+// handler through the helper as an operator.
 
 type Source = Record<string, string>;
 
@@ -38,7 +46,12 @@ const routeOf = (file: string) =>
     .replace(/\/index$/, "");
 
 const routes = Object.entries({ ...pages, ...endpoints }).map(
-  ([file, source]) => ({ file, route: routeOf(file), source })
+  ([file, source]) => ({
+    file,
+    route: routeOf(file),
+    source,
+    isPage: file.endsWith(".astro"),
+  })
 );
 
 const operator: Panel = {
@@ -51,14 +64,14 @@ const operator: Panel = {
   },
 };
 
-/** A repository that records every call and holds no tournament. */
-function recordingRepository() {
+/** Repositories whose factories and methods record every call. */
+function recordingRepositories() {
   const calls: string[] = [];
   const record = (name: string) => async (): Promise<never> => {
     calls.push(name);
     throw new Error(`${name} must not be called for a refused user`);
   };
-  const repository: TournamentAdminRepository = {
+  const tournaments: TournamentAdminRepository = {
     list: record("list"),
     slugs: record("slugs"),
     get: record("get"),
@@ -66,7 +79,17 @@ function recordingRepository() {
     updateDetails: record("updateDetails"),
     updateScoring: record("updateScoring"),
   };
-  return { repository, calls };
+  const repositories: RouteRepositories = {
+    async tournaments() {
+      calls.push("tournaments()");
+      return tournaments;
+    },
+    async clubs() {
+      calls.push("clubs()");
+      return { list: record("clubs.list") };
+    },
+  };
+  return { repositories, calls };
 }
 
 describe("tournament routes", () => {
@@ -88,20 +111,43 @@ describe("tournament routes", () => {
     );
   });
 
-  describe.each(routes)("$route", ({ route, source }) => {
-    const handler =
+  it("reserves every fixed segment under /admin/torneos/ as a slug", () => {
+    const fixed = new Set(
+      Object.keys(pages)
+        .map(file => file.replace("../pages/admin/torneos/", "").split("/")[0])
+        .map(segment => segment.replace(/\.astro$/, ""))
+        .filter(segment => segment !== "index" && !segment.startsWith("["))
+    );
+
+    expect(fixed.size).toBeGreaterThan(0);
+    for (const segment of fixed) {
+      expect(RESERVED_TOURNAMENT_SLUGS).toContain(segment);
+    }
+  });
+
+  describe.each(routes)("$route", ({ route, source, isPage }) => {
+    // Widened to one signature: each handler's view type differs.
+    const handler: (
+      options: TournamentPageOptions
+    ) => Promise<PageResult<unknown>> =
       TOURNAMENT_ROUTE_HANDLERS[
         route as keyof typeof TOURNAMENT_ROUTE_HANDLERS
       ];
+    const context = isPage ? "Astro" : "context";
 
-    it("calls its handler with the panel user, and refuses when it says so", () => {
-      expect(source).toContain(`${handler.name}(`);
-      expect(source).toMatch(/panel:\s*Astro\.locals\.panel/);
-      expect(source).toContain('result.kind === "forbidden"');
-      expect(source).toContain("refuseAdminRequest");
+    it("runs its handler through tournamentRoute and returns its response first", () => {
+      expect(source).toContain(
+        `await tournamentRoute(${context}, ${handler.name})`
+      );
+      expect(source).toMatch(
+        /const outcome = await tournamentRoute\([^)]*\);\s*if \(outcome\.response\) return outcome\.response;/
+      );
     });
 
-    it("does not read Astro.locals.admin", () => {
+    it("never builds a repository or reads the panel user itself", () => {
+      expect(source).not.toContain("server/admin/database");
+      expect(source).not.toMatch(/Repository\(/);
+      expect(source).not.toContain("locals.panel");
       expect(source).not.toContain("locals.admin");
     });
 
@@ -110,32 +156,29 @@ describe("tournament routes", () => {
     });
 
     it.each(["GET", "POST"])(
-      "refuses an operator on %s before anything is read or written",
+      "refuses an operator on %s with a 403 before any repository exists",
       async method => {
-        const { repository, calls } = recordingRepository();
-        const clubCalls: string[] = [];
+        const { repositories, calls } = recordingRepositories();
+        const path = route.replace("[slug]", "x");
 
-        const result = await handler({
-          panel: operator,
-          request: new Request(`https://paleta.example.com${route}`, {
-            method,
-            ...(method === "POST" && {
-              body: new URLSearchParams({ name: "x", clubId: "regatas" }),
+        const outcome = await tournamentRoute(
+          {
+            locals: { panel: operator },
+            request: new Request(`https://paleta.example.com${path}`, {
+              method,
+              ...(method === "POST" && {
+                body: new URLSearchParams({ name: "x", clubId: "regatas" }),
+              }),
             }),
-          }),
-          slug: "x",
-          tournaments: repository,
-          clubs: {
-            async list() {
-              clubCalls.push("list");
-              return [];
-            },
+            params: { slug: "x" },
           },
-        });
+          handler,
+          repositories
+        );
 
-        expect(result).toEqual({ kind: "forbidden" });
+        expect(outcome.response?.status).toBe(403);
+        expect(outcome.result).toBeUndefined();
         expect(calls).toEqual([]);
-        expect(clubCalls).toEqual([]);
       }
     );
   });

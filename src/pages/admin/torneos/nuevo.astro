@@ -10,11 +10,7 @@ import {
   TOURNAMENT_NAME_MAX_LENGTH,
   type TournamentField,
 } from "@/domain/tournament-validation";
-import { refuseAdminRequest } from "@/server/access/responses";
-import {
-  clubAdminRepository,
-  tournamentAdminRepository,
-} from "@/server/admin/database";
+import { tournamentRoute } from "@/server/admin/tournament-route";
 import {
   NEW_TOURNAMENT_PATH,
   newTournamentPage,
@@ -28,17 +24,10 @@ import {
 // only POST writes, then goes to the new draft's screen (POST, redirect, GET).
 export const prerender = false;
 
-const result = await newTournamentPage({
-  panel: Astro.locals.panel,
-  request: Astro.request,
-  tournaments: await tournamentAdminRepository(),
-  clubs: await clubAdminRepository(),
-});
-if (result.kind === "forbidden") {
-  return refuseAdminRequest({ status: "admin-only" }, false);
-}
-if (result.kind === "redirect") return Astro.redirect(result.location, 303);
-if (result.kind !== "render") return new Response(null, { status: 500 });
+const outcome = await tournamentRoute(Astro, newTournamentPage);
+if (outcome.response) return outcome.response;
+const result = outcome.result;
+if (result.kind !== "render") return new Response(null, { status: 404 });
 Astro.response.status = result.status;
 const { values, errors, clubs, failure } = result.view;
 

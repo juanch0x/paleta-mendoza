@@ -9,11 +9,7 @@ import {
   TOURNAMENT_NAME_MAX_LENGTH,
   type TournamentField,
 } from "@/domain/tournament-validation";
-import { refuseAdminRequest } from "@/server/access/responses";
-import {
-  clubAdminRepository,
-  tournamentAdminRepository,
-} from "@/server/admin/database";
+import { tournamentRoute } from "@/server/admin/tournament-route";
 import {
   editTournamentDetailsPage,
   editTournamentDetailsPath,
@@ -30,17 +26,9 @@ import {
 export const prerender = false;
 
 const slug = Astro.params.slug ?? "";
-const result = await editTournamentDetailsPage({
-  panel: Astro.locals.panel,
-  request: Astro.request,
-  slug,
-  tournaments: await tournamentAdminRepository(),
-  clubs: await clubAdminRepository(),
-});
-if (result.kind === "forbidden") {
-  return refuseAdminRequest({ status: "admin-only" }, false);
-}
-if (result.kind === "redirect") return Astro.redirect(result.location, 303);
+const outcome = await tournamentRoute(Astro, editTournamentDetailsPage);
+if (outcome.response) return outcome.response;
+const result = outcome.result;
 Astro.response.status = result.kind === "not-found" ? 404 : result.status;
 
 const fieldIds: Partial<Record<TournamentField, string>> = {
@@ -65,8 +53,7 @@ const back =
   {
     !view ? (
       <p class="mt-6">
-        No hay ningún torneo con el slug «{slug}». Volvé a la lista y elegilo
-        desde ahí.
+        No encontramos ese torneo. Volvé a la lista y elegilo desde ahí.
       </p>
     ) : !("tournament" in view) ? (
       <Alert

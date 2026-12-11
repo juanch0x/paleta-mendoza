@@ -2,11 +2,7 @@
 import AdminLayout from "@/components/admin/AdminLayout.astro";
 import Alert from "@/components/admin/Alert.astro";
 import Button from "@/components/admin/Button.astro";
-import { refuseAdminRequest } from "@/server/access/responses";
-import {
-  clubAdminRepository,
-  tournamentAdminRepository,
-} from "@/server/admin/database";
+import { tournamentRoute } from "@/server/admin/tournament-route";
 import {
   NEW_TOURNAMENT_PATH,
   TOURNAMENT_FAILURES,
@@ -20,16 +16,10 @@ import {
 // helper who may see the list (only the admin until issue 26). Only reads.
 export const prerender = false;
 
-const result = await tournamentListPage({
-  panel: Astro.locals.panel,
-  request: Astro.request,
-  tournaments: await tournamentAdminRepository(),
-  clubs: await clubAdminRepository(),
-});
-if (result.kind === "forbidden") {
-  return refuseAdminRequest({ status: "admin-only" }, false);
-}
-if (result.kind !== "render") return new Response(null, { status: 500 });
+const outcome = await tournamentRoute(Astro, tournamentListPage);
+if (outcome.response) return outcome.response;
+const result = outcome.result;
+if (result.kind !== "render") return new Response(null, { status: 404 });
 Astro.response.status = result.status;
 const view = result.view;
 ---

@@ -3,14 +3,11 @@ import AdminLayout from "@/components/admin/AdminLayout.astro";
 import Alert from "@/components/admin/Alert.astro";
 import Button from "@/components/admin/Button.astro";
 import ActionLink from "@/components/admin/tournaments/ActionLink.astro";
-import { refuseAdminRequest } from "@/server/access/responses";
-import {
-  clubAdminRepository,
-  tournamentAdminRepository,
-} from "@/server/admin/database";
+import { tournamentRoute } from "@/server/admin/tournament-route";
 import {
   editTournamentDetailsPath,
   editTournamentScoringPath,
+  publicTournamentPath,
   TOURNAMENT_FAILURES,
   TOURNAMENTS_PATH,
   tournamentPage,
@@ -25,17 +22,9 @@ import {
 export const prerender = false;
 
 const slug = Astro.params.slug ?? "";
-const result = await tournamentPage({
-  panel: Astro.locals.panel,
-  request: Astro.request,
-  slug,
-  tournaments: await tournamentAdminRepository(),
-  clubs: await clubAdminRepository(),
-});
-if (result.kind === "forbidden") {
-  return refuseAdminRequest({ status: "admin-only" }, false);
-}
-if (result.kind === "redirect") return new Response(null, { status: 500 });
+const outcome = await tournamentRoute(Astro, tournamentPage);
+if (outcome.response) return outcome.response;
+const result = outcome.result;
 Astro.response.status = result.kind === "not-found" ? 404 : result.status;
 
 const NOTICE_TITLES = {
@@ -53,8 +42,7 @@ const NOTICE_TITLES = {
       backLabel="Torneos"
     >
       <p class="mt-6">
-        No hay ningún torneo con el slug «{slug}». Volvé a la lista y elegilo
-        desde ahí.
+        No encontramos ese torneo. Volvé a la lista y elegilo desde ahí.
       </p>
     </AdminLayout>
   ) : "failure" in result.view ? (
@@ -100,8 +88,15 @@ const NOTICE_TITLES = {
             <dd>{result.view.statusLabel}</dd>
           </div>
           <div>
-            <dt class="font-semibold">Slug</dt>
-            <dd class="break-words">{result.view.tournament.slug}</dd>
+            <dt class="font-semibold">Dirección</dt>
+            <dd class="break-words">
+              {publicTournamentPath(result.view.tournament.slug)}
+            </dd>
+            {result.view.tournament.status === "draft" && (
+              <dd class="text-foreground/75 text-base">
+                La página se ve en el sitio cuando el torneo empieza.
+              </dd>
+            )}
           </div>
         </dl>
         <ActionLink
