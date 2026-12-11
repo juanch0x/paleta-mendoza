@@ -26,7 +26,7 @@
 
 **Blocked by:** 18
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] The admin creates an operator with name and email and gets a link once; opening it, setting an 8-character password and signing in lands the operator on `/operador`
 - [x] The operator's page says "Todavía no tenés torneos asignados"
@@ -39,7 +39,7 @@
 - [x] The admin account does not appear in the list and cannot be deactivated from the panel
 - [x] There is no way to delete an operator, in the UI or the API
 - [x] The link shown is on the current origin (Preview URL on a Preview, workers.dev on the `feat/d1` Worker)
-- [ ] Checked by hand on `astro dev` against local D1 and on the PR's Preview against the preview database, on a phone-sized screen
+- [x] Checked by hand on `astro dev` against local D1 and on the PR's Preview against the preview database, on a phone-sized screen
 
 **Out of scope:**
 
@@ -71,3 +71,10 @@
   - **Deactivating revokes pending links** (`revokeSetPasswordLinks`, then `banUser`), so an unused link cannot set a password while the account is deactivated, and does not work after "Reactivar" either. As a second guard, `/crear-contrasena` refuses a link whose user has a ban in force, on GET and on POST (one extra indexed user lookup; the page already loads Better Auth).
   - **Regenerating fails closed:** sessions end and old links are revoked first, then the random password is set, then the new link is issued. A test makes `setUserPassword` fail and checks that the sessions and old links are already gone.
   - Tests added for an operator's cross-site POST to `/operador` and `/cerrar-sesion`.
+- 2026-12-11 (orchestrator, Preview check):
+  - The owner checked the whole flow on a phone against the PR's Preview (`feat-d1-operator-accounts`, deployment `a76afd1e`): create, set password, land on `/operador`, regenerate, deactivate, reactivate, "Copiar enlace". All good.
+  - **CPU** from `workersInvocationsAdaptive` for that deployment, 17 rows (the owner's own requests, none added; the dataset has no path, so they are grouped by isolate state). "Request" is `cpuTimeUs`; startup is `startupCpuTimeUs`, reported apart.
+    - New isolate (3): request 76, 79 and 147 ms, startup 26–60 ms.
+    - First auth request on a reused isolate (1): 42 ms.
+    - Warm (13): p50 4 ms, mostly 1–9 ms, with peaks of 19 and 28 ms.
+  - Same profile as issue 18's re-measure; no regression from this issue. Cold auth requests stay far above the 10 ms Free limit, the accepted risk in the ADR (exit: Workers Paid if error 1102 appears).
