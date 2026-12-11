@@ -299,18 +299,25 @@ describe("admin middleware", () => {
       expectSecurityHeaders(response);
     });
 
-    it("refuses a cross-site POST with the operator's cookie", async () => {
-      const { response, next } = await call({
-        url: `${ORIGIN}/operador`,
-        cookie: operatorCookie,
-        method: "POST",
-        headers: { "Sec-Fetch-Site": "cross-site" },
-      });
+    it.each([
+      ["/operador", "/operador"],
+      ["/cerrar-sesion", "/cerrar-sesion"],
+    ])(
+      "refuses an operator's cross-site POST to %s",
+      async (path, routePattern) => {
+        const { response, next } = await call({
+          url: `${ORIGIN}${path}`,
+          routePattern,
+          cookie: operatorCookie,
+          method: "POST",
+          headers: { "Sec-Fetch-Site": "cross-site" },
+        });
 
-      expect(next).not.toHaveBeenCalled();
-      expect(response.status).toBe(403);
-      expectSecurityHeaders(response);
-    });
+        expect(next).not.toHaveBeenCalled();
+        expect(response.status).toBe(403);
+        expectSecurityHeaders(response);
+      }
+    );
 
     it("guards the operator page even when the URL is spelled differently", async () => {
       const { response, next } = await call({
