@@ -38,14 +38,15 @@ const isPositiveInteger = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 
 /**
- * Whether a scoring is one `parseSets` accepts: best of a positive number of
- * sets, one positive integer target per set.
+ * Whether a scoring is one `parseSets` accepts and the form can show: best
+ * of 1 to {@link MAX_BEST_OF} sets, one positive integer target per set.
  */
 export function isValidScoring(value: unknown): value is TournamentScoring {
   if (typeof value !== "object" || value === null) return false;
   const { bestOf, targets } = value as Record<string, unknown>;
   return (
     isPositiveInteger(bestOf) &&
+    bestOf <= MAX_BEST_OF &&
     Array.isArray(targets) &&
     targets.length === bestOf &&
     targets.every(isPositiveInteger)

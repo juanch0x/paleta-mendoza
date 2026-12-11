@@ -483,8 +483,19 @@ export async function editTournamentDetailsPage(
     view: { tournament, values, errors, clubs: clubOptions(clubs), failure },
   });
 
+  let otherSlugs: string[];
+  try {
+    otherSlugs = (await options.tournaments.slugs()).filter(
+      other => other !== tournament.slug
+    );
+  } catch (error) {
+    logFailure(log, "details (reading slugs)", error);
+    return render(503, [], "save");
+  }
+
   const validation = validateTournamentDetails(values, {
     clubIds: clubs.map(club => club.id),
+    otherSlugs,
   });
   if (!validation.ok) return render(422, validation.errors);
 

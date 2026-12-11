@@ -5,6 +5,8 @@ import { FEDERATION_SCORING_RULE, parseSets } from "./parse-sets";
 import {
   DEFAULT_SCORING,
   describeScoring,
+  isValidScoring,
+  MAX_BEST_OF,
   parseStoredScoring,
   SCORING_MESSAGES,
   scoringFormValues,
@@ -41,8 +43,21 @@ describe("the scoring shapes", () => {
     ["a zero target", '{"bestOf":3,"targets":[12,0,7]}'],
     ["a fractional target", '{"bestOf":1,"targets":[7.5]}'],
     ["a text best of", '{"bestOf":"3","targets":[12,12,7]}'],
+    [
+      "best of more sets than the form allows",
+      '{"bestOf":7,"targets":[9,9,9,9,9,9,9]}',
+    ],
   ])("refuses a stored scoring that is %s", (_, text) => {
     expect(parseStoredScoring(text)).toBeUndefined();
+  });
+
+  it("accepts best of up to the form's limit of 5 sets, and refuses more", () => {
+    expect(
+      isValidScoring({ bestOf: MAX_BEST_OF, targets: [9, 9, 9, 9, 9] })
+    ).toBe(true);
+    expect(
+      isValidScoring({ bestOf: MAX_BEST_OF + 1, targets: [9, 9, 9, 9, 9, 9] })
+    ).toBe(false);
   });
 
   it("describes a scoring in plain words", () => {

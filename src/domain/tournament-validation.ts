@@ -50,7 +50,7 @@ export const TOURNAMENT_MESSAGES = {
   nameWithoutLetters:
     "El nombre tiene que tener al menos una letra o un número.",
   nameTaken:
-    "Ya existe un torneo con un nombre equivalente. Escribí un nombre distinto, por ejemplo con el año.",
+    "Ya hay un torneo con ese nombre. Escribí un nombre distinto, por ejemplo con el año.",
   nameReserved: "Ese nombre no se puede usar. Escribí un nombre más completo.",
   clubRequired: "Elegí el club donde se juega el torneo.",
   clubUnknown: "Ese club no está en la lista. Elegí uno de la lista.",
@@ -79,17 +79,42 @@ const errorsOf = (checks: [TournamentField, string[]][]) =>
     messages.map(message => ({ field, message }))
   );
 
-/** Validates the name and club of an existing tournament. */
+/**
+ * The errors of a cleaned name: required, length, letters, and taken when
+ * its slug is one of `takenSlugs` (two names with the same slug are the
+ * same name in the list).
+ */
+function nameMessagesFor(
+  name: string,
+  takenSlugs: readonly string[],
+  checkReserved: boolean
+): string[] {
+  const messages = nameErrors(name);
+  if (messages.length) return messages;
+  const slug = slugify(name);
+  if (!slug) return [TOURNAMENT_MESSAGES.nameWithoutLetters];
+  if (checkReserved && RESERVED_TOURNAMENT_SLUGS.includes(slug))
+    return [TOURNAMENT_MESSAGES.nameReserved];
+  if (takenSlugs.includes(slug)) return [TOURNAMENT_MESSAGES.nameTaken];
+  return [];
+}
+
+/**
+ * Validates the name and club of an existing tournament. `otherSlugs` are
+ * the slugs of every other tournament: a new name whose slug is one of them
+ * is refused, as on create, so the list never shows the same name twice.
+ * The tournament's own slug never changes, so it is not checked.
+ */
 export function validateTournamentDetails(
   input: TournamentDetailsInput,
-  context: { clubIds: readonly string[] }
+  context: { clubIds: readonly string[]; otherSlugs: readonly string[] }
 ): TournamentValidation<TournamentDetails> {
   const value = {
     name: cleanTournamentName(input.name),
     clubId: input.clubId.trim(),
   };
   const errors = errorsOf([
-    ["name", nameErrors(value.name)],
+    ["name", nameMessagesFor(value.name, context.otherSlugs, false)],
     ["clubId", clubErrors(value.clubId, context.clubIds)],
   ]);
   return errors.length ? { ok: false, errors } : { ok: true, value };
@@ -107,15 +132,7 @@ export function validateNewTournament(
   const name = cleanTournamentName(input.name);
   const slug = slugify(name);
   const clubId = input.clubId.trim();
-
-  let nameMessages = nameErrors(name);
-  if (!nameMessages.length) {
-    if (!slug) nameMessages = [TOURNAMENT_MESSAGES.nameWithoutLetters];
-    else if (RESERVED_TOURNAMENT_SLUGS.includes(slug))
-      nameMessages = [TOURNAMENT_MESSAGES.nameReserved];
-    else if (context.existingSlugs.includes(slug))
-      nameMessages = [TOURNAMENT_MESSAGES.nameTaken];
-  }
+  const nameMessages = nameMessagesFor(name, context.existingSlugs, true);
 
   const scoring = validateScoring(input);
   const errors = [

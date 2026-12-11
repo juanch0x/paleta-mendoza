@@ -91,21 +91,38 @@ describe("validateNewTournament", () => {
 });
 
 describe("validateTournamentDetails", () => {
-  it("accepts a name whose slug another tournament has: the slug never changes", () => {
+  const otherSlugs = ["clausura-regatas-2026"];
+
+  it("refuses a new name whose slug another tournament has, as on create", () => {
     expect(
       validateTournamentDetails(
-        { name: "Clausura Regatas 2026", clubId: "regatas" },
-        { clubIds }
+        { name: "Clausura · Regatas 2026", clubId: "regatas" },
+        { clubIds, otherSlugs }
+      )
+    ).toEqual({
+      ok: false,
+      errors: [{ field: "name", message: TOURNAMENT_MESSAGES.nameTaken }],
+    });
+  });
+
+  it("accepts a changed spelling of its own name: its slug is not another's", () => {
+    expect(
+      validateTournamentDetails(
+        { name: "Apertura  Regatas", clubId: "villa-emilia" },
+        { clubIds, otherSlugs }
       )
     ).toEqual({
       ok: true,
-      value: { name: "Clausura Regatas 2026", clubId: "regatas" },
+      value: { name: "Apertura Regatas", clubId: "villa-emilia" },
     });
   });
 
   it("refuses an empty name and an unknown club", () => {
     expect(
-      validateTournamentDetails({ name: " ", clubId: "no-existe" }, { clubIds })
+      validateTournamentDetails(
+        { name: " ", clubId: "no-existe" },
+        { clubIds, otherSlugs }
+      )
     ).toEqual({
       ok: false,
       errors: [

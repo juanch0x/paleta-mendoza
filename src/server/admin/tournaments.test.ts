@@ -478,6 +478,49 @@ describe("tournamentPage", () => {
 });
 
 describe("editTournamentDetailsPage", () => {
+  it("refuses renaming to a name whose slug another tournament has, writing nothing", async () => {
+    const { db, options } = setup([
+      record("apertura-2027"),
+      record("clausura-2026"),
+    ]);
+
+    const result = await editTournamentDetailsPage(
+      options({
+        request: post("/admin/torneos/clausura-2026/editar", {
+          name: "Apertura 2027",
+          clubId: "regatas",
+        }),
+        slug: "clausura-2026",
+      })
+    );
+
+    expect(result).toMatchObject({
+      status: 422,
+      view: {
+        values: { name: "Apertura 2027" },
+        errors: [{ field: "name", message: TOURNAMENT_MESSAGES.nameTaken }],
+      },
+    });
+    expect(writesIn(db.calls)).toEqual([]);
+  });
+
+  it("keeps a name whose slug is the tournament's own", async () => {
+    const { db, options } = setup([record("clausura-2026")]);
+
+    await expect(
+      editTournamentDetailsPage(
+        options({
+          request: post("/admin/torneos/clausura-2026/editar", {
+            name: "CLAUSURA 2026",
+            clubId: "regatas",
+          }),
+          slug: "clausura-2026",
+        })
+      )
+    ).resolves.toMatchObject({ kind: "redirect" });
+    expect(db.rows.get("clausura-2026")?.name).toBe("CLAUSURA 2026");
+  });
+
   it("saves the name and club and keeps the slug", async () => {
     const { db, options } = setup([record("clausura-2026")]);
 
