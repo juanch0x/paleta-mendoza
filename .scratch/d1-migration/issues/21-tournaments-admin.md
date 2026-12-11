@@ -13,7 +13,7 @@
 
 **Blocked by:** 20
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] The admin creates a draft with a name and a club and lands on its screen; the scoring is 12/12/7, best of 3, unless changed
 - [x] A name whose slug exists, an empty name or an unknown club is refused next to its field, keeping what was typed
@@ -26,7 +26,7 @@
 - [x] `PermissionContext` (`src/server/access/permissions.ts`) is widened for the tournament actions, and carries the user id that the assignment check of issue 26 needs
 - [x] The new tournament pages read `Astro.locals.panel` and call `can`; `Astro.locals.admin` is not used in them, and a later issue retires it once no page reads it
 - [x] Finished (imported) tournaments appear in the list and cannot be edited here
-- [ ] Checked by hand on `astro dev` against local D1, on a phone-sized screen
+- [x] Checked by hand on `astro dev` against local D1, on a phone-sized screen
 
 **Out of scope:**
 
@@ -68,3 +68,5 @@
   - **Refined button rule** (spec, "Button rule"): a finished tournament gets one notice at the top, "Este torneo terminó. Por ahora no se puede editar.", and no "Editar" at all; a limit on one row (scoring in progress or with results) shows that row's "Editar" disabled with the reason under it. `tournamentLock` in the permission helper is the one source of the whole-tournament limit.
   - **Label:** the in-progress status is "En curso" (was "En juego"), the word the public site already uses.
   - `ActionLink.astro` is gone; `describeScoring` is replaced by `scoringSummary`.
+
+- 2026-12-11 (orchestrator, Preview check): the owner checked on a phone against the PR's Preview (`feat-d1-tournaments-admin`). After the first look the owner asked for a cleaner screen (rows with a pencil and "Editar", status badge, one top notice when finished); the redesign was checked again and accepted for v1, with further polish deferred. "En curso" replaces "En juego". Two fresh reviews (risk, reliability) found nothing blocking; their follow-ups landed in the PR. Merged as PR #52.
