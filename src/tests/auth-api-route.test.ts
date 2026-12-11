@@ -30,24 +30,33 @@ const { ALL } = await import("../pages/api/auth/[...all]");
 
 let testAuth: TestAuth;
 let operatorCookie: string;
+let operatorId: string;
+let adminCookie: string;
 
 beforeAll(async () => {
   testAuth = await createTestAuth();
-  await createAccountWithPassword(testAuth, {
-    email: "operador@example.com",
-    password: "caballo azul",
-    role: "user",
-  });
-  const response = await testAuth
-    .make()
-    .auth.handler(
-      authRequest(
-        "/sign-in/email",
-        { email: "operador@example.com", password: "caballo azul" },
-        { ip: "192.0.2.50" }
-      )
-    );
-  operatorCookie = cookiesFrom(response);
+  const signIn = async (email: string, role: string, ip: string) => {
+    const id = await createAccountWithPassword(testAuth, {
+      email,
+      password: "caballo azul",
+      role,
+    });
+    const response = await testAuth
+      .make()
+      .auth.handler(
+        authRequest(
+          "/sign-in/email",
+          { email, password: "caballo azul" },
+          { ip }
+        )
+      );
+    return { id, cookie: cookiesFrom(response) };
+  };
+  const operator = await signIn("operador@example.com", "user", "192.0.2.50");
+  operatorCookie = operator.cookie;
+  operatorId = operator.id;
+  adminCookie = (await signIn("owner@example.com", "admin", "192.0.2.51"))
+    .cookie;
 }, 60_000);
 
 afterAll(async () => {
@@ -118,12 +127,44 @@ describe("/api/auth/*", () => {
             { cookie }
           )
         ),
+        ...[
+          "/admin/ban-user",
+          "/admin/unban-user",
+          "/admin/set-user-password",
+          "/admin/revoke-user-sessions",
+          "/admin/update-user",
+          "/admin/remove-user",
+        ].map(path =>
+          call(
+            authRequest(
+              path,
+              { userId: operatorId, newPassword: "x" },
+              { cookie }
+            )
+          )
+        ),
       ]);
-      expect(responses.map(response => response.status)).toEqual([
-        404, 404, 404,
-      ]);
+      expect(responses.map(response => response.status)).toEqual(
+        Array(9).fill(404)
+      );
     }
   );
+
+  it("offers no way to delete a user over HTTP, not even to the admin", async () => {
+    const response = await call(
+      authRequest(
+        "/admin/remove-user",
+        { userId: operatorId },
+        { cookie: adminCookie }
+      )
+    );
+
+    expect(response.status).toBe(404);
+    const context = await testAuth.make().auth.$context;
+    expect(
+      await context.internalAdapter.findUserById(operatorId)
+    ).not.toBeNull();
+  });
 
   it("passes email sign-in on to Better Auth", async () => {
     const response = await call(

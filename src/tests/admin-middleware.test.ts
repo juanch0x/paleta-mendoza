@@ -45,6 +45,7 @@ const SECURITY_HEADERS = {
 let testAuth: TestAuth;
 let adminCookie: string;
 let operatorCookie: string;
+let otherRoleCookie: string;
 
 beforeAll(async () => {
   testAuth = await createTestAuth();
@@ -60,13 +61,14 @@ beforeAll(async () => {
         authRequest(
           "/sign-in/email",
           { email, password: "caballo azul" },
-          { ip: `192.0.2.${role === "admin" ? 1 : 2}` }
+          { ip: `192.0.2.${role === "admin" ? 1 : role === "user" ? 2 : 4}` }
         )
       );
     return cookiesFrom(response);
   };
   adminCookie = await signIn("owner@example.com", "admin");
   operatorCookie = await signIn("operador@example.com", "user");
+  otherRoleCookie = await signIn("otro@example.com", "superadmin");
 }, 60_000);
 
 afterAll(async () => {
@@ -190,11 +192,58 @@ describe("admin middleware", () => {
     });
   });
 
-  describe("a signed-in user who is not the admin", () => {
+  describe("a signed-in operator", () => {
+    it.each(["/admin", "/admin/clubes", "/admin/operadores"])(
+      "is sent from %s to /operador",
+      async path => {
+        const { response, next } = await call({
+          url: `${ORIGIN}${path}`,
+          cookie: operatorCookie,
+        });
+
+        expect(next).not.toHaveBeenCalled();
+        expect(response.status).toBe(303);
+        expect(response.headers.get("Location")).toBe("/operador");
+        expectSecurityHeaders(response);
+      }
+    );
+
+    it("never reaches an operator management action (a same-origin POST)", async () => {
+      const { response, next } = await call({
+        url: `${ORIGIN}/admin/operadores/nuevo`,
+        cookie: operatorCookie,
+        method: "POST",
+        headers: { "Sec-Fetch-Site": "same-origin" },
+      });
+
+      expect(next).not.toHaveBeenCalled();
+      expect(response.status).toBe(303);
+      expect(response.headers.get("Location")).toBe("/operador");
+    });
+
+    it.each(["GET", "POST"])(
+      "gets a JSON 403 on %s /api/admin/*",
+      async method => {
+        const { response, next } = await call({
+          url: `${ORIGIN}/api/admin/operators`,
+          cookie: operatorCookie,
+          method,
+          headers: { "Sec-Fetch-Site": "same-origin" },
+        });
+
+        expect(next).not.toHaveBeenCalled();
+        expect(response.status).toBe(403);
+        expectSecurityHeaders(response);
+        await expect(response.json()).resolves.toHaveProperty("error");
+      }
+    );
+  });
+
+  describe("a signed-in user with an unknown role", () => {
     it("gets 403 on admin pages", async () => {
       const { response, next } = await call({
         url: `${ORIGIN}/admin/clubes`,
-        cookie: operatorCookie,
+        cookie: otherRoleCookie,
       });
 
       expect(next).not.toHaveBeenCalled();
@@ -203,15 +252,99 @@ describe("admin middleware", () => {
       expectSecurityHeaders(response);
     });
 
-    it("gets a JSON 403 on /api/admin/*", async () => {
+    it("gets 403 on /operador", async () => {
       const { response, next } = await call({
-        url: `${ORIGIN}/api/admin/clubs`,
-        cookie: operatorCookie,
+        url: `${ORIGIN}/operador`,
+        cookie: otherRoleCookie,
       });
 
       expect(next).not.toHaveBeenCalled();
       expect(response.status).toBe(403);
-      await expect(response.json()).resolves.toHaveProperty("error");
+    });
+  });
+
+  describe("the operator page", () => {
+    it("lets the operator in, with the security headers and the user in locals", async () => {
+      const { response, next, locals } = await call({
+        url: `${ORIGIN}/operador`,
+        cookie: operatorCookie,
+      });
+
+      expect(next).toHaveBeenCalledOnce();
+      expect(response.status).toBe(200);
+      expectSecurityHeaders(response);
+      expect(locals.operator).toMatchObject({
+        email: "operador@example.com",
+        role: "user",
+      });
+      expect(locals.admin).toBeUndefined();
+    });
+
+    it("redirects to the login without a session", async () => {
+      const { response, next } = await call({ url: `${ORIGIN}/operador` });
+
+      expect(next).not.toHaveBeenCalled();
+      expectLoginRedirect(response, "/ingresar");
+    });
+
+    it("sends the admin to /admin", async () => {
+      const { response, next } = await call({
+        url: `${ORIGIN}/operador`,
+        cookie: adminCookie,
+      });
+
+      expect(next).not.toHaveBeenCalled();
+      expect(response.status).toBe(303);
+      expect(response.headers.get("Location")).toBe("/admin");
+      expectSecurityHeaders(response);
+    });
+
+    it.each([
+      ["/operador", "/operador"],
+      ["/cerrar-sesion", "/cerrar-sesion"],
+    ])(
+      "refuses an operator's cross-site POST to %s",
+      async (path, routePattern) => {
+        const { response, next } = await call({
+          url: `${ORIGIN}${path}`,
+          routePattern,
+          cookie: operatorCookie,
+          method: "POST",
+          headers: { "Sec-Fetch-Site": "cross-site" },
+        });
+
+        expect(next).not.toHaveBeenCalled();
+        expect(response.status).toBe(403);
+        expectSecurityHeaders(response);
+      }
+    );
+
+    it("guards the operator page even when the URL is spelled differently", async () => {
+      const { response, next } = await call({
+        url: `${ORIGIN}/Operador/`,
+        routePattern: "/404",
+        isPrerendered: true,
+      });
+
+      expect(next).not.toHaveBeenCalled();
+      expect(response.status).toBe(303);
+    });
+
+    it("answers with a 503 while BETTER_AUTH_SECRET is unset", async () => {
+      delete env.BETTER_AUTH_SECRET;
+      const { response, next } = await call({
+        url: `${ORIGIN}/operador`,
+        cookie: operatorCookie,
+      });
+
+      expect(next).not.toHaveBeenCalled();
+      expect(response.status).toBe(503);
+    });
+
+    it("fails the build if the operator page is prerendered", async () => {
+      await expect(
+        call({ url: `${ORIGIN}/operador`, isPrerendered: true })
+      ).rejects.toThrow(/prerender = false/);
     });
   });
 

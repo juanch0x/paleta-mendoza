@@ -4,22 +4,33 @@ import {
   adminAccess,
   adminRouteKind,
   isLoginRoute,
+  isOperatorRoute,
   type AdminAccess,
 } from "@/server/access/admin-guard";
 import { isSameOriginWrite } from "@/server/access/csrf";
 import { ADMIN_HEADERS, refuseAdminRequest } from "@/server/access/responses";
-import { signInPathFor } from "@/server/auth/paths";
+import {
+  ADMIN_HOME_PATH,
+  OPERATOR_HOME_PATH,
+  signInPathFor,
+} from "@/server/auth/paths";
 
 // Better Auth is loaded only inside the admin and login branches: a public
 // page never evaluates it (a cold isolate would pay ~20 ms of CPU for it).
 const loadWorkerAuth = () => import("@/server/auth/worker");
 
 // Guards /admin/* and /api/admin/*: a same-origin request (for writes) with
-// a Better Auth session whose user has the admin role gets through;
-// everything else is refused here, before any admin page or endpoint runs.
-// The login routes (/ingresar, /crear-contrasena, /cerrar-sesion,
-// /api/auth/*) are open, but get the same write check and response headers.
-// See src/server/access/ and src/server/auth/.
+// a Better Auth session whose user has the admin role gets through; an
+// operator is sent to /operador (pages) or gets a 403 (API); everything else
+// is refused here, before any admin page or endpoint runs. /operador is the
+// operator's page: the operator gets through and the admin is sent to
+// /admin. The login routes (/ingresar, /crear-contrasena, /cerrar-sesion,
+// /api/auth/*) are open. All of them get the same write check and response
+// headers. See src/server/access/ and src/server/auth/.
+
+/** A 303 to another page, as the guard answers it. */
+const seeOther = (location: string) =>
+  new Response(null, { status: 303, headers: { Location: location } });
 
 /** Copies the admin headers (and any extra `Set-Cookie`) onto a response. */
 function withAdminHeaders(response: Response, extra?: Headers): Response {
@@ -43,17 +54,24 @@ export const onRequest = defineMiddleware(async (context, next) => {
   // guards unknown admin paths, which Astro routes to the 404 page).
   const routeKind = adminRouteKind(context.routePattern);
   const kind = routeKind ?? adminRouteKind(context.url.pathname);
+  const operatorPage =
+    !kind &&
+    (isOperatorRoute(context.routePattern) ||
+      isOperatorRoute(context.url.pathname));
   const login =
     !kind &&
+    !operatorPage &&
     (isLoginRoute(context.routePattern) || isLoginRoute(context.url.pathname));
-  if (!kind && !login) return next();
+  if (!kind && !operatorPage && !login) return next();
 
   if (
     context.isPrerendered &&
-    (routeKind || isLoginRoute(context.routePattern))
+    (routeKind ||
+      isOperatorRoute(context.routePattern) ||
+      isLoginRoute(context.routePattern))
   ) {
-    // A prerendered admin or login page would be served as a static asset and
-    // never reach this guard. Fail the build instead.
+    // A prerendered admin, operator or login page would be served as a
+    // static asset and never reach this guard. Fail the build instead.
     throw new Error(
       `Route ${context.routePattern} must set \`export const prerender = false\`.`
     );
@@ -96,11 +114,30 @@ export const onRequest = defineMiddleware(async (context, next) => {
 
   if (access.status === "unauthenticated" && !isApi) {
     const target = `${context.url.pathname}${context.url.search}`;
-    const redirect = new Response(null, {
-      status: 303,
-      headers: { Location: signInPathFor(target) },
-    });
-    return withAdminHeaders(redirect, sessionHeaders);
+    return withAdminHeaders(seeOther(signInPathFor(target)), sessionHeaders);
+  }
+
+  if (operatorPage) {
+    if (access.status === "admin") {
+      return withAdminHeaders(seeOther(ADMIN_HOME_PATH), sessionHeaders);
+    }
+    if (access.status !== "operator") {
+      return withAdminHeaders(
+        refuseAdminRequest(access, false),
+        sessionHeaders
+      );
+    }
+    context.locals.operator = access.user;
+    return withAdminHeaders(await next(), sessionHeaders);
+  }
+
+  if (access.status === "operator") {
+    // An operator has no business in the admin panel: pages send them to
+    // their own page, the API refuses them.
+    const response = isApi
+      ? refuseAdminRequest({ status: "forbidden" }, true)
+      : seeOther(OPERATOR_HOME_PATH);
+    return withAdminHeaders(response, sessionHeaders);
   }
   if (access.status !== "admin") {
     return withAdminHeaders(refuseAdminRequest(access, isApi), sessionHeaders);

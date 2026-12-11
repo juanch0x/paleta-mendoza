@@ -1,0 +1,82 @@
+---
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import {
+  LINK_INSTRUCTIONS,
+  OPERATORS_PATH,
+  type IssuedLink,
+} from "@/server/admin/operators";
+
+// A set-password link, shown once (in the answer to the POST that issued
+// it). The link is plain text the admin can select and copy without
+// JavaScript; the "Copiar enlace" button appears only when the script runs.
+
+export interface Props {
+  title: string;
+  link: IssuedLink;
+}
+
+const { title, link } = Astro.props;
+---
+
+<Alert tone="success" id="link-issued" title={title} autofocus class="mt-6">
+  <p>{LINK_INSTRUCTIONS}</p>
+  <p class="mt-2">
+    Este enlace se muestra una sola vez. Si lo perdés, generá uno nuevo desde la
+    lista de operadores.
+  </p>
+</Alert>
+
+<div class="mt-6" data-copy-link>
+  <p id="issued-link-label" class="text-lg font-semibold">
+    Enlace para {link.name}
+  </p>
+  <p
+    id="issued-link"
+    aria-labelledby="issued-link-label"
+    class="border-foreground/40 bg-background mt-2 rounded-lg border-2 p-4 font-mono text-base break-all select-all"
+    data-testid="issued-link"
+  >
+    {link.url}
+  </p>
+  <button
+    type="button"
+    class="border-accent bg-accent text-background mt-4 hidden min-h-12 w-full items-center justify-center gap-2 rounded-lg border-2 px-6 py-2 text-lg font-semibold hover:opacity-90 sm:w-auto"
+    data-copy-button
+  >
+    Copiar enlace
+  </button>
+  <p class="mt-2 text-lg font-semibold" role="status" data-copy-status></p>
+</div>
+
+<Button variant="secondary" href={OPERATORS_PATH} class="mt-8 w-full sm:w-auto">
+  Volver a operadores
+</Button>
+
+<script>
+  // Copies the link to the clipboard. If the browser refuses, selects it so
+  // the admin can copy it by hand.
+  for (const box of document.querySelectorAll("[data-copy-link]")) {
+    const link = box.querySelector<HTMLElement>("#issued-link");
+    const button = box.querySelector<HTMLButtonElement>("[data-copy-button]");
+    const status = box.querySelector<HTMLElement>("[data-copy-status]");
+    if (!link || !button || !status) continue;
+    button.classList.remove("hidden");
+    button.classList.add("inline-flex");
+    button.addEventListener("click", async () => {
+      const url = link.textContent?.trim() ?? "";
+      try {
+        await navigator.clipboard.writeText(url);
+        status.textContent = "Enlace copiado. Pegalo en WhatsApp.";
+      } catch {
+        const range = document.createRange();
+        range.selectNodeContents(link);
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+        status.textContent =
+          "No pudimos copiarlo solo. El enlace quedó marcado: copialo a mano.";
+      }
+    });
+  }
+</script>

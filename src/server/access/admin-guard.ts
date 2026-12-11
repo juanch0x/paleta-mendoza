@@ -1,5 +1,5 @@
 import type { SessionLookup, SignedInUser } from "../auth/session";
-import { isAdminRole } from "../auth/roles";
+import { isAdminRole, isOperatorRole } from "../auth/roles";
 
 // Admin routes: the Better Auth session says who is asking (src/server/auth/),
 // and the admin plugin's `role` decides whether they are the admin
@@ -53,12 +53,26 @@ export function isLoginRoute(pathname: string): boolean {
   return LOGIN_PREFIXES.some(prefix => isUnder(normalized, prefix));
 }
 
+/** An operator's own page (issue 19), `OPERATOR_HOME_PATH` in ../auth/paths. */
+const OPERATOR_PREFIX = "/operador";
+
 /**
- * The guard's decision. `unauthenticated`: nobody is signed in (pages go to
- * the login). `forbidden`: someone is signed in but is not the admin.
+ * Whether a path is the operator's page. It needs an operator's session and
+ * gets the admin response headers and the same-origin check for writes.
+ */
+export function isOperatorRoute(pathname: string): boolean {
+  return isUnder(normalizePath(pathname), OPERATOR_PREFIX);
+}
+
+/**
+ * The guard's decision. `operator`: a club operator, who has their own page
+ * and no access to the admin panel. `unauthenticated`: nobody is signed in
+ * (pages go to the login). `forbidden`: someone is signed in with a role
+ * that is neither.
  */
 export type AdminAccess =
   | { status: "admin"; user: SignedInUser }
+  | { status: "operator"; user: SignedInUser }
   | { status: "unauthenticated" }
   | { status: "forbidden" }
   | { status: "misconfigured" };
@@ -67,7 +81,11 @@ export type AdminAccess =
 export function adminAccess(lookup: SessionLookup): AdminAccess {
   if (lookup.status === "misconfigured") return { status: "misconfigured" };
   if (lookup.status === "anonymous") return { status: "unauthenticated" };
-  return isAdminRole(lookup.user.role)
-    ? { status: "admin", user: lookup.user }
-    : { status: "forbidden" };
+  if (isAdminRole(lookup.user.role)) {
+    return { status: "admin", user: lookup.user };
+  }
+  if (isOperatorRole(lookup.user.role)) {
+    return { status: "operator", user: lookup.user };
+  }
+  return { status: "forbidden" };
 }

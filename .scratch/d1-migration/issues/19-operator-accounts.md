@@ -28,17 +28,17 @@
 
 **Status:** ready-for-agent
 
-- [ ] The admin creates an operator with name and email and gets a link once; opening it, setting an 8-character password and signing in lands the operator on `/operador`
-- [ ] The operator's page says "Todavía no tenés torneos asignados"
-- [ ] Creating an operator with an email that already has an account (in any letter case) is refused and creates nothing
-- [ ] Right after creating, the operator cannot sign in with any password until they use the link
-- [ ] Regenerating the link: the old password fails at once, the operator's open sessions end, the previous link no longer works and the new one does
-- [ ] Deactivating: the operator's open sessions end, and signing in fails with the "cuenta desactivada" message; reactivating lets them sign in again with their password
-- [ ] An operator gets sent to `/operador` from any `/admin` page, and a JSON 403 from `/api/admin/*`, including the operator management actions
-- [ ] An operator cannot call the admin plugin endpoints (`/api/auth/admin/*`) to create, ban or change users
-- [ ] The admin account does not appear in the list and cannot be deactivated from the panel
-- [ ] There is no way to delete an operator, in the UI or the API
-- [ ] The link shown is on the current origin (Preview URL on a Preview, workers.dev on the `feat/d1` Worker)
+- [x] The admin creates an operator with name and email and gets a link once; opening it, setting an 8-character password and signing in lands the operator on `/operador`
+- [x] The operator's page says "Todavía no tenés torneos asignados"
+- [x] Creating an operator with an email that already has an account (in any letter case) is refused and creates nothing
+- [x] Right after creating, the operator cannot sign in with any password until they use the link
+- [x] Regenerating the link: the old password fails at once, the operator's open sessions end, the previous link no longer works and the new one does
+- [x] Deactivating: the operator's open sessions end, and signing in fails with the "cuenta desactivada" message; reactivating lets them sign in again with their password
+- [x] An operator gets sent to `/operador` from any `/admin` page, and a JSON 403 from `/api/admin/*`, including the operator management actions
+- [x] An operator cannot call the admin plugin endpoints (`/api/auth/admin/*`) to create, ban or change users
+- [x] The admin account does not appear in the list and cannot be deactivated from the panel
+- [x] There is no way to delete an operator, in the UI or the API
+- [x] The link shown is on the current origin (Preview URL on a Preview, workers.dev on the `feat/d1` Worker)
 - [ ] Checked by hand on `astro dev` against local D1 and on the PR's Preview against the preview database, on a phone-sized screen
 
 **Out of scope:**
@@ -58,3 +58,16 @@
 - **Portability.** Admin actions go through Better Auth's API, never raw SQL on its tables, except deleting pending reset tokens if Better Auth has no API for it; keep that in the auth adapter in `src/server/auth/`, written so it ports to Postgres.
 
 ## Comments
+
+- 2026-12-11 (agent, branch `feat/d1-operator-accounts`): implemented; open items are the Preview hand check and a real phone-sized browser check (the last box).
+  - **Screens:** `/admin/operadores` (list; rows post `accion=desactivar|reactivar` to the page itself, then POST-redirect-GET), `/admin/operadores/nuevo` (create), `/admin/operadores/<id>/enlace-nuevo` (GET asks "Esto cierra la sesión de <nombre> y su contraseña deja de funcionar. ¿Seguimos?", POST regenerates). A link is shown only in the answer to the POST that issued it (201 on create, 200 on regenerate), never in a URL. "Copiar enlace" is hidden until its script runs; the link is plain selectable text. `/admin` links to "Operadores". `/operador` shows the name, "Todavía no tenés torneos asignados." and "Cerrar sesión".
+  - **Code:** `src/server/admin/operator-accounts.ts` calls `auth.api.listUsers` (filter `role = user`), `getUser`, `createUser` (random unknown password), `setUserPassword`, `revokeUserSessions`, `banUser`, `unbanUser` with the admin's request headers; pending links are deleted with the existing `revokeSetPasswordLinks` (adapter, no SQL). Page handlers in `src/server/admin/operators.ts`. `get` returns only operators, so the admin's id is a 404 for every action (and the plugin also refuses banning yourself). No delete exists; any other `accion` is a 400. The pages load Better Auth only through `operatorAccountsFor` (lazy `import()` of `worker.ts`); the middleware keeps the fast session read.
+  - **Middleware:** `adminAccess` now has an `operator` outcome (`isOperatorRole` in `roles.ts`). Operator on `/admin/*` → 303 `/operador` (also for POSTs: the handler never runs); on `/api/admin/*` → JSON 403. `/operador` (`isOperatorRoute`): no session → 303 `/ingresar`; admin → 303 `/admin`; unknown role → 403; gets `ADMIN_HEADERS`, the same-origin write check, the prerender check, the 503 when the secret is unset, and is filtered from the sitemap. `Astro.locals.operator` holds the operator.
+  - **Login:** after a successful sign-in the role from Better Auth's JSON body decides the landing: admin → the asked page or `/admin`, anyone else → `/operador`. The admin plugin refuses a banned user's session with 403 `BANNED_USER` only after the password check, which `/ingresar` shows as "Tu cuenta está desactivada. Hablá con el administrador."; a wrong password still gets the generic message.
+  - **Decisions the issue did not settle:** (1) no operator edit page (editing the email is out of scope and the name was not asked for), so "Generar enlace nuevo" lives on the row and leads to its confirmation page; (2) regenerating is refused for a deactivated operator (409, "reactivalo primero"); (3) deactivating has no confirmation step (it is reversible); (4) the regenerate flow uses `auth.api.setUserPassword` / `revokeUserSessions` as the issue says, not issue 18's `replacePassword` / `revokeSessions`, so the admin plugin checks the role; (5) the name is trimmed, invisible characters stripped, at most 100 characters; the email must look like `x@y.z` and is then normalized by `normalizeEmail`.
+  - **Hand check on `astro dev` (local D1, curl):** create → 201 with the link on `http://localhost:4321`; same email in upper case → 422 "Ya existe una cuenta con ese correo."; empty name and `nada` → 422 keeping what was typed; sign-in before the link → 401; 8-character password → `/ingresar?listo=1`; sign-in asking `/admin/clubes` → `/operador`, 200 with the copy and the admin headers; operator on `/admin` and on a POST to `/admin/operadores/nuevo` → 303 `/operador` (nothing created); `/api/admin/*` → 403 JSON; `/api/auth/admin/ban-user` → 404; admin on `/operador` → `/admin`; anonymous → `/ingresar`; confirmation page shows the copy; regenerate → old session sent to `/ingresar`, old password 401, old link 410, new link 200 and works; deactivate → session ends, list says "Desactivado", the right password gets 403 with "Tu cuenta está desactivada", a wrong one 401 with the generic message; reactivate → the same password signs in to `/operador`; cross-site POST → 403; `accion=borrar` → 400; the admin is not listed. Locally every sign-in shares one rate-limit bucket (Miniflare sets `cf-connecting-ip`), so the check pauses a minute between groups. Not checked in a real browser (no browser available to the agent): the copy button and the phone layout.
+  - **Preview steps for the orchestrator:** no migration and no new secret. On the PR's Preview, signed in as the owner: create a test operator with an `example.com` address, open the link on a phone, set a password, sign in (lands on `/operador`), regenerate, deactivate and reactivate, and try "Copiar enlace". Check the CPU of the create and regenerate POSTs (one PBKDF2 hash each plus Better Auth's session read) and the set-password submit within 10 requests, and record them here. Never paste a Preview link anywhere.
+- 2026-12-11 (agent, review follow-up approved by the owner):
+  - **Deactivating revokes pending links** (`revokeSetPasswordLinks`, then `banUser`), so an unused link cannot set a password while the account is deactivated, and does not work after "Reactivar" either. As a second guard, `/crear-contrasena` refuses a link whose user has a ban in force, on GET and on POST (one extra indexed user lookup; the page already loads Better Auth).
+  - **Regenerating fails closed:** sessions end and old links are revoked first, then the random password is set, then the new link is issued. A test makes `setUserPassword` fail and checks that the sessions and old links are already gone.
+  - Tests added for an operator's cross-site POST to `/operador` and `/cerrar-sesion`.

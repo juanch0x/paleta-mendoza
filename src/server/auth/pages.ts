@@ -4,11 +4,14 @@ import {
   type AuthService,
 } from "./create-auth";
 import {
+  OPERATOR_HOME_PATH,
   PASSWORD_SET_PARAM,
   RETURN_PARAM,
   safeReturnPath,
   SIGN_IN_PATH,
 } from "./paths";
+import { isAdminRole } from "./roles";
+import { isBanInForce } from "./session-store";
 
 // Request handling for the login pages (src/pages/ingresar.astro,
 // src/pages/crear-contrasena.astro, src/pages/cerrar-sesion.ts). Each handler
@@ -19,6 +22,7 @@ import {
 
 export {
   ADMIN_HOME_PATH,
+  OPERATOR_HOME_PATH,
   PASSWORD_SET_PARAM,
   RETURN_PARAM,
   safeReturnPath,
@@ -31,6 +35,7 @@ export const MAX_PASSWORD_LENGTH = 128;
 
 export const AUTH_MESSAGES = {
   wrongCredentials: "El correo o la contraseña no son correctos.",
+  accountDeactivated: "Tu cuenta está desactivada. Hablá con el administrador.",
   tooManyAttempts:
     "Hiciste muchos intentos. Esperá un minuto y probá de nuevo.",
   signInFailed:
@@ -71,6 +76,26 @@ const field = (form: FormData | undefined, name: string): string => {
   const value = form?.get(name);
   return typeof value === "string" ? value : "";
 };
+
+/** The role in a successful sign-in's JSON body, if it can be read. */
+async function signedInRole(response: Response): Promise<string | undefined> {
+  try {
+    const body = (await response.json()) as { user?: { role?: unknown } };
+    return typeof body.user?.role === "string" ? body.user.role : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The error code in a refused Better Auth response's JSON body. */
+async function responseCode(response: Response): Promise<string | undefined> {
+  try {
+    const body = (await response.json()) as { code?: unknown };
+    return typeof body.code === "string" ? body.code : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export type SignInView = {
   email: string;
@@ -145,10 +170,23 @@ export async function signInPage(options: {
     for (const cookie of response.headers.getSetCookie()) {
       cookies.append("Set-Cookie", cookie);
     }
-    return { kind: "redirect", location: returnPath, headers: cookies };
+    // The admin goes where they asked; anyone else to their own page (the
+    // middleware would send them there from /admin anyway).
+    const role = await signedInRole(response);
+    const location = isAdminRole(role) ? returnPath : OPERATOR_HOME_PATH;
+    return { kind: "redirect", location, headers: cookies };
   }
   if (response.status === 429)
     return render(429, AUTH_MESSAGES.tooManyAttempts);
+  // The admin plugin refuses to create a session for a banned user, which
+  // only happens after the password was checked: a wrong password still gets
+  // the generic message, so this says nothing about which emails exist.
+  if (
+    response.status === 403 &&
+    (await responseCode(response)) === "BANNED_USER"
+  ) {
+    return render(403, AUTH_MESSAGES.accountDeactivated);
+  }
   // A wrong password, an unknown email, an empty or malformed field: the
   // same answer, which never says which part was wrong.
   if (response.status >= 400 && response.status < 500) {
@@ -164,13 +202,26 @@ export type SetPasswordView =
 
 const RESET_PREFIX = "reset-password:";
 
-/** Whether a set-password token exists and has not expired. */
+/**
+ * Whether a set-password token exists, has not expired and belongs to an
+ * account that is not deactivated. Deactivating revokes the user's links
+ * (src/server/admin/operator-accounts.ts); the ban check here is a second
+ * net, so a link that somehow survived cannot set a password while the
+ * account is deactivated (it would work again after "Reactivar").
+ */
 async function isUsableToken(service: AuthService, token: string) {
   const context = await service.auth.$context;
   const verification = await context.internalAdapter.findVerificationValue(
     `${RESET_PREFIX}${token}`
   );
-  return Boolean(verification && verification.expiresAt > new Date());
+  if (!verification || verification.expiresAt <= new Date()) return false;
+  const user = await context.internalAdapter.findUserById(verification.value);
+  if (!user) return false;
+  const { banned, banExpires } = user as {
+    banned?: boolean | null;
+    banExpires?: Date | null;
+  };
+  return !isBanInForce({ banned, expiresAt: banExpires });
 }
 
 const errorCode = (error: unknown): string | undefined => {
@@ -229,6 +280,13 @@ export async function setPasswordPage(options: {
   }
   if (password.length > MAX_PASSWORD_LENGTH) {
     return formError(422, AUTH_MESSAGES.passwordTooLong);
+  }
+
+  try {
+    if (!(await isUsableToken(service, token))) return invalid;
+  } catch (error) {
+    logFailure(log, "set-password link check", error);
+    return formError(503, AUTH_MESSAGES.setPasswordFailed);
   }
 
   try {

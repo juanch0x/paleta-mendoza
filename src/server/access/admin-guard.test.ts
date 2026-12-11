@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import type { SessionLookup } from "../auth/session";
-import { adminAccess, adminRouteKind, isLoginRoute } from "./admin-guard";
+import { OPERATOR_HOME_PATH } from "../auth/paths";
+import {
+  adminAccess,
+  adminRouteKind,
+  isLoginRoute,
+  isOperatorRoute,
+} from "./admin-guard";
 
 describe("adminRouteKind", () => {
   it.each([
@@ -54,6 +60,25 @@ describe("isLoginRoute", () => {
   );
 });
 
+describe("isOperatorRoute", () => {
+  it.each([
+    OPERATOR_HOME_PATH,
+    "/operador/",
+    "/Operador",
+    "//operador",
+    "/%6Fperador",
+  ])("treats %s as the operator page", path => {
+    expect(isOperatorRoute(path)).toBe(true);
+  });
+
+  it.each(["/", "/operadores", "/admin/operadores", "/torneos/operador"])(
+    "leaves %s alone",
+    path => {
+      expect(isOperatorRoute(path)).toBe(false);
+    }
+  );
+});
+
 describe("adminAccess", () => {
   const user = (role: string | null) => ({
     id: "u1",
@@ -74,8 +99,14 @@ describe("adminAccess", () => {
     });
   });
 
+  it("tells an operator apart, so they can be sent to their own page", () => {
+    expect(adminAccess(signedIn("user"))).toEqual({
+      status: "operator",
+      user: user("user"),
+    });
+  });
+
   it.each([
-    ["an operator", "user"],
     ["a user without a role", null],
     ["an unknown role", "superadmin"],
   ])("forbids %s", (_case, role) => {

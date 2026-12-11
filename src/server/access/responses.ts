@@ -9,7 +9,7 @@ import type { AdminAccess } from "./admin-guard";
  * cross-site write (CSRF) and an unexpected error while checking access.
  */
 export type Refusal =
-  | Exclude<AdminAccess, { status: "admin" }>
+  | Exclude<AdminAccess, { status: "admin" } | { status: "operator" }>
   | { status: "cross-site" }
   | { status: "error" };
 
