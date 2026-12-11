@@ -1,5 +1,5 @@
 ---
-import { MAX_BEST_OF } from "@/domain/tournament-scoring";
+import { DEFAULT_SCORING, MAX_BEST_OF } from "@/domain/tournament-scoring";
 import type { TournamentFieldError } from "@/domain/tournament-validation";
 import { targetFieldName } from "@/server/admin/tournaments";
 
@@ -7,6 +7,15 @@ import { targetFieldName } from "@/server/admin/tournaments";
 // number field per set, as many as the most sets a match may have. Sets
 // left empty at the end are not part of the scoring. Plain HTML, so it works
 // without JavaScript; the server validates.
+//
+// With JavaScript, a small inline script right after the fields shows only
+// the first N set fields for "Mejor de N" and disables the rest, so values
+// left in hidden fields are not posted (they would fail "one target per
+// set"). It runs as the page is parsed, before the fields are painted, so
+// there is no flash. A field shown again keeps its value, and an empty one
+// gets the federation default for its set (12, 12, 7). The server renders
+// all five fields: hiding them on the server would leave a user without
+// JavaScript unable to fill a set after raising "Mejor de".
 
 export interface Props {
   values: { bestOf: string; targets: readonly string[] };
@@ -80,8 +89,9 @@ const bestOfOptions = Array.from({ length: MAX_BEST_OF }, (_, i) => i + 1);
 >
   <legend class="text-lg font-semibold">Tantos de cada set</legend>
   <p id="field-targets-hint" class="text-foreground/75 mt-1 text-base">
-    Los tantos que hay que hacer para ganar cada set. Completá uno por set y
-    dejá vacíos los que sobran. La federación juega 12, 12 y 7.
+    Los tantos que hay que hacer para ganar cada set. La federación juega 12, 12
+    y 7.
+    <noscript>Completá uno por set y dejá vacíos los que sobran.</noscript>
   </p>
   {
     targetErrors.length > 0 && (
@@ -95,7 +105,7 @@ const bestOfOptions = Array.from({ length: MAX_BEST_OF }, (_, i) => i + 1);
   <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-5">
     {
       Array.from({ length: MAX_BEST_OF }, (_, index) => (
-        <div>
+        <div data-set-field>
           <label
             for={`field-${targetFieldName(index)}`}
             class="block text-base font-semibold"
@@ -123,3 +133,41 @@ const bestOfOptions = Array.from({ length: MAX_BEST_OF }, (_, i) => i + 1);
     }
   </div>
 </fieldset>
+
+<script
+  is:inline
+  define:vars={{ max: MAX_BEST_OF, defaults: DEFAULT_SCORING.targets }}
+>
+  (function () {
+    const select = document.getElementById("field-bestOf");
+    const fieldset = document.getElementById("field-targets");
+    if (!select || !fieldset) return;
+    const fields = fieldset.querySelectorAll("[data-set-field]");
+    let shown = 0;
+    function update(fill) {
+      let n = Number(select.value);
+      // An unknown value (only after a bad post) shows every field.
+      if (!(n >= 1 && n <= max)) n = max;
+      fields.forEach(function (field, index) {
+        const input = field.querySelector("input");
+        const visible = index < n;
+        field.hidden = !visible;
+        input.disabled = !visible;
+        if (
+          fill &&
+          visible &&
+          index >= shown &&
+          input.value === "" &&
+          defaults[index]
+        ) {
+          input.value = String(defaults[index]);
+        }
+      });
+      shown = n;
+    }
+    update(false);
+    select.addEventListener("change", function () {
+      update(true);
+    });
+  })();
+</script>
