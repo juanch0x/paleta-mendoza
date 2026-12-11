@@ -27,6 +27,9 @@
 - [ ] An operator never sees "Acciones del torneo" and gets 403 on start, finish, back to draft, scoring, assignment and tournament edit endpoints
 - [ ] The player selector shows "¿No está? Pedile al administrador que lo cargue" and no way to create a player
 - [ ] Permission helper tests cover every action by role and status
+- [ ] Opening the tournament actions to operators and the assignment check land in the same change, the Torneos list included: no intermediate state lets an operator see or open a tournament they are not assigned to
+- [ ] Tournament actions still refuse when the user id is missing (`ActingUser`, issue 21); the assignment check compares that id, never a value from the request
+- [ ] `view-tournaments` is split into the list and one tournament; the one-tournament action reads `context.tournament` (status, results, assigned operators), built in one place (`permissionFor` in `src/server/admin/tournaments.ts`) so a new field is not added in two places
 - [ ] Checked by hand on `astro dev` against local D1 as admin and as operator, on a phone-sized screen
 
 **Out of scope:**

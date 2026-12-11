@@ -27,6 +27,7 @@
 - [ ] Clearing a result returns the match to scheduled and keeps the match
 - [ ] After saving, the list opens at the next match without a result
 - [ ] `updated_by` holds the user who saved
+- [ ] Re-check that "has results" (`matches.sets IS NOT NULL`, used by the issue 21 scoring lock in `createD1TournamentAdminRepository` and `TournamentFacts.hasResults`) still matches how results are stored and cleared here; update both if a cleared or partial result is stored differently
 - [ ] Checked by hand on `astro dev` against local D1, on a phone-sized screen, including loading ten results in a row
 
 **Out of scope:**
