@@ -13,7 +13,7 @@
 
 **Blocked by:** 21
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] The admin adds a pair in a category and it appears in the list with the players' registry names
 - [x] The selector does not offer a player already paired in that tournament and category, and does offer them in another category
@@ -22,7 +22,7 @@
 - [x] Changing the category of a pair used by a match is refused; changing its players is allowed
 - [x] The "¿No está? Pedile al administrador que lo cargue" copy is shown under the selector
 - [x] An operator gets 403 on these actions until 26
-- [ ] Checked by hand on `astro dev` against local D1, on a phone-sized screen
+- [x] Checked by hand on `astro dev` against local D1, on a phone-sized screen
 
 **Out of scope:**
 
@@ -79,3 +79,5 @@
   - **After saving** a pair (add or edit) the redirect goes to the category page, `?pareja=agregada` or `?pareja=guardada`; after an add it keeps "Agregar otra pareja en <categoría>". The forms' back link and "Cancelar" go to the category page too.
   - **Reserved segments:** `RESERVED_TOURNAMENT_SECTIONS` (`nuevo`, `editar`, `puntuacion`, `parejas`, `partidos`) in `src/domain/tournament-validation.ts`. The route test checks that every fixed page under `/admin/torneos/[slug]/` is in it and that no seeded category slug is. Categories are only added by migration, so the test against the seed is the guard; the page also answers 404 for a reserved segment.
   - **Hand check on `astro dev` (local D1, curl):** the summary showed the four categories with their counts and links; `/tercera` listed its pairs by zone with "Agregar pareja" for Tercera; `/quinta` answered 404; `/editar` still opened the details form; adding a pair in Cuarta redirected to `/cuarta?pareja=agregada` with "Agregar otra pareja en Cuarta"; a finished tournament's category page showed the single notice and no controls; an operator got 403. The phone-sized check is still the owner's.
+
+- 2026-12-11 (orchestrator, Preview check): the owner checked on a phone against the PR's Preview (`feat-d1-pairs-admin`): adding and editing pairs, the player suggestions, refusals. After the first look the owner found the screen cramped; the tournament screen became a summary with a Categorías card and a page per category, checked again and accepted. Two fresh reviews (risk, reliability) found nothing blocking; their follow-ups and the owner decision on changing players of a pair with results (confirm first) landed in the PR. Merged as PR #53.
