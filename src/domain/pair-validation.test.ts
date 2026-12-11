@@ -120,8 +120,20 @@ describe("pairProblems", () => {
 
   it("refuses a player that is not in the registry", () => {
     expect(pairProblems(input("ana-diaz", "nadie"), state())).toEqual([
-      { field: "player2", message: PAIR_MESSAGES.playerUnknown("nadie") },
+      { field: "player2", message: PAIR_MESSAGES.playerNotInRegistry("nadie") },
     ]);
+  });
+
+  it("words player problems without a form, for a bulk loader passing slugs", () => {
+    const errors = pairProblems(input("", "nadie"), state());
+
+    expect(errors).toEqual([
+      { field: "player1", message: PAIR_MESSAGES.playerMissing(1) },
+      { field: "player2", message: PAIR_MESSAGES.playerNotInRegistry("nadie") },
+    ]);
+    for (const { message } of errors) {
+      expect(message).not.toMatch(/sugerencias|lista|elegilo/i);
+    }
   });
 
   it.each(["AB", "a", "-", "Ñ"])("refuses the zone %j", zone => {

@@ -57,6 +57,10 @@ export const PAIR_MESSAGES = {
     `Escribí el nombre del jugador ${position} y elegilo de la lista.`,
   playerUnknown: (typed: string) =>
     `No encontramos a «${typed}» en la lista de jugadores. Elegilo de las sugerencias.`,
+  // Without a form (a bulk loader passing player slugs): no "elegilo".
+  playerMissing: (position: 1 | 2) => `Falta el jugador ${position}.`,
+  playerNotInRegistry: (slug: string) =>
+    `No hay ningún jugador «${slug}» en el registro de jugadores.`,
   playerAmbiguous: (typed: string) =>
     `Hay más de un jugador que se llama «${typed}». Elegí el que corresponde de las sugerencias.`,
   samePlayer: "Elegí dos jugadores distintos.",
@@ -244,11 +248,11 @@ export function pairProblems(
   for (const position of [1, 2] as const) {
     const field = `player${position}` as const;
     if (!input[field]) {
-      errors.push({ field, message: PAIR_MESSAGES.playerRequired(position) });
+      errors.push({ field, message: PAIR_MESSAGES.playerMissing(position) });
     } else if (!known.has(input[field])) {
       errors.push({
         field,
-        message: PAIR_MESSAGES.playerUnknown(input[field]),
+        message: PAIR_MESSAGES.playerNotInRegistry(input[field]),
       });
     }
   }
