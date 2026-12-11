@@ -1,3 +1,4 @@
+import type { TournamentStatus } from "../../domain/tournament-admin";
 import { isAdminRole, isOperatorRole } from "../auth/roles";
 
 // What each role may do in the admin panel (spec, "Decisions for the live
@@ -24,8 +25,7 @@ export type PanelSection =
   | "players"
   | "operators";
 
-/** A tournament's status (`tournaments.status`, src/db/schema.ts). */
-export type TournamentStatus = "draft" | "in_progress" | "finished";
+export type { TournamentStatus };
 
 /**
  * Something a user wants to do in the panel. The tournament actions:
