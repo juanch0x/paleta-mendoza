@@ -91,7 +91,11 @@ const NOTICE_TITLES = {
           tone="success"
           title={NOTICE_TITLES[result.view.notice]}
           class="mt-6"
-        />
+        >
+          {result.view.moved?.map(note => (
+            <p>{note}</p>
+          ))}
+        </Alert>
       )}
 
       {result.view.lockNotice && (

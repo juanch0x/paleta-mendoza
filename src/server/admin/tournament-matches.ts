@@ -139,19 +139,93 @@ const NOTICE_VALUES: Record<MatchNotice, string> = {
   deleted: "borrado",
 };
 
+/** A filter, by its field in {@link MatchFilters}. */
+export type FilterName = keyof MatchFilters;
+const FILTER_NAMES: readonly FilterName[] = ["day", "categoryId", "status"];
+
+/** The query keys of the filters a save dropped, and of the saved match. */
+const DROPPED_PARAM = "fuera";
+const SAVED_PARAM = "cual";
+
+/** The match as the filters see it. */
+type FilteredFacts = Pick<
+  MatchAdminEntry,
+  "scheduledAt" | "categoryId" | "sets"
+>;
+
+/**
+ * The filters that would hide `match` (its day, category or state no
+ * longer matches them). Pure.
+ */
+export function hidingFilters(
+  filters: MatchFilters,
+  match: FilteredFacts
+): FilterName[] {
+  return FILTER_NAMES.filter(
+    name =>
+      filters[name] !== undefined &&
+      !matchesFilter({ [name]: filters[name] })(match)
+  );
+}
+
 /**
  * Back to the matches page with the same filters, with a notice and, for a
- * match still there, positioned at its row.
+ * match still there, positioned at its row. When the saved match no longer
+ * passes a filter (it moved to another day or category, or a new one was
+ * created outside the filters), only those filters are dropped, so its row
+ * is shown, and the page says why (`fuera` and `cual` in the query).
  */
 export function returnToMatches(
   slug: string,
   filters: MatchFilters,
   notice: MatchNotice,
-  matchId?: number
+  saved?: { id: number } & FilteredFacts
 ): string {
-  return `${tournamentPath(slug)}/partidos${filterQuery(filters, {
+  const dropped = saved ? hidingFilters(filters, saved) : [];
+  const kept = { ...filters };
+  for (const name of dropped) delete kept[name];
+  return `${tournamentPath(slug)}/partidos${filterQuery(kept, {
     [NOTICE_PARAM]: NOTICE_VALUES[notice],
-  })}${matchId === undefined ? "" : `#${matchAnchor(matchId)}`}`;
+    ...(dropped.length && {
+      [DROPPED_PARAM]: dropped.map(name => FILTER_KEYS[name]).join(","),
+      [SAVED_PARAM]: String(saved?.id),
+    }),
+  })}${saved ? `#${matchAnchor(saved.id)}` : ""}`;
+}
+
+/**
+ * Why the saved match is shown without some filters: one sentence per
+ * dropped filter ("El partido pasó al domingo 14 de febrero.", "Se guardó
+ * en Segunda."), then that the filters were taken off. Pure.
+ */
+export function movedNotes(
+  query: URLSearchParams,
+  matches: readonly MatchAdminEntry[],
+  categories: readonly Category[]
+): string[] {
+  const keys = (query.get(DROPPED_PARAM) ?? "").split(",");
+  const dropped = FILTER_NAMES.filter(name => keys.includes(FILTER_KEYS[name]));
+  const match = matches.find(m => String(m.id) === query.get(SAVED_PARAM));
+  if (!match || dropped.length === 0) return [];
+  const notes = dropped.map(name => {
+    if (name === "day") {
+      const day = dayOf(match.scheduledAt);
+      return day
+        ? `El partido pasó al ${dayHeading(day).replace(/^./, c => c.toLowerCase())}.`
+        : "El partido quedó sin fecha.";
+    }
+    if (name === "categoryId")
+      return `Se guardó en ${categories.find(c => c.id === match.categoryId)?.name ?? match.categoryId}.`;
+    return match.sets
+      ? "El partido tiene resultado."
+      : "El partido no tiene resultado.";
+  });
+  notes.push(
+    dropped.length === 1
+      ? "Para mostrártelo, se quitó ese filtro."
+      : "Para mostrártelo, se quitaron esos filtros."
+  );
+  return notes;
 }
 
 const noticeOf = (query: URLSearchParams): MatchNotice | undefined =>
@@ -277,11 +351,29 @@ export function matchWhere(
 export const resultText = (sets: readonly (readonly [number, number])[]) =>
   sets.map(([a, b]) => `${a}-${b}`).join(", ");
 
-const matchesFilter = (filters: MatchFilters) => (match: MatchAdminEntry) =>
-  (!filters.day || dayOf(match.scheduledAt) === filters.day) &&
-  (!filters.categoryId || match.categoryId === filters.categoryId) &&
-  (!filters.status ||
-    (filters.status === "con-resultado") === (match.sets !== null));
+/** The filters without a day or category that has no match. */
+function knownFilters(
+  filters: MatchFilters,
+  days: readonly string[],
+  categoriesWithMatches: ReadonlySet<string>
+): MatchFilters {
+  return {
+    ...(filters.day && days.includes(filters.day) && { day: filters.day }),
+    ...(filters.categoryId &&
+      categoriesWithMatches.has(filters.categoryId) && {
+        categoryId: filters.categoryId,
+      }),
+    ...(filters.status && { status: filters.status }),
+  };
+}
+
+const matchesFilter =
+  (filters: MatchFilters) =>
+  (match: Pick<MatchAdminEntry, "scheduledAt" | "categoryId" | "sets">) =>
+    (!filters.day || dayOf(match.scheduledAt) === filters.day) &&
+    (!filters.categoryId || match.categoryId === filters.categoryId) &&
+    (!filters.status ||
+      (filters.status === "con-resultado") === (match.sets !== null));
 
 /**
  * The matches page's list: the filter buttons (days and categories with
@@ -293,7 +385,7 @@ export function matchesList(
   matches: readonly MatchAdminEntry[],
   categories: readonly Category[],
   stages: readonly MatchStage[],
-  filters: MatchFilters,
+  requested: MatchFilters,
   actions: MatchActions
 ): MatchesList {
   const { slug } = tournament;
@@ -307,6 +399,13 @@ export function matchesList(
       (a.scheduledAt ?? "").localeCompare(b.scheduledAt ?? "") ||
       a.number - b.number
   );
+  const days = [
+    ...new Set(ordered.flatMap(m => dayOf(m.scheduledAt) ?? [])),
+  ].sort();
+  const withMatches = new Set(ordered.map(m => m.categoryId));
+  // A day or category with no match in the tournament (unknown, or its
+  // last match moved) is ignored: the list shows Todos / Todas, selected.
+  const filters = knownFilters(requested, days, withMatches);
 
   const toggle = (
     label: string,
@@ -317,10 +416,6 @@ export function matchesList(
     href: matchesPath(slug, { ...filters, ...change }),
     selected,
   });
-  const days = [
-    ...new Set(ordered.flatMap(m => dayOf(m.scheduledAt) ?? [])),
-  ].sort();
-  const withMatches = new Set(ordered.map(m => m.categoryId));
   const filterGroups: FilterGroup[] = ordered.length
     ? [
         {
@@ -424,6 +519,8 @@ export type MatchesPageView =
       lockNotice?: string;
       list: MatchesList;
       notice?: MatchNotice;
+      /** Why the saved match shows without some filters (`movedNotes`). */
+      moved?: string[];
     }
   | { failure: "load" };
 
@@ -471,6 +568,7 @@ export async function matchesPage(
   const query = new URL(options.request.url).searchParams;
   const lockNotice = tournamentLock(tournament);
   const notice = noticeOf(query);
+  const moved = notice ? movedNotes(query, matches, categories) : [];
   return {
     kind: "render",
     status: 200,
@@ -486,6 +584,7 @@ export async function matchesPage(
         matchActionsFor(panel, tournament)
       ),
       ...(notice && { notice }),
+      ...(moved.length && { moved }),
     },
   };
 }
@@ -855,7 +954,12 @@ export async function newMatchPage(
   }
   return {
     kind: "redirect",
-    location: returnToMatches(slug, filters, "added", outcome.created),
+    location: returnToMatches(slug, filters, "added", {
+      id: outcome.created,
+      scheduledAt: check.value.scheduledAt,
+      categoryId: check.value.categoryId,
+      sets: null,
+    }),
   };
 }
 
@@ -1005,7 +1109,12 @@ export async function editMatchPage(
   }
   return {
     kind: "redirect",
-    location: returnToMatches(slug, filters, "saved", match.id),
+    location: returnToMatches(slug, filters, "saved", {
+      id: match.id,
+      scheduledAt: check.value.scheduledAt,
+      categoryId: check.value.categoryId,
+      sets: match.sets,
+    }),
   };
 }
 
