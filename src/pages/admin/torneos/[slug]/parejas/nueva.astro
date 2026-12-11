@@ -3,7 +3,11 @@ import AdminLayout from "@/components/admin/AdminLayout.astro";
 import Alert from "@/components/admin/Alert.astro";
 import Button from "@/components/admin/Button.astro";
 import PairForm from "@/components/admin/tournaments/PairForm.astro";
-import { newPairPage, newPairPath } from "@/server/admin/tournament-pairs";
+import {
+  newPairPage,
+  newPairPath,
+  tournamentCategoryPath,
+} from "@/server/admin/tournament-pairs";
 import { tournamentRoute } from "@/server/admin/tournament-route";
 import {
   TOURNAMENT_FAILURES,
@@ -27,9 +31,11 @@ Astro.response.status = result.kind === "not-found" ? 404 : result.status;
 
 const view = result.kind === "render" ? result.view : undefined;
 const back =
-  view && "tournament" in view
-    ? `${tournamentPath(slug)}#parejas`
-    : TOURNAMENTS_PATH;
+  view && "step" in view && view.step === "form"
+    ? tournamentCategoryPath(slug, view.categoryId)
+    : view && "tournament" in view
+      ? tournamentPath(slug)
+      : TOURNAMENTS_PATH;
 ---
 
 <AdminLayout
@@ -37,7 +43,11 @@ const back =
     ? "No encontramos ese torneo"
     : "Agregar pareja"}
   backHref={back}
-  backLabel={back === TOURNAMENTS_PATH ? "Torneos" : "Volver al torneo"}
+  backLabel={view && "step" in view && view.step === "form"
+    ? view.categoryName
+    : back === TOURNAMENTS_PATH
+      ? "Torneos"
+      : "Volver al torneo"}
 >
   {
     !view ? (

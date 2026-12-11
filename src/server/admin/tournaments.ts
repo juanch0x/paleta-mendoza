@@ -19,7 +19,6 @@ import type {
   Category,
   Club,
   ClubRepository,
-  PairAdminEntry,
   PairAdminRepository,
   TournamentAdminRecord,
   TournamentAdminRepository,
@@ -37,12 +36,11 @@ import {
 import type { SignedInUser } from "../auth/session";
 import { rowEdit, type EditableRowModel } from "./editable-row";
 import {
+  categoriesSummary,
   editPairPage,
   newPairPage,
-  newPairPath,
-  pairActionsFor,
-  pairsSection,
-  type PairsSection,
+  tournamentCategoryPage,
+  type CategorySummaryRow,
 } from "./tournament-pairs";
 
 // Request handling for the tournament pages of the panel
@@ -104,6 +102,8 @@ export type TournamentPageOptions = {
   slug?: string;
   /** The `[pair]` route parameter, on the page of one pair. */
   pairId?: string;
+  /** The `[category]` route parameter, on a category's page. */
+  categoryId?: string;
   tournaments: TournamentAdminRepository;
   clubs: Pick<ClubRepository, "list">;
   pairs: PairAdminRepository;
@@ -348,24 +348,17 @@ export type TournamentView =
   | {
       tournament: TournamentAdminRecord;
       screen: TournamentScreen;
-      /** The pairs, by category and zone (issue 22). */
-      pairs: PairsSection;
+      /**
+       * The "Categorías" card: one row per federation category with its
+       * pair count, each a link to the category's page (issue 22).
+       */
+      categories: CategorySummaryRow[];
       /** The confirmation after a create or a save, if any. */
       notice?: TournamentNotice;
-      /**
-       * After adding a pair: a link to add another in the same category,
-       * when adding is still allowed.
-       */
-      addAnother?: { href: string; categoryName: string };
     }
   | { failure: "load" };
 
-export type TournamentNotice =
-  | "created"
-  | "details"
-  | "scoring"
-  | "pair-added"
-  | "pair-saved";
+export type TournamentNotice = "created" | "details" | "scoring";
 
 const NOTICES = {
   creado: "created",
@@ -373,15 +366,8 @@ const NOTICES = {
   puntuacion: "scoring",
 } as const;
 
-const PAIR_NOTICES: Record<string, TournamentNotice> = {
-  agregada: "pair-added",
-  guardada: "pair-saved",
-};
-
 /** The notice a screen URL asks for, if any. */
 function noticeOf(query: URLSearchParams): TournamentNotice | undefined {
-  const pair = PAIR_NOTICES[query.get("pareja") ?? ""];
-  if (pair) return pair;
   const key = (Object.keys(NOTICES) as (keyof typeof NOTICES)[]).find(key =>
     query.has(key)
   );
@@ -467,8 +453,8 @@ export async function loadTournament(
 }
 
 /**
- * A tournament's screen: name, club, status, scoring, its pairs and its
- * actions.
+ * A tournament's screen, a summary: name, club, status and scoring, then
+ * one row per category with its pair count, linking to the category's page.
  */
 export async function tournamentPage(
   options: TournamentPageOptions
@@ -482,11 +468,12 @@ export async function tournamentPage(
   if (!loaded.found) return loaded.answer;
   const tournament = loaded.found;
 
-  let pairs: PairAdminEntry[];
+  // Only the pair counts: the pairs themselves are on each category's page.
+  let counts: { categoryId: string; count: number }[];
   let categories: Category[];
   try {
-    [pairs, categories] = await Promise.all([
-      options.pairs.list(tournament.slug),
+    [counts, categories] = await Promise.all([
+      options.pairs.categoryCounts(tournament.slug),
       options.pairs.categories(),
     ]);
   } catch (error) {
@@ -494,32 +481,14 @@ export async function tournamentPage(
     return { kind: "render", status: 503, view: { failure: "load" } };
   }
 
-  const query = new URL(options.request.url).searchParams;
-  const notice = noticeOf(query);
-  const section = pairsSection(
-    tournament,
-    pairs,
-    categories,
-    pairActionsFor(panel, tournament)
-  );
-  const anotherIn =
-    notice === "pair-added" && section.add.kind === "link"
-      ? categories.find(c => c.id === query.get("categoria"))
-      : undefined;
   return {
     kind: "render",
     status: 200,
     view: {
       tournament,
       screen: tournamentScreen(tournament, actionsFor(panel, tournament)),
-      pairs: section,
-      notice,
-      ...(anotherIn && {
-        addAnother: {
-          href: newPairPath(tournament.slug, anotherIn.id),
-          categoryName: anotherIn.name,
-        },
-      }),
+      categories: categoriesSummary(tournament.slug, categories, counts),
+      notice: noticeOf(new URL(options.request.url).searchParams),
     },
   };
 }
@@ -725,6 +694,7 @@ export const TOURNAMENT_ROUTE_HANDLERS = {
   "/admin/torneos/[slug]": tournamentPage,
   "/admin/torneos/[slug]/editar": editTournamentDetailsPage,
   "/admin/torneos/[slug]/puntuacion": editTournamentScoringPage,
+  "/admin/torneos/[slug]/[category]": tournamentCategoryPage,
   "/admin/torneos/[slug]/parejas/nueva": newPairPage,
   "/admin/torneos/[slug]/parejas/[pair]": editPairPage,
 } as const satisfies Record<

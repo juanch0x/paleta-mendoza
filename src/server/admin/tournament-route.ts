@@ -83,6 +83,7 @@ export async function tournamentRoute<View>(
     request: context.request,
     slug: context.params.slug,
     pairId: context.params.pair,
+    categoryId: context.params.category,
     tournaments: await repositories.tournaments(),
     clubs: await repositories.clubs(),
     pairs: await repositories.pairs(),

@@ -44,6 +44,21 @@ export const TOURNAMENT_NAME_MAX_LENGTH = 100;
  */
 export const RESERVED_TOURNAMENT_SLUGS: readonly string[] = ["nuevo"];
 
+/**
+ * The fixed segments under a tournament's admin URL
+ * (`/admin/torneos/<slug>/<segment>`), which no category slug may take,
+ * since `/admin/torneos/<slug>/<category>` is a category's page and a
+ * fixed page would hide it. A test holds the pages and the seeded
+ * categories to this list.
+ */
+export const RESERVED_TOURNAMENT_SECTIONS: readonly string[] = [
+  "nuevo",
+  "editar",
+  "puntuacion",
+  "parejas",
+  "partidos",
+];
+
 export const TOURNAMENT_MESSAGES = {
   nameRequired: "Escribí el nombre del torneo.",
   nameTooLong: `El nombre puede tener hasta ${TOURNAMENT_NAME_MAX_LENGTH} caracteres.`,

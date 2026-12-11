@@ -10,9 +10,9 @@ import {
   newPairPath,
   PAIR_FAILURES,
   PAIR_FIELD_IDS,
+  tournamentCategoryPath,
   type PairPageView,
 } from "@/server/admin/tournament-pairs";
-import { tournamentPath } from "@/server/admin/tournaments";
 
 // The form of one pair: the category, two players and an optional zone.
 // The player fields are plain text inputs with a native <datalist> of the
@@ -196,7 +196,10 @@ const listId = "players-list";
             : "Guardar cambios"
       }
     </Button>
-    <Button variant="secondary" href={`${tournamentPath(slug)}#parejas`}>
+    <Button
+      variant="secondary"
+      href={tournamentCategoryPath(slug, view.categoryId)}
+    >
       Cancelar
     </Button>
   </div>

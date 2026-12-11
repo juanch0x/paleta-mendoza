@@ -436,10 +436,14 @@ describe("tournamentPage", () => {
         },
       ],
     });
-    expect(result.view.pairs).toEqual({
-      add: { kind: "link", href: "/admin/torneos/borrador/parejas/nueva" },
-      groups: [],
-    });
+    expect(
+      result.view.categories.map(c => [c.name, c.countLabel, c.href])
+    ).toEqual([
+      ["Primera", "sin parejas", "/admin/torneos/borrador/primera"],
+      ["Segunda", "sin parejas", "/admin/torneos/borrador/segunda"],
+      ["Tercera", "sin parejas", "/admin/torneos/borrador/tercera"],
+      ["Cuarta", "sin parejas", "/admin/torneos/borrador/cuarta"],
+    ]);
   });
 
   it.each([
@@ -482,7 +486,8 @@ describe("tournamentPage", () => {
       { kind: "none" },
       { kind: "none" },
     ]);
-    expect(result.view.pairs.add).toEqual({ kind: "none" });
+    // The categories stay visible: their pages show the pairs, read only.
+    expect(result.view.categories).toHaveLength(4);
   });
 
   it("says when the stored scoring cannot be read", async () => {

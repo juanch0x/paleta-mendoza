@@ -13,6 +13,7 @@ export const FAKE_CATEGORIES: Category[] = [
   { id: "primera", name: "Primera", sortOrder: 10 },
   { id: "segunda", name: "Segunda", sortOrder: 20 },
   { id: "tercera", name: "Tercera", sortOrder: 30 },
+  { id: "cuarta", name: "Cuarta", sortOrder: 40 },
 ];
 
 export const FAKE_PLAYERS: PairPlayerOption[] = [
@@ -49,9 +50,18 @@ export function fakePairs(initial: PairAdminEntry[] = []) {
   };
 
   const repository: PairAdminRepository = {
-    async list(slug) {
-      guard(`list ${slug}`);
-      return rows.map(row => ({ ...row }));
+    async list(slug, categoryId) {
+      guard(`list ${slug}${categoryId ? ` ${categoryId}` : ""}`);
+      return rows
+        .filter(row => !categoryId || row.categoryId === categoryId)
+        .map(row => ({ ...row }));
+    },
+    async categoryCounts(slug) {
+      guard(`categoryCounts ${slug}`);
+      const counts = new Map<string, number>();
+      for (const row of rows)
+        counts.set(row.categoryId, (counts.get(row.categoryId) ?? 0) + 1);
+      return [...counts].map(([categoryId, count]) => ({ categoryId, count }));
     },
     async players() {
       guard("players");

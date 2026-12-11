@@ -1,0 +1,152 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import EditableRow from "@/components/admin/EditableRow.astro";
+import {
+  tournamentCategoryPage,
+  tournamentCategoryPath,
+} from "@/server/admin/tournament-pairs";
+import { tournamentRoute } from "@/server/admin/tournament-route";
+import {
+  TOURNAMENT_FAILURES,
+  TOURNAMENTS_PATH,
+  tournamentPath,
+} from "@/server/admin/tournaments";
+
+// One category of a tournament: its pairs by zone, each an editable row,
+// and "Agregar pareja" for this category in the heading. Rendered on demand
+// behind src/middleware.ts; the handler asks the permission helper (only
+// the admin until issue 26) and reads only this category's pairs. The
+// button rule: a finished tournament gets one notice at the top and no
+// edit controls. The fixed pages under a tournament (editar, puntuacion,
+// parejas, ...) win over this route; their names are reserved.
+export const prerender = false;
+
+const slug = Astro.params.slug ?? "";
+const categorySlug = Astro.params.category ?? "";
+const outcome = await tournamentRoute(Astro, tournamentCategoryPage);
+if (outcome.response) return outcome.response;
+const result = outcome.result;
+Astro.response.status = result.kind === "not-found" ? 404 : result.status;
+
+const view =
+  result.kind === "render" && !("failure" in result.view)
+    ? result.view
+    : undefined;
+const categoryName = view?.category.name ?? "";
+
+const NOTICE_TITLES = {
+  "pair-added": "Se agregó la pareja",
+  "pair-saved": "Se guardaron los cambios de la pareja",
+} as const;
+---
+
+{
+  result.kind === "not-found" ? (
+    <AdminLayout
+      title="No encontramos esa página"
+      backHref={slug ? tournamentPath(slug) : TOURNAMENTS_PATH}
+      backLabel="Volver al torneo"
+    >
+      <p class="mt-6">
+        No encontramos ese torneo o esa categoría. Volvé al torneo y elegila
+        desde ahí.
+      </p>
+    </AdminLayout>
+  ) : "failure" in result.view ? (
+    <AdminLayout
+      title="Categoría"
+      backHref={tournamentPath(slug)}
+      backLabel="Volver al torneo"
+    >
+      <Alert
+        tone="danger"
+        id="load-failure"
+        title="No se pudo cargar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{TOURNAMENT_FAILURES.load}</p>
+        <Button href={tournamentCategoryPath(slug, categorySlug)} class="mt-3">
+          Volver a intentar
+        </Button>
+      </Alert>
+    </AdminLayout>
+  ) : (
+    <AdminLayout
+      title={result.view.category.name}
+      backHref={tournamentPath(slug)}
+      backLabel={result.view.tournament.name}
+    >
+      <Fragment slot="heading">
+        <div class="flex items-center gap-3">
+          <h1 class="flex-1 text-3xl font-semibold break-words">
+            {result.view.category.name}
+          </h1>
+          {result.view.pairs.add.kind === "link" && (
+            <a
+              href={result.view.pairs.add.href}
+              class="text-accent hover:bg-muted inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-3 text-lg font-semibold underline-offset-4 hover:underline"
+            >
+              <span aria-hidden="true" class="text-2xl leading-none">
+                +
+              </span>
+              Agregar pareja
+            </a>
+          )}
+        </div>
+        <p class="text-foreground/75 mt-1 text-base break-words">
+          {result.view.tournament.name}
+        </p>
+      </Fragment>
+
+      {result.view.notice && (
+        <Alert
+          tone="success"
+          title={NOTICE_TITLES[result.view.notice]}
+          class="mt-6"
+        >
+          {result.view.addAnother && (
+            <a
+              href={result.view.addAnother}
+              class="text-accent inline-flex min-h-11 items-center text-lg font-semibold underline underline-offset-4"
+            >
+              Agregar otra pareja en {result.view.category.name}
+            </a>
+          )}
+        </Alert>
+      )}
+
+      {result.view.lockNotice && (
+        <Alert tone="warning" title={result.view.lockNotice} class="mt-6" />
+      )}
+
+      {result.view.pairs.count === 0 ? (
+        <p class="text-foreground/75 mt-6 text-lg">
+          Todavía no hay parejas en esta categoría.
+        </p>
+      ) : (
+        result.view.pairs.zones.map(zone => (
+          <>
+            {zone.heading && (
+              <h2 class="mt-6 text-xl font-semibold">{zone.heading}</h2>
+            )}
+            <ul
+              class="border-border divide-border mt-3 divide-y-2 rounded-lg border-2"
+              aria-label={
+                zone.heading
+                  ? `Parejas de ${categoryName}, ${zone.heading}`
+                  : `Parejas de ${categoryName}`
+              }
+            >
+              {zone.rows.map(row => (
+                <EditableRow row={row} />
+              ))}
+            </ul>
+          </>
+        ))
+      )}
+    </AdminLayout>
+  )
+}

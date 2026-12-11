@@ -25,6 +25,7 @@ import {
   tournamentLock,
   type ButtonState,
 } from "../access/permissions";
+import { RESERVED_TOURNAMENT_SECTIONS } from "../../domain/tournament-validation";
 import { rowEdit, type EditableRowModel, type RowEdit } from "./editable-row";
 import {
   defaultLog,
@@ -39,8 +40,9 @@ import {
   type TournamentPageOptions,
 } from "./tournaments";
 
-// The pairs of a tournament (issue 22): the section of the tournament
-// screen that lists them, and the pages that add and edit one. Every check
+// The pairs of a tournament (issue 22): the "Categorías" card of the
+// tournament screen (one row per category with its pair count), the page of
+// one category (its pairs by zone), and the pages that add and edit a pair. Every check
 // is a pure function of src/domain/pair-validation.ts, shared with a future
 // bulk loader; the store repeats the rules as its last guard, and a store
 // refusal is shown as the same plain message, never as a raw error. Pairs
@@ -52,6 +54,9 @@ export const newPairPath = (slug: string, categoryId?: string) =>
   }`;
 export const editPairPath = (slug: string, id: number | string) =>
   `${tournamentPath(slug)}/parejas/${encodeURIComponent(String(id))}`;
+/** A category's page in a tournament, by the category's slug (its id). */
+export const tournamentCategoryPath = (slug: string, categoryId: string) =>
+  `${tournamentPath(slug)}/${encodeURIComponent(categoryId)}`;
 
 export const PAIR_FAILURES = {
   load: "No pudimos cargar las parejas. Revisá tu conexión y volvé a intentar.",
@@ -72,7 +77,39 @@ const existingOf = (pair: PairAdminEntry): ExistingPair => ({
   usedByMatches: pair.usedByMatches,
 });
 
-// ---------------------------------------------------------------- section
+// ---------------------------------------------------------------- summary
+
+/** A row of the tournament screen's "Categorías" card. */
+export type CategorySummaryRow = {
+  id: string;
+  name: string;
+  /** "8 parejas", "1 pareja" or "sin parejas". */
+  countLabel: string;
+  href: string;
+};
+
+export const pairCountLabel = (count: number) =>
+  count === 0 ? "sin parejas" : count === 1 ? "1 pareja" : `${count} parejas`;
+
+/**
+ * The "Categorías" card: every federation category, highest first, with
+ * its pair count in this tournament. Pure.
+ */
+export function categoriesSummary(
+  slug: string,
+  categories: readonly Category[],
+  counts: readonly { categoryId: string; count: number }[]
+): CategorySummaryRow[] {
+  const countOf = new Map(counts.map(c => [c.categoryId, c.count]));
+  return categories.map(category => ({
+    id: category.id,
+    name: category.name,
+    countLabel: pairCountLabel(countOf.get(category.id) ?? 0),
+    href: tournamentCategoryPath(slug, category.id),
+  }));
+}
+
+// ---------------------------------------------------------------- category
 
 /** One zone of a category: its pairs as rows, by name. */
 export type PairZoneGroup = {
@@ -81,49 +118,39 @@ export type PairZoneGroup = {
   rows: EditableRowModel[];
 };
 
-/** The pairs of one category, by zone. */
-export type PairCategoryGroup = {
-  categoryId: string;
-  categoryName: string;
+/**
+ * The pairs of one category. `add` follows the refined button rule: no
+ * "Agregar pareja" when the whole tournament is locked (the page shows the
+ * lock once at the top) or the role can never add. It goes straight to the
+ * form for this category.
+ */
+export type CategoryPairs = {
+  add: RowEdit;
   count: number;
   zones: PairZoneGroup[];
 };
 
-/**
- * The pairs section of the tournament screen. `add` follows the refined
- * button rule: no "Agregar pareja" when the whole tournament is locked
- * (the screen shows the lock once at the top) or the role can never add.
- */
-export type PairsSection = {
-  add: RowEdit;
-  groups: PairCategoryGroup[];
-};
-
-/** What the section shows of the pair actions. */
+/** What the page shows of the pair actions. */
 export type PairActions = { add: ButtonState; edit: ButtonState };
 
 const byZone = (a: string | null, b: string | null) =>
   a === b ? 0 : a === null ? 1 : b === null ? -1 : a.localeCompare(b);
 
 /**
- * The pairs section's view model. Pure: the tournament, its pairs, the
- * categories (for their names and order) and the actions.
+ * A category's pairs, by zone (zones in order, no zone last) and by name
+ * within a zone, each a row with its registry names. Pure.
  */
-export function pairsSection(
+export function categoryPairs(
   tournament: Pick<TournamentAdminRecord, "slug" | "status">,
+  categoryId: string,
   pairs: readonly PairAdminEntry[],
-  categories: readonly Category[],
   actions: PairActions
-): PairsSection {
+): CategoryPairs {
   const locked =
     tournamentLock({ ...tournament, hasResults: false }) !== undefined;
-  const order = new Map(categories.map((c, index) => [c.id, index]));
-  const nameOf = (id: string) => categories.find(c => c.id === id)?.name ?? id;
-  const categoryIds = [...new Set(pairs.map(pair => pair.categoryId))].sort(
-    (a, b) =>
-      (order.get(a) ?? Infinity) - (order.get(b) ?? Infinity) ||
-      a.localeCompare(b)
-  );
+  const inCategory = pairs.filter(pair => pair.categoryId === categoryId);
+  const zoned = inCategory.some(pair => pair.zone !== null);
+  const zones = [...new Set(inCategory.map(pair => pair.zone))].sort(byZone);
 
   const row = (pair: PairAdminEntry): EditableRowModel => {
     const name = pairName(pair.player1.name, pair.player2.name);
@@ -141,28 +168,95 @@ export function pairsSection(
   };
 
   return {
-    add: rowEdit(actions.add, newPairPath(tournament.slug), locked),
-    groups: categoryIds.map(categoryId => {
-      const inCategory = pairs.filter(pair => pair.categoryId === categoryId);
-      const zoned = inCategory.some(pair => pair.zone !== null);
-      const zones = [...new Set(inCategory.map(pair => pair.zone))].sort(
-        byZone
-      );
-      return {
-        categoryId,
-        categoryName: nameOf(categoryId),
-        count: inCategory.length,
-        zones: zones.map(zone => ({
-          ...(zoned && {
-            heading: zone === null ? "Sin zona" : `Zona ${zone}`,
-          }),
-          rows: inCategory
-            .filter(pair => pair.zone === zone)
-            .map(row)
-            .sort((a, b) => a.value.localeCompare(b.value, "es")),
-        })),
-      };
-    }),
+    add: rowEdit(actions.add, newPairPath(tournament.slug, categoryId), locked),
+    count: inCategory.length,
+    zones: zones.map(zone => ({
+      ...(zoned && { heading: zone === null ? "Sin zona" : `Zona ${zone}` }),
+      rows: inCategory
+        .filter(pair => pair.zone === zone)
+        .map(row)
+        .sort((a, b) => a.value.localeCompare(b.value, "es")),
+    })),
+  };
+}
+
+export type CategoryNotice = "pair-added" | "pair-saved";
+
+export type TournamentCategoryView =
+  | {
+      tournament: TournamentAdminRecord;
+      category: { id: string; name: string };
+      /** A limit on the whole tournament, shown once at the top. */
+      lockNotice?: string;
+      pairs: CategoryPairs;
+      notice?: CategoryNotice;
+      /** After adding a pair: add another in this category, when allowed. */
+      addAnother?: string;
+    }
+  | { failure: "load" };
+
+const CATEGORY_NOTICES: Record<string, CategoryNotice> = {
+  agregada: "pair-added",
+  guardada: "pair-saved",
+};
+
+/**
+ * A category's page in a tournament: its pairs by zone, "Agregar pareja"
+ * for that category. Reads only that category's pairs. A slug that is not
+ * a federation category (or is one of the reserved segments) is not found.
+ */
+export async function tournamentCategoryPage(
+  options: TournamentPageOptions
+): Promise<PageResult<TournamentCategoryView>> {
+  const { panel } = options;
+  if (!permissionFor(panel, { type: "view-tournaments" }).allowed) {
+    return { kind: "forbidden" };
+  }
+  const categoryId = options.categoryId ?? "";
+  if (RESERVED_TOURNAMENT_SECTIONS.includes(categoryId)) {
+    return { kind: "not-found" };
+  }
+
+  const loaded = await loadTournament(options, "category (loading)");
+  if (!loaded.found) return loaded.answer;
+  const tournament = loaded.found;
+
+  let categories: Category[];
+  let pairs: PairAdminEntry[];
+  try {
+    categories = await options.pairs.categories();
+    const category = categories.find(c => c.id === categoryId);
+    if (!category) return { kind: "not-found" };
+    pairs = await options.pairs.list(tournament.slug, category.id);
+  } catch (error) {
+    logFailure(options.log ?? defaultLog, "category (reading pairs)", error);
+    return { kind: "render", status: 503, view: { failure: "load" } };
+  }
+  const category = categories.find(c => c.id === categoryId)!;
+
+  const section = categoryPairs(
+    tournament,
+    category.id,
+    pairs,
+    pairActionsFor(panel, tournament)
+  );
+  const notice =
+    CATEGORY_NOTICES[
+      new URL(options.request.url).searchParams.get("pareja") ?? ""
+    ];
+  const lockNotice = tournamentLock(tournament);
+  return {
+    kind: "render",
+    status: 200,
+    view: {
+      tournament,
+      category: { id: category.id, name: category.name },
+      ...(lockNotice && { lockNotice }),
+      pairs: section,
+      ...(notice && { notice }),
+      ...(notice === "pair-added" &&
+        section.add.kind === "link" && { addAnother: section.add.href }),
+    },
   };
 }
 
@@ -215,6 +309,8 @@ export type PairPageView =
       /** The edited pair's id, when editing. */
       pairId?: number;
       categories: { value: string; label: string }[];
+      /** The category the form came from: the chosen one, or the pair's. */
+      categoryId: string;
       categoryName: string;
       categoryLocked?: string;
       players: string[];
@@ -422,6 +518,7 @@ export async function newPairPage(
       mode: "new",
       tournament,
       categories: [],
+      categoryId: category.id,
       categoryName: category.name,
       players: offeredPlayers(data, category.id),
       values,
@@ -451,7 +548,7 @@ export async function newPairPage(
   }
   return {
     kind: "redirect",
-    location: `${tournamentPath(tournament.slug)}?pareja=agregada&categoria=${encodeURIComponent(category.id)}#parejas`,
+    location: `${tournamentCategoryPath(tournament.slug, category.id)}?pareja=agregada`,
   };
 }
 
@@ -508,6 +605,7 @@ export async function editPairPage(
       tournament,
       pairId: pair.id,
       categories: data.categories.map(c => ({ value: c.id, label: c.name })),
+      categoryId: pair.categoryId,
       categoryName:
         data.categories.find(c => c.id === pair.categoryId)?.name ??
         pair.categoryId,
@@ -572,7 +670,7 @@ export async function editPairPage(
   }
   return {
     kind: "redirect",
-    location: `${tournamentPath(tournament.slug)}?pareja=guardada#parejas`,
+    location: `${tournamentCategoryPath(tournament.slug, check.value.categoryId)}?pareja=guardada`,
   };
 }
 

@@ -16,7 +16,9 @@ import {
   newPairPage,
   CONFIRM_RESULTS_FIELD,
   PAIR_FAILURES,
-  pairsSection,
+  categoriesSummary,
+  categoryPairs,
+  tournamentCategoryPage,
   type PairPageView,
 } from "./tournament-pairs";
 import { tournamentPage, type Panel, type PageResult } from "./tournaments";
@@ -95,95 +97,119 @@ const pairFields = (
   overrides: Record<string, string> = {}
 ) => ({ categoryId: "tercera", player1, player2, zone: "", ...overrides });
 
-describe("pairsSection", () => {
+describe("categoriesSummary", () => {
+  it("lists every category, highest first, with its pair count and a link to its page", () => {
+    expect(
+      categoriesSummary("t", FAKE_CATEGORIES, [
+        { categoryId: "tercera", count: 8 },
+        { categoryId: "primera", count: 1 },
+      ])
+    ).toEqual([
+      {
+        id: "primera",
+        name: "Primera",
+        countLabel: "1 pareja",
+        href: "/admin/torneos/t/primera",
+      },
+      {
+        id: "segunda",
+        name: "Segunda",
+        countLabel: "sin parejas",
+        href: "/admin/torneos/t/segunda",
+      },
+      {
+        id: "tercera",
+        name: "Tercera",
+        countLabel: "8 parejas",
+        href: "/admin/torneos/t/tercera",
+      },
+      {
+        id: "cuarta",
+        name: "Cuarta",
+        countLabel: "sin parejas",
+        href: "/admin/torneos/t/cuarta",
+      },
+    ]);
+  });
+});
+
+describe("categoryPairs", () => {
   const enabled = {
     add: { state: "enabled" },
     edit: { state: "enabled" },
   } as const;
 
-  it("groups the pairs by category (highest first) and zone, by name, with registry names", () => {
-    const section = pairsSection(
+  it("groups the category's pairs by zone (no zone last), by name, with registry names", () => {
+    const section = categoryPairs(
       tournament(),
+      "tercera",
       [
         storedPair(1, "eva-ruiz", "dani-gil", { zone: "B" }),
         storedPair(2, "caro-sosa", "beto-paz", { zone: "A" }),
         storedPair(3, "ana-diaz", "beto-paz", { categoryId: "primera" }),
         storedPair(4, "ana-diaz", "eva-ruiz"),
       ],
-      FAKE_CATEGORIES,
       enabled
     );
 
     expect(section.add).toEqual({
       kind: "link",
-      href: "/admin/torneos/t/parejas/nueva",
+      href: "/admin/torneos/t/parejas/nueva?categoria=tercera",
     });
+    expect(section.count).toBe(3);
     expect(
-      section.groups.map(group => ({
-        category: group.categoryName,
-        count: group.count,
-        zones: group.zones.map(zone => [
-          zone.heading,
-          zone.rows.map(row => [row.value, row.edit]),
-        ]),
-      }))
+      section.zones.map(zone => [
+        zone.heading,
+        zone.rows.map(row => [row.value, row.edit]),
+      ])
     ).toEqual([
-      {
-        category: "Primera",
-        count: 1,
-        zones: [
+      [
+        "Zona A",
+        [
           [
-            undefined,
-            [
-              [
-                "Ana Díaz / Beto Paz",
-                { kind: "link", href: "/admin/torneos/t/parejas/3" },
-              ],
-            ],
+            "Caro Sosa / Beto Paz",
+            { kind: "link", href: "/admin/torneos/t/parejas/2" },
           ],
         ],
-      },
-      {
-        category: "Tercera",
-        count: 3,
-        zones: [
+      ],
+      [
+        "Zona B",
+        [
           [
-            "Zona A",
-            [
-              [
-                "Caro Sosa / Beto Paz",
-                { kind: "link", href: "/admin/torneos/t/parejas/2" },
-              ],
-            ],
-          ],
-          [
-            "Zona B",
-            [
-              [
-                "Eva Ruiz / Dani Gil",
-                { kind: "link", href: "/admin/torneos/t/parejas/1" },
-              ],
-            ],
-          ],
-          [
-            "Sin zona",
-            [
-              [
-                "Ana Díaz / Eva Ruiz",
-                { kind: "link", href: "/admin/torneos/t/parejas/4" },
-              ],
-            ],
+            "Eva Ruiz / Dani Gil",
+            { kind: "link", href: "/admin/torneos/t/parejas/1" },
           ],
         ],
-      },
+      ],
+      [
+        "Sin zona",
+        [
+          [
+            "Ana Díaz / Eva Ruiz",
+            { kind: "link", href: "/admin/torneos/t/parejas/4" },
+          ],
+        ],
+      ],
     ]);
   });
 
-  it("shows no Agregar pareja and no Editar in a finished tournament", () => {
-    const section = pairsSection(
-      tournament({ status: "finished" }),
+  it("has no zone headings when no pair of the category has a zone", () => {
+    const section = categoryPairs(
+      tournament(),
+      "tercera",
       [storedPair(1, "ana-diaz", "beto-paz")],
-      FAKE_CATEGORIES,
+      enabled
+    );
+
+    expect(section.zones).toHaveLength(1);
+    expect(section.zones[0].heading).toBeUndefined();
+  });
+
+  it("shows no Agregar pareja and no Editar in a finished tournament", () => {
+    const section = categoryPairs(
+      tournament({ status: "finished" }),
+      "tercera",
+      [storedPair(1, "ana-diaz", "beto-paz")],
       {
         add: { state: "disabled", reason: PERMISSION_REASONS.finished },
         edit: { state: "disabled", reason: PERMISSION_REASONS.finished },
@@ -191,31 +217,31 @@ describe("pairsSection", () => {
     );
 
     expect(section.add).toEqual({ kind: "none" });
-    expect(section.groups[0].zones[0].rows[0].edit).toEqual({ kind: "none" });
+    expect(section.zones[0].rows[0].edit).toEqual({ kind: "none" });
   });
 });
 
-describe("the tournament screen with pairs", () => {
-  it("lists the pairs and, after adding one, offers to add another in that category", async () => {
-    const { options } = setup([storedPair(1, "ana-diaz", "beto-paz")]);
+describe("the tournament screen (summary)", () => {
+  it("shows the Categorías card from the counts only, reading no pair", async () => {
+    const { store, options } = setup([
+      storedPair(1, "ana-diaz", "beto-paz"),
+      storedPair(2, "caro-sosa", "dani-gil"),
+    ]);
 
-    const result = await tournamentPage(
-      options(get("/admin/torneos/t?pareja=agregada&categoria=tercera"))
-    );
+    const result = await tournamentPage(options(get("/admin/torneos/t")));
 
     if (result.kind !== "render" || "failure" in result.view)
       throw new Error("expected the screen");
-    expect(result.view.notice).toBe("pair-added");
-    expect(result.view.addAnother).toEqual({
-      href: "/admin/torneos/t/parejas/nueva?categoria=tercera",
-      categoryName: "Tercera",
-    });
-    expect(result.view.pairs.groups[0].zones[0].rows[0].value).toBe(
-      "Ana Díaz / Beto Paz"
-    );
+    expect(result.view.categories.map(c => [c.name, c.countLabel])).toEqual([
+      ["Primera", "sin parejas"],
+      ["Segunda", "sin parejas"],
+      ["Tercera", "2 parejas"],
+      ["Cuarta", "sin parejas"],
+    ]);
+    expect(store.calls).toEqual(["categoryCounts t", "categories"]);
   });
 
-  it("answers 503 with a way to retry when the pairs cannot be read", async () => {
+  it("answers 503 with a way to retry when the counts cannot be read", async () => {
     const { store, options, logs } = setup();
     store.state.fails = true;
 
@@ -227,6 +253,106 @@ describe("the tournament screen with pairs", () => {
       view: { failure: "load" },
     });
     expect(logs.join()).not.toContain("network");
+  });
+});
+
+describe("tournamentCategoryPage", () => {
+  const page = (
+    path: string,
+    categoryId: string,
+    pairs: PairAdminEntry[] = [],
+    record?: TournamentAdminRecord
+  ) => {
+    const { store, options } = setup(pairs, record);
+    return {
+      store,
+      result: tournamentCategoryPage({ ...options(get(path)), categoryId }),
+    };
+  };
+
+  it("lists only that category's pairs, reading only them", async () => {
+    const { store, result } = page("/admin/torneos/t/tercera", "tercera", [
+      storedPair(1, "ana-diaz", "beto-paz"),
+      storedPair(2, "caro-sosa", "dani-gil", { categoryId: "primera" }),
+    ]);
+
+    const view = await result;
+    if (view.kind !== "render" || "failure" in view.view)
+      throw new Error("expected the page");
+    expect(view.view.category).toEqual({ id: "tercera", name: "Tercera" });
+    expect(view.view.pairs.zones[0].rows.map(row => row.value)).toEqual([
+      "Ana Díaz / Beto Paz",
+    ]);
+    expect(store.calls).toEqual(["categories", "list t tercera"]);
+  });
+
+  it("after adding a pair, offers to add another in that category", async () => {
+    const view = await page(
+      "/admin/torneos/t/tercera?pareja=agregada",
+      "tercera"
+    ).result;
+
+    expect(view).toMatchObject({
+      kind: "render",
+      view: {
+        notice: "pair-added",
+        addAnother: "/admin/torneos/t/parejas/nueva?categoria=tercera",
+      },
+    });
+  });
+
+  it("shows a finished tournament with one notice at the top and no controls", async () => {
+    const view = await page(
+      "/admin/torneos/viejo/tercera",
+      "tercera",
+      [storedPair(1, "ana-diaz", "beto-paz")],
+      tournament({ status: "finished" })
+    ).result;
+
+    if (view.kind !== "render" || "failure" in view.view)
+      throw new Error("expected the page");
+    expect(view.view.lockNotice).toBe(PERMISSION_REASONS.finished);
+    expect(view.view.pairs.add).toEqual({ kind: "none" });
+    expect(view.view.pairs.zones[0].rows[0].edit).toEqual({ kind: "none" });
+  });
+
+  it.each(["quinta", "parejas", ""])(
+    "answers 404 for the category %j",
+    async categoryId => {
+      await expect(
+        page(`/admin/torneos/t/${categoryId}`, categoryId).result
+      ).resolves.toEqual({ kind: "not-found" });
+    }
+  );
+
+  it("answers 503 when the pairs cannot be read", async () => {
+    const { store, options } = setup();
+    store.state.fails = true;
+
+    await expect(
+      tournamentCategoryPage({
+        ...options(get("/admin/torneos/t/tercera")),
+        categoryId: "tercera",
+      })
+    ).resolves.toEqual({
+      kind: "render",
+      status: 503,
+      view: { failure: "load" },
+    });
+  });
+
+  it("is forbidden for an operator before anything is read", async () => {
+    const { store, options, tournamentCalls } = setup();
+
+    await expect(
+      tournamentCategoryPage({
+        ...options(get("/admin/torneos/t/tercera")),
+        categoryId: "tercera",
+        panel: operator,
+      })
+    ).resolves.toEqual({ kind: "forbidden" });
+    expect(store.calls).toEqual([]);
+    expect(tournamentCalls).toEqual([]);
   });
 });
 
@@ -245,6 +371,7 @@ describe("newPairPage", () => {
           { id: "primera", count: 0, href: `${NEW}?categoria=primera` },
           { id: "segunda", count: 0 },
           { id: "tercera", name: "Tercera", count: 1 },
+          { id: "cuarta", count: 0 },
         ],
       },
     });
@@ -280,7 +407,7 @@ describe("newPairPage", () => {
 
     expect(result).toEqual({
       kind: "redirect",
-      location: "/admin/torneos/t?pareja=agregada&categoria=tercera#parejas",
+      location: "/admin/torneos/t/tercera?pareja=agregada",
     });
     expect(store.rows).toEqual([
       storedPair(1, "ana-diaz", "beto-paz", { zone: "A" }),
@@ -459,7 +586,7 @@ describe("editPairPage", () => {
 
     expect(result).toEqual({
       kind: "redirect",
-      location: "/admin/torneos/t?pareja=guardada#parejas",
+      location: "/admin/torneos/t/tercera?pareja=guardada",
     });
     expect(store.rows[0].player2.slug).toBe("eva-ruiz");
   });
@@ -685,7 +812,7 @@ describe("editPairPage: new players for a pair with results (owner, 2026-12-11)"
 
     expect(result).toEqual({
       kind: "redirect",
-      location: "/admin/torneos/t?pareja=guardada#parejas",
+      location: "/admin/torneos/t/tercera?pareja=guardada",
     });
     expect(writes(store.calls)).toEqual(["update t 1 expecting 3"]);
     expect(store.rows[0].player2.slug).toBe("eva-ruiz");
