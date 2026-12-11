@@ -33,7 +33,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] With no session, `/admin` and every admin page redirect to `/ingresar`, and `/api/admin/*` answers a JSON 401
 - [x] The admin signs in at `/ingresar` with the right email and password and lands on `/admin`; a wrong password and an unknown email get the same message
@@ -51,8 +51,8 @@
 - [x] Hashes are PBKDF2, not scrypt; a hash verifies with the right password, fails with a wrong one, and keeps verifying after the iteration count changes
 - [x] `pnpm auth:admin -- --target local --email …` creates the admin and prints a link that sets the password; running it again for the same email replaces the password, signs out the old sessions and prints a new link
 - [x] No file, script, test or comment mentions `ADMIN_PASSWORD`, `IdentityResolver`, Basic Auth, `ADMIN_DEV_BYPASS_EMAIL` or the `admins` table, except old migrations and resolved issues
-- [ ] Login CPU and admin-page CPU on the Preview recorded here, with the iteration count, in 40 requests or fewer
-- [ ] Checked by hand on `astro dev` against local D1 and on the PR's Preview against the preview database
+- [x] Login CPU and admin-page CPU on the Preview recorded here, with the iteration count, in 40 requests or fewer
+- [x] Checked by hand on `astro dev` against local D1 and on the PR's Preview against the preview database
 
 **Out of scope:**
 
