@@ -166,9 +166,10 @@ export function can(
     case "view-tournaments":
     case "create-tournament":
       return manageTournaments(role);
+    // Name and club, and the pairs: the admin in any status but finished
+    // (issue 30). The operator rules for pairs (only in draft, only their
+    // tournaments) come with issue 26.
     case "edit-tournament-details":
-    // Pairs: the admin in any status but finished (issue 30). The operator
-    // rules (only in draft, only their tournaments) come with issue 26.
     case "add-pair":
     case "edit-pair":
       return firstRefusal([
