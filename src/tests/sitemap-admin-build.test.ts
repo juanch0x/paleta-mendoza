@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 // Checks the built sitemap (dist/client, written by `pnpm build`): no admin
-// or login URL may be listed. Skips locally when there is no build; with
+// operator or login URL may be listed. Skips locally when there is no build; with
 // REQUIRE_BUILD=1 (CI, after the build) a missing build is a failure.
 
 const CLIENT_DIR = fileURLToPath(new URL("../../dist/client", import.meta.url));
@@ -16,7 +16,7 @@ describe("sitemap in the build", () => {
     if (requireBuild) expect(hasBuild, "run `pnpm build` first").toBe(true);
   });
 
-  it.skipIf(!hasBuild)("lists no admin or login URL", () => {
+  it.skipIf(!hasBuild)("lists no admin, operator or login URL", () => {
     const sitemaps = readdirSync(CLIENT_DIR).filter(file =>
       /^sitemap.*\.xml$/.test(file)
     );
@@ -34,7 +34,7 @@ describe("sitemap in the build", () => {
       urls.filter(
         path =>
           /^\/(api\/)?admin(\/|$)/i.test(path) ||
-          /^\/(ingresar|crear-contrasena|cerrar-sesion|api\/auth)(\/|$)/i.test(
+          /^\/(operador|ingresar|crear-contrasena|cerrar-sesion|api\/auth)(\/|$)/i.test(
             path
           )
       )

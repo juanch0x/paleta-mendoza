@@ -1,0 +1,48 @@
+---
+import Layout from "@/layouts/Layout.astro";
+import Header from "@/components/Header.astro";
+import Footer from "@/components/Footer.astro";
+import { SITE } from "@/config";
+import LogoutButton from "@/components/admin/LogoutButton.astro";
+
+// A club operator's own page (issue 19). Rendered on demand:
+// src/middleware.ts reads the session and lets only an operator in (the
+// admin goes to /admin, anyone else to the login). Phase 4a lists the
+// operator's tournaments here; until then they have none.
+export const prerender = false;
+
+const operator = Astro.locals.operator;
+if (!operator) {
+  // Unreachable while the middleware guards /operador; never render without it.
+  return new Response("Forbidden", { status: 403 });
+}
+---
+
+<Layout title={`Mis torneos | ${SITE.title}`}>
+  <Header />
+
+  <main
+    id="main-content"
+    class="mx-auto w-full max-w-3xl px-4 pb-12 text-lg leading-relaxed"
+  >
+    <h1 class="mt-8 text-3xl font-semibold">Mis torneos</h1>
+
+    <dl class="mt-6 space-y-4 text-xl">
+      <div>
+        <dt class="font-semibold">Sesión iniciada como</dt>
+        <dd data-testid="operator-name">{operator.name}</dd>
+      </div>
+    </dl>
+
+    <p class="mt-8 text-xl" data-testid="operator-no-tournaments">
+      Todavía no tenés torneos asignados.
+    </p>
+    <p class="text-foreground/75 mt-2 text-lg">
+      Cuando el administrador te asigne un torneo, lo vas a ver acá.
+    </p>
+
+    <LogoutButton class="border-muted mt-12 border-t-2 pt-6" />
+  </main>
+
+  <Footer />
+</Layout>

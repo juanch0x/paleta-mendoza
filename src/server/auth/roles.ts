@@ -16,6 +16,18 @@ export type Role = (typeof ROLES)[keyof typeof ROLES];
  * as a comma-separated string; anything unknown is not an admin.
  */
 export function isAdminRole(role: string | null | undefined): boolean {
+  return hasRole(role, ROLES.admin);
+}
+
+/**
+ * Whether a user is a club operator: the operator role and not the admin's.
+ * A user with no role, or an unknown one, is neither.
+ */
+export function isOperatorRole(role: string | null | undefined): boolean {
+  return !isAdminRole(role) && hasRole(role, ROLES.operator);
+}
+
+function hasRole(role: string | null | undefined, wanted: Role): boolean {
   if (!role) return false;
-  return role.split(",").some(part => part.trim() === ROLES.admin);
+  return role.split(",").some(part => part.trim() === wanted);
 }
