@@ -11,7 +11,7 @@ import {
 import { tournamentRoute } from "@/server/admin/tournament-route";
 import { tournamentPath } from "@/server/admin/tournaments";
 
-// One match of a tournament: its category, stage, zone, number, date and
+// One match of a tournament: its category, stage, zone, date and
 // time, sides and note. Rendered on demand behind src/middleware.ts
 // (session, role, and the same-origin rule for POST). The handler asks the
 // permission helper first (only the admin until issue 26, never in a
@@ -74,7 +74,7 @@ const back = view && "back" in view ? view.back : matchesPath(slug);
     ) : view.step === "form" ? (
       <>
         <p class="mt-4 break-words">
-          Torneo: {view.tournament.name} · Partido {view.values.number}
+          Torneo: {view.tournament.name} · Partido {view.number}
         </p>
         {view.failure === "changed" && (
           <a

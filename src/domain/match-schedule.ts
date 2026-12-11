@@ -95,3 +95,15 @@ export function dayButtonLabel(day: string): string {
     ];
   return `${weekday} ${parts.date}/${parts.month}`;
 }
+
+/** Mendoza's offset from UTC: always 3 hours behind (no daylight saving). */
+const MENDOZA_OFFSET_MS = -3 * 60 * 60 * 1000;
+
+/**
+ * Today's date in Mendoza (`YYYY-MM-DD`) at the instant `now`. The Worker
+ * runs in UTC, so between 21:00 and midnight in Mendoza UTC is already
+ * tomorrow: the day is computed from the shifted instant, never from the
+ * server's clock as is.
+ */
+export const mendozaToday = (now: Date = new Date()) =>
+  new Date(now.getTime() + MENDOZA_OFFSET_MS).toISOString().slice(0, 10);

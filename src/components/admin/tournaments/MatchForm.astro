@@ -9,24 +9,29 @@ import {
   type MatchField,
 } from "@/domain/match-validation";
 import {
+  CONFIRM_REPEAT_FIELD,
   MATCH_FAILURES,
   MATCH_FIELD_IDS,
+  REFRESH_FIELD,
+  REFRESH_VALUE,
   SEEN_FIELDS,
   type MatchPageView,
 } from "@/server/admin/tournament-matches";
 
-// The form of one match: category, stage, zone, number, date and time, the
-// two sides and a note. The date and time are the browser's own date and
-// time inputs: on a phone they open the system's large date and time
-// pickers (no typing a format, no keyboard switching), they always send
-// `YYYY-MM-DD` and `HH:MM` whatever the phone's language, and where a
-// browser has none they fall back to a text box that also accepts
-// 13/2/2027 and 9:30. A side is a select of the category's pairs, with
-// "A definir" first. On a new match the category was chosen before (the
-// filter or the first step); on an edit it is a select, and the sides
-// follow it after a save. A match with a result keeps its category and
-// sides: they are shown fixed with the reason under them (the button rule
-// for a limit on part of the record). Without JavaScript; the server checks
+// The form of one match, the same screen to add and to edit: category,
+// stage, zone (only for a group match of a category with zones), day and
+// time, the two sides and a note. The number is not here: the store gives
+// it. The day and time are one `datetime-local` input: on a phone it opens
+// the system's date and time pickers and always sends `YYYY-MM-DDTHH:MM`.
+// A side is a select of the category's pairs (of the zone, for a group
+// match), with "A definir" first. A small inline script refills the zone
+// and side selects from the embedded catalog when the category, stage or
+// zone change, keeping a choice that still fits; without JavaScript,
+// "Cambiar categoría" posts the form back to refresh it, writing nothing.
+// A match with a result keeps its category and sides: they are shown fixed
+// with the reason under them (the button rule for a limit on part of the
+// record). A repeated pairing comes back with a warning at the top and a
+// confirm button that resubmits the same form. The server checks
 // everything again and keeps what was typed.
 
 export interface Props {
@@ -38,6 +43,15 @@ const errorFor = (field: MatchField) =>
   view.errors.find(error => error.field === field)?.message;
 const disabledDeleteReason = "delete-reason";
 const lockedReason = "locked-reason";
+// `<` escaped, so a pair name can never close the script element.
+const catalog = JSON.stringify(view.catalog).replace(/</g, "\\u003c");
+const saveLabel = view.confirmRepeat
+  ? view.mode === "new"
+    ? "Sí, agregarlo igual"
+    : "Sí, guardarlo igual"
+  : view.mode === "new"
+    ? "Agregar partido"
+    : "Guardar cambios";
 ---
 
 {
@@ -54,6 +68,24 @@ const lockedReason = "locked-reason";
   )
 }
 
+{
+  view.confirmRepeat && (
+    <Alert
+      tone="warning"
+      id="confirm-repeat"
+      title="Estas parejas ya juegan"
+      autofocus
+      class="mt-6"
+    >
+      <p class="text-xl font-semibold">{view.confirmRepeat.warning}</p>
+      <p class="mt-2">
+        Si está bien que jueguen otra vez, tocá «{saveLabel}». Si no, tocá
+        «Cancelar» y no se guarda nada.
+      </p>
+    </Alert>
+  )
+}
+
 <ErrorSummary
   errors={view.errors.map(error => ({
     fieldId: MATCH_FIELD_IDS[error.field],
@@ -61,7 +93,14 @@ const lockedReason = "locked-reason";
   }))}
 />
 
-<form method="post" data-astro-reload novalidate class="mt-2">
+<script
+  type="application/json"
+  id="match-catalog"
+  is:inline
+  set:html={catalog}
+/>
+
+<form method="post" data-astro-reload novalidate class="mt-2" data-match-form>
   {
     view.seen && (
       <>
@@ -81,6 +120,15 @@ const lockedReason = "locked-reason";
           value={String(view.seen.number)}
         />
       </>
+    )
+  }
+  {
+    view.confirmRepeat && (
+      <input
+        type="hidden"
+        name={CONFIRM_REPEAT_FIELD}
+        value={String(view.confirmRepeat.matchId)}
+      />
     )
   }
   {
@@ -113,41 +161,33 @@ const lockedReason = "locked-reason";
           {view.locked.reason}
         </p>
       </div>
-    ) : view.mode === "new" ? (
-      <div class="mt-6">
-        <input type="hidden" name="categoryId" value={view.categoryId} />
-        <p class="text-lg font-semibold" id="category-label">
-          Categoría
-        </p>
-        <div class="flex items-center gap-3">
-          <p
-            id={MATCH_FIELD_IDS.categoryId}
-            tabindex="-1"
-            aria-labelledby="category-label category-value"
-            class="flex-1 text-xl"
-          >
-            <span id="category-value">{view.categoryName}</span>
-          </p>
-          {view.changeCategory && (
-            <a
-              href={view.changeCategory}
-              class="text-accent inline-flex min-h-11 items-center px-3 text-lg font-semibold underline-offset-4 hover:underline"
-            >
-              Cambiar<span class="sr-only"> categoría</span>
-            </a>
-          )}
-        </div>
-      </div>
     ) : (
-      <SelectField
-        id={MATCH_FIELD_IDS.categoryId}
-        name="categoryId"
-        label="Categoría"
-        options={view.categories}
-        value={view.values.categoryId}
-        hint="Si la cambiás, después elegí las parejas de la categoría nueva."
-        error={errorFor("categoryId")}
-      />
+      <>
+        <SelectField
+          id={MATCH_FIELD_IDS.categoryId}
+          name="categoryId"
+          label="Categoría"
+          options={view.categories}
+          value={view.values.categoryId}
+          placeholder="Elegí la categoría"
+          error={errorFor("categoryId")}
+        />
+        <div data-match-refresh>
+          <p class="text-foreground/75 mt-2 text-base">
+            Si cambiás la categoría o la etapa, tocá «Cambiar categoría» para
+            ver sus zonas y parejas.
+          </p>
+          <Button
+            type="submit"
+            variant="secondary"
+            name={REFRESH_FIELD}
+            value={REFRESH_VALUE}
+            class="mt-2"
+          >
+            Cambiar categoría
+          </Button>
+        </div>
+      </>
     )
   }
 
@@ -161,48 +201,29 @@ const lockedReason = "locked-reason";
     error={errorFor("stageId")}
   />
 
-  <TextField
-    id={MATCH_FIELD_IDS.zone}
-    name="zone"
-    label="Zona"
-    value={view.values.zone}
-    hint="Una letra o un número, por ejemplo A. Hace falta en los partidos de grupo."
-    error={errorFor("zone")}
-    maxlength={1}
-    autocapitalize="off"
-  />
+  <div data-match-zone hidden={!view.showZone}>
+    <SelectField
+      id={MATCH_FIELD_IDS.zone}
+      name="zone"
+      label="Zona"
+      options={view.zones}
+      value={view.values.zone}
+      placeholder="Elegí la zona"
+      hint="Solo para los partidos de grupo."
+      error={errorFor("zone")}
+    />
+  </div>
 
   <TextField
-    id={MATCH_FIELD_IDS.number}
-    name="number"
-    label="Número de partido"
-    value={view.values.number}
-    hint={view.mode === "new"
-      ? "Ya está puesto el siguiente número libre. Cambialo si tu planilla dice otro."
-      : undefined}
-    error={errorFor("number")}
-    inputmode="numeric"
-    maxlength={6}
-    required
-  />
-
-  <TextField
-    id={MATCH_FIELD_IDS.date}
-    name="date"
-    type="date"
-    label="Día"
-    value={view.values.date}
-    error={errorFor("date")}
-    required
-  />
-  <TextField
-    id={MATCH_FIELD_IDS.time}
-    name="time"
-    type="time"
-    label="Hora"
-    value={view.values.time}
-    hint="La hora de Mendoza, por ejemplo 18:30."
-    error={errorFor("time")}
+    id={MATCH_FIELD_IDS.scheduledAt}
+    name="scheduledAt"
+    type="datetime-local"
+    label="Día y hora"
+    value={view.values.scheduledAt}
+    hint={view.dayFromFilter
+      ? "Ya está puesto el día del filtro. Elegí la hora de Mendoza."
+      : "La hora de Mendoza."}
+    error={errorFor("scheduledAt")}
     required
   />
 
@@ -242,9 +263,7 @@ const lockedReason = "locked-reason";
   />
 
   <div class="mt-8 flex flex-col gap-3 sm:flex-row">
-    <Button type="submit">
-      {view.mode === "new" ? "Agregar partido" : "Guardar cambios"}
-    </Button>
+    <Button type="submit">{saveLabel}</Button>
     <Button variant="secondary" href={view.back}>Cancelar</Button>
   </div>
 </form>
@@ -283,3 +302,27 @@ const lockedReason = "locked-reason";
     </section>
   )
 }
+
+<script>
+  import { refillMatchForm, type MatchFormCatalog } from "./match-form-refill";
+
+  // With JavaScript the zone and side selects follow the category, stage
+  // and zone at once, so "Cambiar categoría" goes away (and Enter in the
+  // note saves instead of refreshing).
+  function followChoices() {
+    const form = document.querySelector<HTMLFormElement>("[data-match-form]");
+    const data = document.getElementById("match-catalog")?.textContent;
+    if (!form || !data) return;
+    const catalog = JSON.parse(data) as MatchFormCatalog;
+    form.querySelector("[data-match-refresh]")?.remove();
+    for (const name of ["categoryId", "stageId", "zone"]) {
+      const field = form.elements.namedItem(name);
+      if (field instanceof HTMLSelectElement)
+        field.addEventListener("change", () => refillMatchForm(form, catalog));
+    }
+    refillMatchForm(form, catalog, { showOnly: true });
+  }
+
+  // Runs on the first load and after Astro client-router navigations.
+  document.addEventListener("astro:page-load", followChoices);
+</script>

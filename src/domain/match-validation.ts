@@ -3,9 +3,12 @@ import { cleanZone } from "./pair-validation";
 
 // The matches of a tournament as the admin creates and edits them, and as a
 // future bulk loader will: pure functions, the typed input and the current
-// state (the categories, the stages, the tournament's pairs and match
-// numbers) in, errors or a cleaned match out. No request or database
+// state (the categories, the stages, the tournament's pairs, today in
+// Mendoza) in, errors or a cleaned match out. No request or database
 // object, so a script can reuse them. Messages are UI copy (Spanish).
+//
+// The match number is not typed: the store gives a new match the next
+// number of its tournament (src/data/repositories/d1.ts).
 //
 // The database repeats the rules as its last guard: `matches_distinct_sides`,
 // `matches_sets_need_sides`, `matches_scheduled_at`, `matches_zone`,
@@ -18,9 +21,7 @@ export type MatchField =
   | "categoryId"
   | "stageId"
   | "zone"
-  | "number"
-  | "date"
-  | "time"
+  | "scheduledAt"
   | "sideA"
   | "sideB"
   | "note";
@@ -30,9 +31,7 @@ export const MATCH_FIELDS: readonly MatchField[] = [
   "categoryId",
   "stageId",
   "zone",
-  "number",
-  "date",
-  "time",
+  "scheduledAt",
   "sideA",
   "sideB",
   "note",
@@ -42,8 +41,8 @@ export type MatchFieldError = { field: MatchField; message: string };
 
 /**
  * A match as typed in the form. A side is a pair id, or empty for "a
- * definir". The date is `YYYY-MM-DD` (a date input) or `D/M/YYYY` (typed
- * where the browser has no date input); the time is `HH:MM` or `H:MM`.
+ * definir". `scheduledAt` is what a `datetime-local` input sends:
+ * `YYYY-MM-DDTHH:MM`, Mendoza local time.
  */
 export type MatchFormInput = Record<MatchField, string>;
 
@@ -51,9 +50,8 @@ export type MatchFormInput = Record<MatchField, string>;
 export type MatchInput = {
   categoryId: string;
   stageId: string;
-  /** One letter or digit, or `null`; required for the `grupo` stage. */
+  /** A zone of the category's pairs for a group match; else `null`. */
   zone: string | null;
-  number: number;
   /** `YYYY-MM-DDTHH:MM`, Mendoza local time. */
   scheduledAt: string;
   /** A pair id, or `null` for "a definir". */
@@ -62,17 +60,25 @@ export type MatchInput = {
   note: string | null;
 };
 
+/** A pair as the match checks see it. */
+export type MatchPairFacts = {
+  id: number;
+  categoryId: string;
+  zone: string | null;
+};
+
 /** What a match is checked against. */
 export type MatchState = {
   categories: readonly { id: string; name: string }[];
   stages: readonly { id: string; name: string }[];
   /** Every pair of the tournament, any category. */
-  pairs: readonly { id: number; categoryId: string }[];
-  /** Every match of the tournament: its id and number. */
-  matches: readonly { id: number; number: number }[];
+  pairs: readonly MatchPairFacts[];
+  /** Today in Mendoza, `YYYY-MM-DD` (`mendozaToday`). */
+  today: string;
   /**
-   * The match being edited, when editing (it is among `matches`): with a
-   * result, its category and sides as stored, which must stay as they are.
+   * The match being edited, when editing: its date as stored (a past date
+   * may stay), and, with a result, its category and sides as stored, which
+   * must stay as they are.
    */
   editing?: {
     id: number;
@@ -80,6 +86,7 @@ export type MatchState = {
     categoryId: string;
     sideA: number | null;
     sideB: number | null;
+    scheduledAt: string | null;
   };
 };
 
@@ -93,46 +100,39 @@ export const MATCH_MESSAGES = {
   categoryUnknown: "Esa categoría no está en la lista. Elegí una de la lista.",
   stageRequired: "Elegí la etapa del partido.",
   stageUnknown: "Esa etapa no está en la lista. Elegí una de la lista.",
-  zoneRequired:
-    "Un partido de grupo necesita la zona. Escribila, por ejemplo A.",
-  zoneInvalid: "La zona es una sola letra o un número, por ejemplo A o 1.",
-  numberRequired: "Escribí el número del partido.",
-  numberInvalid:
-    "El número del partido es un número entero mayor que 0, por ejemplo 12.",
-  numberTaken: (number: number, free: number) =>
-    `Ya hay un partido con el número ${number} en este torneo. Usá otro, por ejemplo el ${free}.`,
-  dateRequired: "Elegí el día del partido.",
-  dateInvalid: "Esa fecha no existe. Revisá el día y el mes.",
+  groupWithoutZones: (category: string) =>
+    `Las parejas de ${category} no tienen zona, así que no hay partidos de grupo. Cargá la zona en las parejas o elegí otra etapa.`,
+  zoneRequired: "Elegí la zona del partido.",
+  zoneUnknown: (category: string) =>
+    `Esa zona no tiene parejas de ${category}. Elegí una de la lista.`,
+  scheduledAtRequired: "Elegí el día y la hora del partido.",
+  scheduledAtInvalid:
+    "Esa fecha u hora no existe. Revisá el día, el mes y la hora.",
   timeRequired: "Elegí la hora del partido.",
-  timeInvalid: "Esa hora no existe. Escribila así: 18:30.",
+  scheduledAtPast: "La fecha ya pasó. Elegí hoy o un día que venga.",
   sideUnknown: "Esa pareja no está en este torneo. Elegí una de la lista.",
   sideWrongCategory: (category: string) =>
     `Esa pareja no es de ${category}. Elegí una pareja de ${category} o «A definir».`,
+  sideWrongZone: (zone: string) =>
+    `Esa pareja no es de la Zona ${zone}. Elegí una pareja de la Zona ${zone} o «A definir».`,
   sameSides: "Elegí dos parejas distintas.",
   sidesLocked:
     "Este partido ya tiene resultado, así que las parejas no se cambian. Borrá el resultado primero.",
   noteTooLong: `La nota puede tener hasta ${MATCH_NOTE_MAX_LENGTH} letras.`,
 } as const;
 
-/** The number a new match gets offered: one more than the highest. */
-export function nextMatchNumber(numbers: readonly number[]): number {
-  return numbers.length ? Math.max(...numbers) + 1 : 1;
-}
-
-/** A typed date as `YYYY-MM-DD` when it reads as one; else as typed. */
-export function cleanDay(raw: string): string {
-  const typed = raw.trim();
-  const local = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(typed);
-  if (!local) return typed;
-  const [, date, month, year] = local;
-  return `${year}-${month.padStart(2, "0")}-${date.padStart(2, "0")}`;
-}
-
-/** A typed time as `HH:MM` when it reads as one; else as typed. */
-export function cleanTime(raw: string): string {
-  const typed = raw.trim();
-  const short = /^(\d):(\d{2})$/.exec(typed);
-  return short ? `0${short[1]}:${short[2]}` : typed;
+/** The zones of a category's pairs, in order (none: the category has no zones). */
+export function zonesOf(
+  pairs: readonly MatchPairFacts[],
+  categoryId: string
+): string[] {
+  return [
+    ...new Set(
+      pairs.flatMap(pair =>
+        pair.categoryId === categoryId && pair.zone !== null ? [pair.zone] : []
+      )
+    ),
+  ].sort();
 }
 
 /** A side as typed: a pair id, `null` for "a definir", or `NaN` if garbage. */
@@ -142,16 +142,21 @@ function readSide(raw: string): number | null {
   return /^[1-9][0-9]{0,15}$/.test(typed) ? Number(typed) : Number.NaN;
 }
 
+const SCHEDULED_AT = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})$/;
+
 /**
  * A typed match checked against the current state: the match to write, or
  * every field error (at most one per field), in form order. Checks: a known
- * category and stage; a zone of one letter or digit, required for `grupo`;
- * a whole number above 0 that no other match of the tournament has; a real
- * date and time; each side "a definir" or a pair of the match's category in
- * this tournament; two different sides; a note of at most
- * {@link MATCH_NOTE_MAX_LENGTH} characters. While the match has a result,
- * its category and both sides stay exactly as stored: the sets are stored
- * from side A's view, so even swapping A and B would flip the winner.
+ * category and stage; for a group match, a zone among the category's pair
+ * zones (a category without zones has no group matches), any other stage
+ * stores no zone; a real date and time in 2000 to 2099, not before today in
+ * Mendoza (only when the date is new: an edit that keeps a past date is
+ * fine); each side "a definir" or a pair of the match's category (and of
+ * its zone, for a group match) in this tournament; two different sides; a
+ * note of at most {@link MATCH_NOTE_MAX_LENGTH} characters. While the match
+ * has a result, its category and both sides stay exactly as stored: the
+ * sets are stored from side A's view, so even swapping A and B would flip
+ * the winner.
  */
 export function checkMatch(
   form: MatchFormInput,
@@ -173,34 +178,28 @@ export function checkMatch(
   else if (!state.stages.some(s => s.id === stageId))
     fail("stageId", MATCH_MESSAGES.stageUnknown);
 
-  const zone = cleanZone(form.zone);
-  if (zone !== null && !/^[A-Z0-9]$/.test(zone))
-    fail("zone", MATCH_MESSAGES.zoneInvalid);
-  else if (zone === null && stageId === GROUP_STAGE)
-    fail("zone", MATCH_MESSAGES.zoneRequired);
+  // A zone only for a group match, and then one of the category's.
+  const group = stageId === GROUP_STAGE;
+  const zones = category ? zonesOf(state.pairs, category.id) : [];
+  const typedZone = cleanZone(form.zone);
+  let zone: string | null = null;
+  if (group && category) {
+    if (zones.length === 0)
+      fail("stageId", MATCH_MESSAGES.groupWithoutZones(category.name));
+    else if (typedZone === null) fail("zone", MATCH_MESSAGES.zoneRequired);
+    else if (!zones.includes(typedZone))
+      fail("zone", MATCH_MESSAGES.zoneUnknown(category.name));
+    else zone = typedZone;
+  }
 
-  const typedNumber = form.number.trim();
-  const number = /^[0-9]{1,6}$/.test(typedNumber)
-    ? Number(typedNumber)
-    : Number.NaN;
-  const others = state.matches.filter(m => m.id !== state.editing?.id);
-  if (!typedNumber) fail("number", MATCH_MESSAGES.numberRequired);
-  else if (!(number > 0)) fail("number", MATCH_MESSAGES.numberInvalid);
-  else if (others.some(m => m.number === number))
-    fail(
-      "number",
-      MATCH_MESSAGES.numberTaken(
-        number,
-        nextMatchNumber(state.matches.map(m => m.number))
-      )
-    );
-
-  const day = cleanDay(form.date);
-  if (!day) fail("date", MATCH_MESSAGES.dateRequired);
-  else if (!isRealDay(day)) fail("date", MATCH_MESSAGES.dateInvalid);
-  const time = cleanTime(form.time);
-  if (!time) fail("time", MATCH_MESSAGES.timeRequired);
-  else if (!isRealTime(time)) fail("time", MATCH_MESSAGES.timeInvalid);
+  const scheduledAt = form.scheduledAt.trim();
+  const parts = SCHEDULED_AT.exec(scheduledAt);
+  const storedDay = state.editing?.scheduledAt?.slice(0, 10);
+  if (!scheduledAt) fail("scheduledAt", MATCH_MESSAGES.scheduledAtRequired);
+  else if (!parts || !isRealDay(parts[1]) || !isRealTime(parts[2]))
+    fail("scheduledAt", MATCH_MESSAGES.scheduledAtInvalid);
+  else if (parts[1] < state.today && parts[1] !== storedDay)
+    fail("scheduledAt", MATCH_MESSAGES.scheduledAtPast);
 
   const sides = { sideA: readSide(form.sideA), sideB: readSide(form.sideB) };
   const { editing } = state;
@@ -218,6 +217,8 @@ export function checkMatch(
     if (!pair) fail(field, MATCH_MESSAGES.sideUnknown);
     else if (category && pair.categoryId !== category.id)
       fail(field, MATCH_MESSAGES.sideWrongCategory(category.name));
+    else if (zone !== null && pair.zone !== zone)
+      fail(field, MATCH_MESSAGES.sideWrongZone(zone));
   }
   if (sides.sideA !== null && sides.sideA === sides.sideB)
     fail("sideB", MATCH_MESSAGES.sameSides);
@@ -239,11 +240,51 @@ export function checkMatch(
       categoryId,
       stageId,
       zone,
-      number,
-      scheduledAt: `${day}T${time}`,
+      scheduledAt,
       sideA: sides.sideA,
       sideB: sides.sideB,
       note: note || null,
     },
   };
+}
+
+/** A match as the repeated-pairing check sees it. */
+export type MatchPairing = {
+  id: number;
+  categoryId: string;
+  stageId: string;
+  zone: string | null;
+  sideA: number | null;
+  sideB: number | null;
+};
+
+const sameSides = (
+  a: Pick<MatchPairing, "sideA" | "sideB">,
+  b: Pick<MatchPairing, "sideA" | "sideB">
+) =>
+  (a.sideA === b.sideA && a.sideB === b.sideB) ||
+  (a.sideA === b.sideB && a.sideB === b.sideA);
+
+/**
+ * Another match with the same two pairs (in either order) in the same
+ * category, stage and zone, if any: allowed, but only once the user
+ * confirmed it. Only when both sides are pairs, and on an edit only when
+ * the sides change (an edit of the date of a repeated match asks nothing).
+ * Pure.
+ */
+export function repeatedPairing(
+  match: MatchInput,
+  matches: readonly MatchPairing[],
+  editing?: Pick<MatchPairing, "id" | "sideA" | "sideB">
+): MatchPairing | undefined {
+  if (match.sideA === null || match.sideB === null) return undefined;
+  if (editing && sameSides(match, editing)) return undefined;
+  return matches.find(
+    other =>
+      other.id !== editing?.id &&
+      other.categoryId === match.categoryId &&
+      other.stageId === match.stageId &&
+      other.zone === match.zone &&
+      sameSides(other, match)
+  );
 }

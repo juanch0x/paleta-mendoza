@@ -120,6 +120,8 @@ export type TournamentPageOptions = {
   clubs: Pick<ClubRepository, "list">;
   pairs: PairAdminRepository;
   matches: MatchAdminRepository;
+  /** Today in Mendoza (`YYYY-MM-DD`); tests fix it, else the clock's. */
+  today?: string;
   log?: Logger;
 };
 

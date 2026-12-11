@@ -19,10 +19,12 @@ export const FAKE_STAGES: MatchStage[] = [
   { id: "final", name: "Final", sortOrder: 50 },
 ];
 
+/** Tercera has zones A (10, 11) and B (12); Cuarta has no zones. */
 export const FAKE_MATCH_PAIRS: MatchPairOption[] = [
-  { id: 10, categoryId: "tercera", name: "Ana Díaz / Beto Paz" },
-  { id: 11, categoryId: "tercera", name: "Caro Sosa / Dani Gil" },
-  { id: 20, categoryId: "cuarta", name: "Eva Ruiz / Ana Díaz" },
+  { id: 10, categoryId: "tercera", name: "Ana Díaz / Beto Paz", zone: "A" },
+  { id: 11, categoryId: "tercera", name: "Caro Sosa / Dani Gil", zone: "A" },
+  { id: 12, categoryId: "tercera", name: "Fede Luna / Gabi Mar", zone: "B" },
+  { id: 20, categoryId: "cuarta", name: "Eva Ruiz / Ana Díaz", zone: null },
 ];
 
 export function fakeMatches(
@@ -88,7 +90,8 @@ export function fakeMatches(
       const id = Math.max(0, ...rows.map(row => row.id)) + 1;
       rows.push({
         id,
-        number: match.number,
+        // The next number of the tournament, as the real store's INSERT.
+        number: Math.max(0, ...rows.map(row => row.number)) + 1,
         categoryId: match.categoryId,
         stageId: match.stageId,
         zone: match.zone,
@@ -112,7 +115,6 @@ export function fakeMatches(
       const row = rows.find(r => r.id === match.id);
       if (!row || !holds(row, match)) return "not-editable";
       Object.assign(row, {
-        number: match.number,
         categoryId: match.categoryId,
         stageId: match.stageId,
         zone: match.zone,

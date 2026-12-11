@@ -404,16 +404,24 @@ export type MatchGuard = {
 /** A match stage, in tournament order. */
 export type MatchStage = { id: string; name: string; sortOrder: number };
 
-/** A pair as a side select offers it. */
-export type MatchPairOption = { id: number; categoryId: string; name: string };
+/** A pair as a side select offers it, with its zone (`null`: none). */
+export type MatchPairOption = {
+  id: number;
+  categoryId: string;
+  name: string;
+  zone: string | null;
+};
 
-/** A match to write. `updatedBy` is the user's id. */
+/**
+ * A match to write. `updatedBy` is the user's id. There is no number: a new
+ * match gets the next number of its tournament from the store, and an edit
+ * keeps it.
+ */
 export type MatchWrite = {
   tournamentSlug: string;
   categoryId: string;
   stageId: string;
   zone: string | null;
-  number: number;
   scheduledAt: string;
   sideA: number | null;
   sideB: number | null;
@@ -427,7 +435,7 @@ export type MatchWrite = {
  * writes are guarded in the store: a tournament that finished, or a match
  * that is not in it or changed since it was read (another `version`), is
  * not changed (`"not-editable"`), and a write the store's own rules refuse
- * (a number taken meanwhile, a side of another category) is `"conflict"`,
+ * (a side of another category) is `"conflict"`,
  * never a raw error. A match with a result is never deleted.
  */
 export interface MatchAdminRepository {

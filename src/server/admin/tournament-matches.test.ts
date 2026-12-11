@@ -14,6 +14,7 @@ import {
 import { FAKE_CATEGORIES, fakePairs } from "../../tests/fake-pairs";
 import { PERMISSION_REASONS } from "../access/permissions";
 import {
+  CONFIRM_REPEAT_FIELD,
   deleteMatchPage,
   editMatchPage,
   MATCH_FAILURES,
@@ -22,6 +23,8 @@ import {
   matchesSummary,
   newMatchPage,
   readMatchFilters,
+  REFRESH_FIELD,
+  REFRESH_VALUE,
   type MatchActions,
   type MatchPageView,
 } from "./tournament-matches";
@@ -91,6 +94,7 @@ function setup(
     clubs: { list: async () => [] },
     pairs: pairs.repository,
     matches: store.repository,
+    today: "2027-02-10",
     log: (message: string) => logs.push(message),
   });
   return { store, pairs, options, logs };
@@ -134,13 +138,12 @@ const seenFields = (version: number, number: number, updatedAt = "") => ({
   seenNumber: String(number),
 });
 
+/** A new Tercera match in zone B; today is 2027-02-10 in these tests. */
 const matchFields = (overrides: Record<string, string> = {}) => ({
   categoryId: "tercera",
   stageId: "grupo",
   zone: "B",
-  number: "4",
-  date: "2027-02-13",
-  time: "21:30",
+  scheduledAt: "2027-02-13T21:30",
   sideA: "",
   sideB: "",
   note: "",
@@ -392,64 +395,112 @@ describe("matchesPage", () => {
 });
 
 describe("newMatchPage", () => {
-  it("opens the form with the filtered category and day, and the next free number", async () => {
+  const NEW = "/admin/torneos/t/partidos/nuevo";
+
+  it("opens one screen with the filtered category and day (time still to choose), and no number", async () => {
     const { options } = setup();
 
     const view = formOf(
       await newMatchPage(
-        options(
-          get(
-            "/admin/torneos/t/partidos/nuevo?dia=2027-02-14&categoria=tercera"
-          )
-        )
+        options(get(`${NEW}?dia=2027-02-14&categoria=tercera`))
       )
     );
 
     expect(view.mode).toBe("new");
-    expect(view.categoryName).toBe("Tercera");
-    expect(view.values).toMatchObject({
+    expect(view.values).toEqual({
       categoryId: "tercera",
-      number: "4",
-      date: "2027-02-14",
+      stageId: "",
+      zone: "",
+      scheduledAt: "2027-02-14T00:00",
       sideA: "",
       sideB: "",
+      note: "",
     });
-    expect(view.sides).toEqual([
-      { value: "", label: "A definir" },
-      { value: "10", label: "Ana Díaz / Beto Paz" },
-      { value: "11", label: "Caro Sosa / Dani Gil" },
+    expect(view.values).not.toHaveProperty("number");
+    expect(view.dayFromFilter).toBe(true);
+    expect(view.categories.map(c => c.value)).toEqual(
+      FAKE_CATEGORIES.map(c => c.id)
+    );
+    expect(view.zones).toEqual([
+      { value: "A", label: "Zona A" },
+      { value: "B", label: "Zona B" },
     ]);
+    expect(view.showZone).toBe(true);
+    expect(view.sides.map(s => s.value)).toEqual(["", "10", "11", "12"]);
+    expect(view.catalog.categories.tercera.zones).toEqual(["A", "B"]);
+    expect(view.catalog.categories.cuarta).toEqual({
+      zones: [],
+      pairs: [{ value: "20", label: "Eva Ruiz / Ana Díaz", zone: null }],
+    });
     expect(view.back).toBe(
       "/admin/torneos/t/partidos?dia=2027-02-14&categoria=tercera"
     );
-    expect(view.changeCategory).toBe(
-      "/admin/torneos/t/partidos/nuevo?dia=2027-02-14"
-    );
   });
 
-  it("asks for the category first when no category filter is on", async () => {
+  it("opens with no category chosen when no category filter is on, and no date without a day filter", async () => {
     const { options } = setup();
 
-    const result = await newMatchPage(
-      options(get("/admin/torneos/t/partidos/nuevo?estado=sin-resultado"))
+    const view = formOf(
+      await newMatchPage(options(get(`${NEW}?estado=sin-resultado`)))
     );
 
-    if (result.kind !== "render" || !("step" in result.view))
-      throw new Error("expected a match page");
-    expect(result.view.step).toBe("choose-category");
-    if (result.view.step !== "choose-category") return;
-    expect(result.view.categories[2]).toEqual({
-      id: "tercera",
-      name: "Tercera",
-      href: "/admin/torneos/t/partidos/nuevo?categoria=tercera&estado=sin-resultado",
-    });
+    expect(view.values).toMatchObject({ categoryId: "", scheduledAt: "" });
+    expect(view.dayFromFilter).toBeUndefined();
+    expect(view.sides).toEqual([{ value: "", label: "A definir" }]);
+    expect(view.showZone).toBe(false);
   });
 
-  it("creates a match with both sides a definir and goes back to the filtered list at it", async () => {
+  it("refreshes the form for another category on «Cambiar categoría», writing nothing", async () => {
     const { store, options } = setup();
-    const path = "/admin/torneos/t/partidos/nuevo?categoria=tercera";
 
-    const result = await newMatchPage(options(post(path, matchFields())));
+    const result = await newMatchPage(
+      options(
+        post(NEW, {
+          ...matchFields({ categoryId: "cuarta", sideA: "10" }),
+          [REFRESH_FIELD]: REFRESH_VALUE,
+        })
+      )
+    );
+
+    expect(result).toMatchObject({ kind: "render", status: 200 });
+    const view = formOf(result);
+    expect(view.errors).toEqual([]);
+    expect(view.showZone).toBe(false);
+    expect(view.zones).toEqual([]);
+    expect(view.sides.map(s => s.value)).toEqual(["", "10", "20"]);
+    expect(writes(store.calls)).toEqual([]);
+  });
+
+  it("offers only the pairs of the chosen zone for a group match, and hides the zone for another stage", async () => {
+    const { options } = setup();
+    const refresh = async (fields: Record<string, string>) =>
+      formOf(
+        await newMatchPage(
+          options(
+            post(NEW, {
+              ...matchFields(fields),
+              [REFRESH_FIELD]: REFRESH_VALUE,
+            })
+          )
+        )
+      );
+
+    expect((await refresh({ zone: "A" })).sides.map(s => s.value)).toEqual([
+      "",
+      "10",
+      "11",
+    ]);
+    const other = await refresh({ stageId: "semifinal", zone: "A" });
+    expect(other.showZone).toBe(false);
+    expect(other.sides.map(s => s.value)).toEqual(["", "10", "11", "12"]);
+  });
+
+  it("creates a match with the next number and goes back to the filtered list at it", async () => {
+    const { store, options } = setup();
+
+    const result = await newMatchPage(
+      options(post(`${NEW}?categoria=tercera`, matchFields()))
+    );
 
     expect(result).toEqual({
       kind: "redirect",
@@ -467,13 +518,25 @@ describe("newMatchPage", () => {
     expect(store.written).toEqual([{ id: 4, updatedBy: "u1" }]);
   });
 
+  it("stores no zone for a match that is not of the group stage", async () => {
+    const { store, options } = setup();
+
+    await newMatchPage(
+      options(post(NEW, matchFields({ stageId: "semifinal", zone: "B" })))
+    );
+
+    expect(store.rows.at(-1)).toMatchObject({
+      stageId: "semifinal",
+      zone: null,
+    });
+  });
+
   it("drops the filters a new match falls outside of", async () => {
     const { options } = setup();
-    const path =
-      "/admin/torneos/t/partidos/nuevo?dia=2027-02-14&categoria=tercera&estado=con-resultado";
+    const path = `${NEW}?dia=2027-02-14&categoria=tercera&estado=con-resultado`;
 
     const result = await newMatchPage(
-      options(post(path, matchFields({ date: "2027-02-13" })))
+      options(post(path, matchFields({ scheduledAt: "2027-02-13T21:30" })))
     );
 
     expect(result).toEqual({
@@ -481,6 +544,26 @@ describe("newMatchPage", () => {
       location:
         "/admin/torneos/t/partidos?categoria=tercera&partido=agregado&fuera=dia%2Cestado&cual=4#partido-4",
     });
+  });
+
+  it("asks for the time when the filter's day is saved untouched at 00:00", async () => {
+    const { store, options } = setup();
+    const path = `${NEW}?dia=2027-02-14`;
+
+    const result = await newMatchPage(
+      options(post(path, matchFields({ scheduledAt: "2027-02-14T00:00" })))
+    );
+
+    expect(result).toMatchObject({ kind: "render", status: 422 });
+    expect(formOf(result).errors).toEqual([
+      { field: "scheduledAt", message: MATCH_MESSAGES.timeRequired },
+    ]);
+    expect(writes(store.calls)).toEqual([]);
+    await expect(
+      newMatchPage(
+        options(post(path, matchFields({ scheduledAt: "2027-02-14T09:00" })))
+      )
+    ).resolves.toMatchObject({ kind: "redirect" });
   });
 
   it.each([
@@ -491,28 +574,46 @@ describe("newMatchPage", () => {
       MATCH_MESSAGES.sideWrongCategory("Tercera"),
     ],
     [
+      "a side from another zone",
+      { sideA: "10" },
+      "sideA",
+      MATCH_MESSAGES.sideWrongZone("B"),
+    ],
+    [
       "the same pair on both sides",
-      { sideA: "10", sideB: "10" },
+      { zone: "A", sideA: "10", sideB: "10" },
       "sideB",
       MATCH_MESSAGES.sameSides,
     ],
     [
-      "a grupo match with no zone",
+      "a group match with no zone",
       { zone: "" },
       "zone",
       MATCH_MESSAGES.zoneRequired,
     ],
     [
-      "an impossible date",
-      { date: "2027-02-30" },
-      "date",
-      MATCH_MESSAGES.dateInvalid,
+      "a zone the category does not have",
+      { zone: "C" },
+      "zone",
+      MATCH_MESSAGES.zoneUnknown("Tercera"),
     ],
     [
-      "a used number",
-      { number: "2" },
-      "number",
-      MATCH_MESSAGES.numberTaken(2, 4),
+      "a group match in a category without zones",
+      { categoryId: "cuarta", zone: "" },
+      "stageId",
+      MATCH_MESSAGES.groupWithoutZones("Cuarta"),
+    ],
+    [
+      "an impossible date",
+      { scheduledAt: "2027-02-30T10:00" },
+      "scheduledAt",
+      MATCH_MESSAGES.scheduledAtInvalid,
+    ],
+    [
+      "a past day",
+      { scheduledAt: "2027-02-09T21:30" },
+      "scheduledAt",
+      MATCH_MESSAGES.scheduledAtPast,
     ],
   ] as const)(
     "refuses %s next to its field, keeping what was typed, and writes nothing",
@@ -520,9 +621,7 @@ describe("newMatchPage", () => {
       const { store, options } = setup();
       const fields = matchFields(overrides);
 
-      const result = await newMatchPage(
-        options(post("/admin/torneos/t/partidos/nuevo", fields))
-      );
+      const result = await newMatchPage(options(post(NEW, fields)));
 
       expect(result).toMatchObject({ kind: "render", status: 422 });
       const view = formOf(result);
@@ -532,15 +631,21 @@ describe("newMatchPage", () => {
     }
   );
 
+  it("accepts today, at any hour, in Mendoza", async () => {
+    const { options } = setup();
+
+    await expect(
+      newMatchPage(
+        options(post(NEW, matchFields({ scheduledAt: "2027-02-10T08:00" })))
+      )
+    ).resolves.toMatchObject({ kind: "redirect" });
+  });
+
   it("names a chosen pair of another category in the side select, next to its error", async () => {
     const { options } = setup();
 
     const view = formOf(
-      await newMatchPage(
-        options(
-          post("/admin/torneos/t/partidos/nuevo", matchFields({ sideA: "20" }))
-        )
-      )
+      await newMatchPage(options(post(NEW, matchFields({ sideA: "20" }))))
     );
 
     expect(view.sides).toContainEqual({
@@ -549,18 +654,85 @@ describe("newMatchPage", () => {
     });
   });
 
-  it("shows the plain message when the number was taken meanwhile", async () => {
+  describe("the same pairing twice", () => {
+    // Match 2 is Ana Díaz / Beto Paz vs Caro Sosa / Dani Gil, Tercera, Grupo A.
+    const repeated = (overrides: Record<string, string> = {}) =>
+      matchFields({ zone: "A", sideA: "11", sideB: "10", ...overrides });
+
+    it("asks to confirm first, in either order, writing nothing", async () => {
+      const { store, options } = setup();
+
+      const result = await newMatchPage(options(post(NEW, repeated())));
+
+      expect(result).toMatchObject({ kind: "render", status: 409 });
+      const view = formOf(result);
+      expect(view.confirmRepeat).toEqual({
+        matchId: 2,
+        warning:
+          "Ya hay un Ana Díaz / Beto Paz vs Caro Sosa / Dani Gil en Grupo A. ¿Lo agregás igual?",
+      });
+      expect(view.values).toEqual(repeated());
+      expect(view.errors).toEqual([]);
+      expect(writes(store.calls)).toEqual([]);
+    });
+
+    it("adds it once confirmed", async () => {
+      const { store, options } = setup();
+
+      const result = await newMatchPage(
+        options(post(NEW, { ...repeated(), [CONFIRM_REPEAT_FIELD]: "2" }))
+      );
+
+      expect(result).toMatchObject({ kind: "redirect" });
+      expect(store.rows).toHaveLength(4);
+    });
+
+    it("asks again when the confirmation was for another match", async () => {
+      const { options } = setup();
+
+      const result = await newMatchPage(
+        options(post(NEW, { ...repeated(), [CONFIRM_REPEAT_FIELD]: "1" }))
+      );
+
+      expect(formOf(result).confirmRepeat?.matchId).toBe(2);
+    });
+
+    it("asks nothing in another stage, or with a side a definir", async () => {
+      const cases: Record<string, string>[] = [
+        { stageId: "semifinal", zone: "" },
+        { sideB: "" },
+      ];
+      for (const overrides of cases) {
+        const { options } = setup();
+        await expect(
+          newMatchPage(options(post(NEW, repeated(overrides))))
+        ).resolves.toMatchObject({ kind: "redirect" });
+      }
+    });
+  });
+
+  it("shows the plain message when a pair changed category meanwhile", async () => {
     const { store, options } = setup();
     store.state.answer = "conflict";
-    store.state.meanwhile = storedMatch(9, { number: 4 });
+    // Pair 12 moved to Cuarta after the form's read.
+    const read = store.repository.pairOptions;
+    let reads = 0;
+    store.repository.pairOptions = async slug => {
+      const moved = reads++ > 0;
+      return (await read(slug)).map(pair =>
+        moved && pair.id === 12 ? { ...pair, categoryId: "cuarta" } : pair
+      );
+    };
 
     const result = await newMatchPage(
-      options(post("/admin/torneos/t/partidos/nuevo", matchFields()))
+      options(post(NEW, matchFields({ sideA: "12" })))
     );
 
     expect(result).toMatchObject({ kind: "render", status: 409 });
+    // Zone B had only that pair, so it is gone from Tercera too.
     expect(formOf(result).errors).toEqual([
-      { field: "number", message: MATCH_MESSAGES.numberTaken(4, 5) },
+      { field: "zone", message: MATCH_MESSAGES.zoneUnknown("Tercera") },
+      { field: "sideA", message: MATCH_MESSAGES.sideWrongCategory("Tercera") },
     ]);
   });
 
@@ -568,11 +740,7 @@ describe("newMatchPage", () => {
     const { store, options } = setup();
     store.state.answer = "conflict";
 
-    const view = formOf(
-      await newMatchPage(
-        options(post("/admin/torneos/t/partidos/nuevo", matchFields()))
-      )
-    );
+    const view = formOf(await newMatchPage(options(post(NEW, matchFields()))));
     expect(view.errors).toEqual([]);
     expect(view.failure).toBe("conflict");
   });
@@ -583,9 +751,7 @@ describe("newMatchPage", () => {
       throw new Error("D1_ERROR: network connection lost");
     };
 
-    const result = await newMatchPage(
-      options(post("/admin/torneos/t/partidos/nuevo", matchFields()))
-    );
+    const result = await newMatchPage(options(post(NEW, matchFields())));
 
     expect(result).toMatchObject({ kind: "render", status: 503 });
     expect(formOf(result)).toMatchObject({
@@ -599,11 +765,7 @@ describe("newMatchPage", () => {
     const { store, options } = setup();
     store.state.answer = "not-editable";
 
-    const view = formOf(
-      await newMatchPage(
-        options(post("/admin/torneos/t/partidos/nuevo", matchFields()))
-      )
-    );
+    const view = formOf(await newMatchPage(options(post(NEW, matchFields()))));
     expect(view.failure).toBe("changed");
   });
 
@@ -613,9 +775,7 @@ describe("newMatchPage", () => {
       tournament({ status: "finished" })
     );
 
-    const result = await newMatchPage(
-      options(post("/admin/torneos/t/partidos/nuevo", matchFields()))
-    );
+    const result = await newMatchPage(options(post(NEW, matchFields())));
 
     expect(result).toMatchObject({
       kind: "render",
@@ -628,8 +788,14 @@ describe("newMatchPage", () => {
 
 describe("editMatchPage", () => {
   const PATH = "/admin/torneos/t/partidos/1?dia=2027-02-13";
+  /** Match 1 as stored, posted back. */
+  const match1 = (overrides: Record<string, string> = {}) => ({
+    ...matchFields({ zone: "A", scheduledAt: "2027-02-13T20:00" }),
+    ...seenFields(1, 1),
+    ...overrides,
+  });
 
-  it("shows the stored match and a delete link that keeps the filters", async () => {
+  it("shows the stored match, its number outside the form, and a delete link that keeps the filters", async () => {
     const { options } = setup();
 
     const view = formOf(await editMatchPage(options(get(PATH), "1")));
@@ -638,14 +804,14 @@ describe("editMatchPage", () => {
       categoryId: "tercera",
       stageId: "grupo",
       zone: "A",
-      number: "1",
-      date: "2027-02-13",
-      time: "20:00",
+      scheduledAt: "2027-02-13T20:00",
       sideA: "",
       sideB: "",
       note: "",
     });
+    expect(view.number).toBe(1);
     expect(view.seen).toEqual({ version: 1, updatedAt: "", number: 1 });
+    expect(view.sides.map(s => s.value)).toEqual(["", "10", "11"]);
     expect(view.delete).toEqual({
       kind: "link",
       href: "/admin/torneos/t/partidos/1/borrar?dia=2027-02-13",
@@ -654,18 +820,12 @@ describe("editMatchPage", () => {
   });
 
   it("assigns a pair to each side later, bumping the version and recording who", async () => {
-    const { store, options } = setup();
+    const { store, options } = setup([
+      storedMatch(1, { scheduledAt: "2027-02-13T20:00" }),
+    ]);
 
     const result = await editMatchPage(
-      options(
-        post(PATH, {
-          ...matchFields({ zone: "A", number: "1", time: "20:00" }),
-          sideA: "10",
-          sideB: "11",
-          ...seenFields(1, 1),
-        }),
-        "1"
-      )
+      options(post(PATH, match1({ sideA: "10", sideB: "11" })), "1")
     );
 
     expect(result).toEqual({
@@ -675,6 +835,7 @@ describe("editMatchPage", () => {
     });
     expect(store.calls).toContain("update t 1 at 1");
     expect(store.rows[0]).toMatchObject({
+      number: 1,
       sideA: ANA_BETO,
       sideB: CARO_DANI,
       version: 2,
@@ -686,15 +847,7 @@ describe("editMatchPage", () => {
     const { store, options } = setup();
 
     await editMatchPage(
-      options(
-        post(PATH, {
-          ...matchFields({ zone: "A", number: "1" }),
-          date: "2027-02-14",
-          time: "09:00",
-          ...seenFields(1, 1),
-        }),
-        "1"
-      )
+      options(post(PATH, match1({ scheduledAt: "2027-02-14T09:00" })), "1")
     );
 
     const list = listOf("", store.rows);
@@ -704,20 +857,43 @@ describe("editMatchPage", () => {
     ]);
   });
 
+  it("edits a past match's other fields, keeping its date, but refuses moving it to another past day", async () => {
+    const past = storedMatch(1, { scheduledAt: "2027-02-01T20:00" });
+
+    const kept = setup([past]);
+    await expect(
+      editMatchPage(
+        kept.options(
+          post(
+            PATH,
+            match1({ scheduledAt: "2027-02-01T20:00", note: "Cancha 3" })
+          ),
+          "1"
+        )
+      )
+    ).resolves.toMatchObject({ kind: "redirect" });
+    expect(kept.store.rows[0].note).toBe("Cancha 3");
+
+    const moved = setup([past]);
+    const result = await editMatchPage(
+      moved.options(
+        post(PATH, match1({ scheduledAt: "2027-02-02T20:00" })),
+        "1"
+      )
+    );
+    expect(formOf(result).errors).toEqual([
+      { field: "scheduledAt", message: MATCH_MESSAGES.scheduledAtPast },
+    ]);
+    expect(writes(moved.store.calls)).toEqual([]);
+  });
+
   it("drops the Día filter when the match moves to another day, saying where it went", async () => {
     const { options } = setup();
     const path =
       "/admin/torneos/t/partidos/1?dia=2027-02-13&estado=sin-resultado";
 
     const result = await editMatchPage(
-      options(
-        post(path, {
-          ...matchFields({ zone: "A", number: "1" }),
-          date: "2027-02-14",
-          ...seenFields(1, 1),
-        }),
-        "1"
-      )
+      options(post(path, match1({ scheduledAt: "2027-02-14T20:00" })), "1")
     );
 
     expect(result).toEqual({
@@ -733,11 +909,10 @@ describe("editMatchPage", () => {
 
     const result = await editMatchPage(
       options(
-        post(path, {
-          ...matchFields({ zone: "A", number: "1" }),
-          categoryId: "cuarta",
-          ...seenFields(1, 1),
-        }),
+        post(
+          path,
+          match1({ categoryId: "cuarta", stageId: "semifinal", zone: "" })
+        ),
         "1"
       )
     );
@@ -749,14 +924,78 @@ describe("editMatchPage", () => {
     });
   });
 
-  it("writes nothing when the match changed since the form was opened", async () => {
+  it("refreshes for another category without checking or writing, even from a stale form", async () => {
     const { store, options } = setup();
 
     const result = await editMatchPage(
       options(
-        post(PATH, { ...matchFields({ number: "1" }), ...seenFields(0, 1) }),
+        post(PATH, {
+          ...match1({ categoryId: "cuarta" }),
+          ...seenFields(0, 1),
+          [REFRESH_FIELD]: REFRESH_VALUE,
+        }),
         "1"
       )
+    );
+
+    expect(result).toMatchObject({ kind: "render", status: 200 });
+    expect(formOf(result).sides.map(s => s.value)).toEqual(["", "20"]);
+    expect(writes(store.calls)).toEqual([]);
+  });
+
+  describe("the same pairing twice", () => {
+    it("asks to confirm when new sides repeat another match, then saves", async () => {
+      const { store, options } = setup();
+      const fields = match1({ sideA: "10", sideB: "11" });
+
+      const result = await editMatchPage(options(post(PATH, fields), "1"));
+
+      expect(result).toMatchObject({ kind: "render", status: 409 });
+      expect(formOf(result).confirmRepeat).toEqual({
+        matchId: 2,
+        warning:
+          "Ya hay un Ana Díaz / Beto Paz vs Caro Sosa / Dani Gil en Grupo A. ¿Lo guardás igual?",
+      });
+      expect(writes(store.calls)).toEqual([]);
+
+      await expect(
+        editMatchPage(
+          options(post(PATH, { ...fields, [CONFIRM_REPEAT_FIELD]: "2" }), "1")
+        )
+      ).resolves.toMatchObject({ kind: "redirect" });
+      expect(store.rows[0]).toMatchObject({
+        sideA: ANA_BETO,
+        sideB: CARO_DANI,
+      });
+    });
+
+    it("asks nothing when the sides stay as they are", async () => {
+      const { options } = setup([
+        ...FIXTURE,
+        storedMatch(4, { sideA: ANA_BETO, sideB: CARO_DANI }),
+      ]);
+
+      await expect(
+        editMatchPage(
+          options(
+            post("/admin/torneos/t/partidos/4", {
+              ...matchFields({ zone: "A", scheduledAt: "2027-02-13T22:00" }),
+              sideA: "10",
+              sideB: "11",
+              ...seenFields(1, 4),
+            }),
+            "4"
+          )
+        )
+      ).resolves.toMatchObject({ kind: "redirect" });
+    });
+  });
+
+  it("writes nothing when the match changed since the form was opened", async () => {
+    const { store, options } = setup();
+
+    const result = await editMatchPage(
+      options(post(PATH, match1(seenFields(0, 1))), "1")
     );
 
     expect(result).toMatchObject({ kind: "render", status: 409 });
@@ -768,7 +1007,7 @@ describe("editMatchPage", () => {
     const path = "/admin/torneos/t/partidos/2";
     const saving = (overrides: Record<string, string>) =>
       post(path, {
-        ...matchFields({ zone: "A", number: "2", time: "18:30" }),
+        ...matchFields({ zone: "A", scheduledAt: "2027-02-13T18:30" }),
         sideA: "10",
         sideB: "11",
         ...seenFields(1, 2),
@@ -798,7 +1037,10 @@ describe("editMatchPage", () => {
       const { store, options } = setup();
 
       const result = await editMatchPage(
-        options(saving({ time: "21:00", note: "Cancha 3" }), "2")
+        options(
+          saving({ scheduledAt: "2027-02-13T21:00", note: "Cancha 3" }),
+          "2"
+        )
       );
 
       expect(result).toMatchObject({ kind: "redirect" });
@@ -813,7 +1055,11 @@ describe("editMatchPage", () => {
     it.each([
       ["swapped sides", { sideA: "11", sideB: "10" }, ["sideA", "sideB"]],
       ["a replaced side", { sideB: "" }, ["sideB"]],
-      ["a category change", { categoryId: "cuarta" }, ["categoryId"]],
+      [
+        "a category change",
+        { categoryId: "cuarta", stageId: "semifinal", zone: "" },
+        ["categoryId"],
+      ],
     ] as const)(
       "refuses %s with the reason, and writes nothing",
       async (_name, overrides, fields) => {
@@ -838,30 +1084,26 @@ describe("editMatchPage", () => {
     );
   });
 
-  it("writes nothing from a form left open on a match whose id now belongs to a new one", async () => {
-    // The form saw match 4 (number 4); it was deleted and its id reused by
-    // a new match, also at version 1, with another number and time.
+  it("writes nothing from a form left open on a match whose id and number now belong to a new one", async () => {
+    // The form saw match 4; it was deleted as the newest, and the next new
+    // match got its id, its number and version 1 again: only `updated_at`
+    // tells them apart.
     const { store, options } = setup([
       ...FIXTURE,
-      storedMatch(4, { number: 9, updatedAt: "2026-12-11T11:00:00Z" }),
+      storedMatch(4, { updatedAt: "2026-12-11T11:00:00.000Z" }),
     ]);
 
-    for (const seen of [
-      { ...seenFields(1, 4), seenUpdatedAt: "2026-12-11T10:00:00Z" },
-      { ...seenFields(1, 9), seenUpdatedAt: "2026-12-11T10:00:00Z" },
-    ]) {
-      const result = await editMatchPage(
-        options(
-          post("/admin/torneos/t/partidos/4", {
-            ...matchFields({ number: "4" }),
-            ...seen,
-          }),
-          "4"
-        )
-      );
-      expect(result).toMatchObject({ kind: "render", status: 409 });
-      expect(formOf(result).failure).toBe("changed");
-    }
+    const result = await editMatchPage(
+      options(
+        post("/admin/torneos/t/partidos/4", {
+          ...matchFields(),
+          ...seenFields(1, 4, "2026-12-11T10:00:00.000Z"),
+        }),
+        "4"
+      )
+    );
+    expect(result).toMatchObject({ kind: "render", status: 409 });
+    expect(formOf(result).failure).toBe("changed");
     expect(writes(store.calls)).toEqual([]);
     expect(MATCH_FAILURES.changed).toContain("No se guardó nada");
   });

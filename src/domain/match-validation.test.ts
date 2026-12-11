@@ -6,18 +6,21 @@ import {
   dayOf,
   isRealDay,
   isRealTime,
+  mendozaToday,
   timeOf,
 } from "./match-schedule";
 import {
   checkMatch,
-  cleanDay,
-  cleanTime,
   MATCH_MESSAGES,
-  nextMatchNumber,
+  repeatedPairing,
+  zonesOf,
   type MatchFormInput,
+  type MatchInput,
+  type MatchPairing,
   type MatchState,
 } from "./match-validation";
 
+/** Tercera has zones A (10, 11) and B (12); Cuarta has none. */
 const state = (overrides: Partial<MatchState> = {}): MatchState => ({
   categories: [
     { id: "tercera", name: "Tercera" },
@@ -28,14 +31,13 @@ const state = (overrides: Partial<MatchState> = {}): MatchState => ({
     { id: "semifinal", name: "Semifinal" },
   ],
   pairs: [
-    { id: 10, categoryId: "tercera" },
-    { id: 11, categoryId: "tercera" },
-    { id: 20, categoryId: "cuarta" },
+    { id: 10, categoryId: "tercera", zone: "A" },
+    { id: 11, categoryId: "tercera", zone: "A" },
+    { id: 12, categoryId: "tercera", zone: "B" },
+    { id: 20, categoryId: "cuarta", zone: null },
+    { id: 21, categoryId: "cuarta", zone: null },
   ],
-  matches: [
-    { id: 1, number: 1 },
-    { id: 2, number: 4 },
-  ],
+  today: "2027-02-10",
   ...overrides,
 });
 
@@ -43,9 +45,7 @@ const form = (overrides: Partial<MatchFormInput> = {}): MatchFormInput => ({
   categoryId: "tercera",
   stageId: "grupo",
   zone: "a",
-  number: "5",
-  date: "2027-02-13",
-  time: "18:30",
+  scheduledAt: "2027-02-13T18:30",
   sideA: "",
   sideB: "",
   note: "",
@@ -55,6 +55,18 @@ const form = (overrides: Partial<MatchFormInput> = {}): MatchFormInput => ({
 const errorsOf = (result: ReturnType<typeof checkMatch>) =>
   result.ok ? [] : result.errors;
 
+const editingOf = (
+  overrides: Partial<NonNullable<MatchState["editing"]>> = {}
+): NonNullable<MatchState["editing"]> => ({
+  id: 2,
+  hasResult: false,
+  categoryId: "tercera",
+  sideA: null,
+  sideB: null,
+  scheduledAt: "2027-02-13T18:30",
+  ...overrides,
+});
+
 describe("checkMatch", () => {
   it("accepts a match with both sides a definir and cleans what was typed", () => {
     expect(checkMatch(form({ note: "  Cancha 2 " }), state())).toEqual({
@@ -63,7 +75,6 @@ describe("checkMatch", () => {
         categoryId: "tercera",
         stageId: "grupo",
         zone: "A",
-        number: 5,
         scheduledAt: "2027-02-13T18:30",
         sideA: null,
         sideB: null,
@@ -72,7 +83,7 @@ describe("checkMatch", () => {
     });
   });
 
-  it("accepts two pairs of the match's category", () => {
+  it("accepts two pairs of the match's category and zone", () => {
     const result = checkMatch(form({ sideA: "10", sideB: "11" }), state());
     expect(result).toMatchObject({ ok: true, value: { sideA: 10, sideB: 11 } });
   });
@@ -98,123 +109,129 @@ describe("checkMatch", () => {
     ).toEqual([{ field: "sideB", message: MATCH_MESSAGES.sameSides }]);
   });
 
-  it("refuses a grupo match with no zone, and allows another stage without one", () => {
-    expect(errorsOf(checkMatch(form({ zone: " " }), state()))).toEqual([
-      { field: "zone", message: MATCH_MESSAGES.zoneRequired },
-    ]);
-    expect(
-      checkMatch(form({ stageId: "semifinal", zone: "" }), state())
-    ).toMatchObject({ ok: true, value: { zone: null } });
-  });
-
-  it("refuses a zone that is not one letter or digit", () => {
-    expect(errorsOf(checkMatch(form({ zone: "AB" }), state()))).toEqual([
-      { field: "zone", message: MATCH_MESSAGES.zoneInvalid },
-    ]);
-  });
-
-  it("refuses an impossible date and time", () => {
-    expect(
-      errorsOf(checkMatch(form({ date: "2027-02-30", time: "24:10" }), state()))
-    ).toEqual([
-      { field: "date", message: MATCH_MESSAGES.dateInvalid },
-      { field: "time", message: MATCH_MESSAGES.timeInvalid },
-    ]);
-  });
-
-  it("reads a date typed as day/month/year and a time with one hour digit", () => {
-    expect(
-      checkMatch(form({ date: "5/2/2027", time: "9:05" }), state())
-    ).toMatchObject({ ok: true, value: { scheduledAt: "2027-02-05T09:05" } });
-  });
-
-  it("requires a date and a time", () => {
-    expect(errorsOf(checkMatch(form({ date: "", time: "" }), state()))).toEqual(
-      [
-        { field: "date", message: MATCH_MESSAGES.dateRequired },
-        { field: "time", message: MATCH_MESSAGES.timeRequired },
-      ]
-    );
-  });
-
-  it("accepts 00:00 and 23:59, and refuses 24:00 and a time with seconds", () => {
-    expect(checkMatch(form({ time: "00:00" }), state()).ok).toBe(true);
-    expect(checkMatch(form({ time: "23:59" }), state()).ok).toBe(true);
-    for (const time of ["24:00", "18:30:00"]) {
-      expect(errorsOf(checkMatch(form({ time }), state()))).toEqual([
-        { field: "time", message: MATCH_MESSAGES.timeInvalid },
+  describe("the zone", () => {
+    it("requires a zone for a group match of a category with zones", () => {
+      expect(errorsOf(checkMatch(form({ zone: " " }), state()))).toEqual([
+        { field: "zone", message: MATCH_MESSAGES.zoneRequired },
       ]);
-    }
-  });
+    });
 
-  it("refuses dates in other shapes or out of range", () => {
-    for (const date of ["5-2-2027", "5/2/27", "0050-02-13", "10000-02-13"]) {
-      expect(errorsOf(checkMatch(form({ date }), state()))).toEqual([
-        { field: "date", message: MATCH_MESSAGES.dateInvalid },
+    it("refuses a zone none of the category's pairs has", () => {
+      for (const zone of ["C", "AB"]) {
+        expect(errorsOf(checkMatch(form({ zone }), state()))).toEqual([
+          { field: "zone", message: MATCH_MESSAGES.zoneUnknown("Tercera") },
+        ]);
+      }
+    });
+
+    it("refuses a side of another zone of the category", () => {
+      expect(
+        errorsOf(checkMatch(form({ sideA: "10", sideB: "12" }), state()))
+      ).toEqual([
+        { field: "sideB", message: MATCH_MESSAGES.sideWrongZone("A") },
       ]);
-    }
+      expect(
+        checkMatch(form({ zone: "B", sideA: "12" }), state())
+      ).toMatchObject({ ok: true, value: { zone: "B", sideA: 12 } });
+    });
+
+    it("stores no zone for any other stage, whatever was posted", () => {
+      expect(
+        checkMatch(
+          form({ stageId: "semifinal", zone: "b", sideA: "10", sideB: "12" }),
+          state()
+        )
+      ).toMatchObject({
+        ok: true,
+        value: { zone: null, sideA: 10, sideB: 12 },
+      });
+    });
+
+    it("refuses a group match in a category without zones", () => {
+      expect(
+        errorsOf(checkMatch(form({ categoryId: "cuarta", zone: "" }), state()))
+      ).toEqual([
+        {
+          field: "stageId",
+          message: MATCH_MESSAGES.groupWithoutZones("Cuarta"),
+        },
+      ]);
+      expect(
+        checkMatch(
+          form({ categoryId: "cuarta", stageId: "semifinal", zone: "" }),
+          state()
+        )
+      ).toMatchObject({ ok: true, value: { zone: null } });
+    });
   });
 
-  it("keeps a zone on a stage other than grupo", () => {
-    expect(
-      checkMatch(form({ stageId: "semifinal", zone: "b" }), state())
-    ).toMatchObject({ ok: true, value: { zone: "B" } });
+  describe("the day and time", () => {
+    it("requires them and refuses an impossible one", () => {
+      expect(errorsOf(checkMatch(form({ scheduledAt: " " }), state()))).toEqual(
+        [{ field: "scheduledAt", message: MATCH_MESSAGES.scheduledAtRequired }]
+      );
+      for (const scheduledAt of [
+        "2027-02-30T18:30",
+        "2027-02-13T24:00",
+        "2027-02-13T18:30:00",
+        "2027-02-13",
+        "13/2/2027 18:30",
+        "2100-01-01T10:00",
+      ]) {
+        expect(errorsOf(checkMatch(form({ scheduledAt }), state()))).toEqual([
+          { field: "scheduledAt", message: MATCH_MESSAGES.scheduledAtInvalid },
+        ]);
+      }
+    });
+
+    it("accepts today at any hour, and refuses yesterday", () => {
+      for (const scheduledAt of ["2027-02-10T00:00", "2027-02-10T23:59"])
+        expect(checkMatch(form({ scheduledAt }), state()).ok).toBe(true);
+      expect(
+        errorsOf(checkMatch(form({ scheduledAt: "2027-02-09T23:59" }), state()))
+      ).toEqual([
+        { field: "scheduledAt", message: MATCH_MESSAGES.scheduledAtPast },
+      ]);
+    });
+
+    it("lets an edit keep a past date, even with a new time, but not move to another past day", () => {
+      const editing = editingOf({ scheduledAt: "2027-02-01T18:30" });
+      for (const scheduledAt of ["2027-02-01T18:30", "2027-02-01T20:00"])
+        expect(
+          checkMatch(
+            form({ scheduledAt, note: "Cancha 3" }),
+            state({ editing })
+          ).ok
+        ).toBe(true);
+      expect(
+        errorsOf(
+          checkMatch(
+            form({ scheduledAt: "2027-02-02T18:30" }),
+            state({ editing })
+          )
+        )
+      ).toEqual([
+        { field: "scheduledAt", message: MATCH_MESSAGES.scheduledAtPast },
+      ]);
+    });
   });
 
   it("accepts a note of exactly 200 characters", () => {
     expect(checkMatch(form({ note: "x".repeat(200) }), state()).ok).toBe(true);
   });
 
-  it("refuses a used number and suggests the next free one", () => {
-    expect(errorsOf(checkMatch(form({ number: "4" }), state()))).toEqual([
-      { field: "number", message: MATCH_MESSAGES.numberTaken(4, 5) },
-    ]);
-  });
-
-  it("lets an edited match keep its own number", () => {
-    expect(
-      checkMatch(
-        form({ number: "4" }),
-        state({
-          editing: {
-            id: 2,
-            hasResult: false,
-            categoryId: "tercera",
-            sideA: null,
-            sideB: null,
-          },
-        })
-      ).ok
-    ).toBe(true);
-  });
-
-  it("refuses a number that is not a whole number above 0", () => {
-    for (const number of ["0", "-1", "2.5", "doce"]) {
-      expect(errorsOf(checkMatch(form({ number }), state()))).toEqual([
-        { field: "number", message: MATCH_MESSAGES.numberInvalid },
-      ]);
-    }
-    expect(errorsOf(checkMatch(form({ number: "" }), state()))).toEqual([
-      { field: "number", message: MATCH_MESSAGES.numberRequired },
-    ]);
-  });
-
   describe("a match with a result", () => {
-    const editing = {
-      id: 2,
-      hasResult: true,
-      categoryId: "tercera",
-      sideA: 10,
-      sideB: 11,
-    };
+    const editing = editingOf({ hasResult: true, sideA: 10, sideB: 11 });
     const edited = (overrides: Partial<MatchFormInput>) =>
       checkMatch(
-        form({ number: "4", sideA: "10", sideB: "11", ...overrides }),
+        form({ sideA: "10", sideB: "11", ...overrides }),
         state({ editing })
       );
 
     it("accepts the same sides, with other edits", () => {
-      expect(edited({ time: "21:00", note: "Cancha 3" }).ok).toBe(true);
+      expect(
+        edited({ scheduledAt: "2027-02-13T21:00", note: "Cancha 3" }).ok
+      ).toBe(true);
     });
 
     it("refuses swapping the sides, which would flip the winner", () => {
@@ -229,22 +246,14 @@ describe("checkMatch", () => {
         { field: "sideB", message: MATCH_MESSAGES.sidesLocked },
       ]);
       expect(
-        errorsOf(
-          checkMatch(
-            form({ number: "4", sideA: "10", sideB: "12" }),
-            state({
-              editing,
-              pairs: [...state().pairs, { id: 12, categoryId: "tercera" }],
-            })
-          )
-        )
+        errorsOf(edited({ zone: "", stageId: "semifinal", sideB: "12" }))
       ).toEqual([{ field: "sideB", message: MATCH_MESSAGES.sidesLocked }]);
     });
 
     it("refuses a category change", () => {
       expect(
         errorsOf(edited({ categoryId: "cuarta" })).map(e => e.field)
-      ).toEqual(["categoryId", "sideA", "sideB"]);
+      ).toEqual(["categoryId", "stageId", "sideA", "sideB"]);
       expect(errorsOf(edited({ categoryId: "cuarta" }))[0]).toEqual({
         field: "categoryId",
         message: MATCH_MESSAGES.sidesLocked,
@@ -277,9 +286,7 @@ describe("checkMatch", () => {
         form({
           categoryId: "",
           stageId: "",
-          number: "",
-          date: "",
-          time: "",
+          scheduledAt: "",
           sideA: "10",
           sideB: "10",
         }),
@@ -289,27 +296,83 @@ describe("checkMatch", () => {
     expect(errors.map(error => error.field)).toEqual([
       "categoryId",
       "stageId",
-      "number",
-      "date",
-      "time",
+      "scheduledAt",
       "sideB",
     ]);
   });
 });
 
-describe("nextMatchNumber", () => {
-  it("is one more than the highest number, or 1 for none", () => {
-    expect(nextMatchNumber([3, 1, 7])).toBe(8);
-    expect(nextMatchNumber([])).toBe(1);
+describe("zonesOf", () => {
+  it("lists a category's pair zones once, in order, and none for a category without zones", () => {
+    const { pairs } = state();
+    expect(zonesOf([...pairs].reverse(), "tercera")).toEqual(["A", "B"]);
+    expect(zonesOf(pairs, "cuarta")).toEqual([]);
   });
 });
 
-describe("cleanDay and cleanTime", () => {
-  it("leave anything they cannot read as typed, for the checks to refuse", () => {
-    expect(cleanDay(" 13/2/2027 ")).toBe("2027-02-13");
-    expect(cleanDay("mañana")).toBe("mañana");
-    expect(cleanTime("7:30")).toBe("07:30");
-    expect(cleanTime("7.30")).toBe("7.30");
+describe("repeatedPairing", () => {
+  const value = (overrides: Partial<MatchInput> = {}): MatchInput => ({
+    categoryId: "tercera",
+    stageId: "grupo",
+    zone: "A",
+    scheduledAt: "2027-02-14T10:00",
+    sideA: 10,
+    sideB: 11,
+    note: null,
+    ...overrides,
+  });
+  const stored: MatchPairing = {
+    id: 1,
+    categoryId: "tercera",
+    stageId: "grupo",
+    zone: "A",
+    sideA: 11,
+    sideB: 10,
+  };
+
+  it("finds the same two pairs in either order in the same category, stage and zone", () => {
+    expect(repeatedPairing(value(), [stored])).toBe(stored);
+    expect(repeatedPairing(value({ sideA: 11, sideB: 10 }), [stored])).toBe(
+      stored
+    );
+  });
+
+  it("finds nothing in another stage, zone or category, or with a side a definir", () => {
+    expect(
+      repeatedPairing(value({ stageId: "semifinal", zone: null }), [stored])
+    ).toBeUndefined();
+    expect(
+      repeatedPairing(value(), [{ ...stored, zone: "B" }])
+    ).toBeUndefined();
+    expect(
+      repeatedPairing(value(), [{ ...stored, categoryId: "cuarta" }])
+    ).toBeUndefined();
+    expect(
+      repeatedPairing(value({ sideB: null }), [{ ...stored, sideA: null }])
+    ).toBeUndefined();
+  });
+
+  it("on an edit, asks only when the sides change, and never about the match itself", () => {
+    const edited = { id: 2, sideA: 10, sideB: 11 };
+    const both = [stored, { ...stored, id: 2, sideA: 10, sideB: 11 }];
+    expect(repeatedPairing(value(), both, edited)).toBeUndefined();
+    expect(
+      repeatedPairing(value(), both, { id: 2, sideA: 10, sideB: null })
+    ).toBe(stored);
+    expect(
+      repeatedPairing(value(), [{ ...stored, id: 2 }], {
+        id: 2,
+        sideA: null,
+        sideB: null,
+      })
+    ).toBeUndefined();
+  });
+});
+
+describe("mendozaToday", () => {
+  it("is the date in Mendoza (UTC-3), not the server's UTC date", () => {
+    expect(mendozaToday(new Date("2027-02-11T02:59:00Z"))).toBe("2027-02-10");
+    expect(mendozaToday(new Date("2027-02-11T03:00:00Z"))).toBe("2027-02-11");
   });
 });
 

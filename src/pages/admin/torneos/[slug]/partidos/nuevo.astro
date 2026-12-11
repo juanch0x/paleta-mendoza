@@ -14,10 +14,10 @@ import { TOURNAMENTS_PATH, tournamentPath } from "@/server/admin/tournaments";
 // "Agregar partido". Rendered on demand behind src/middleware.ts (session,
 // role, and the same-origin rule for POST). The handler asks the permission
 // helper first (only the admin until issue 26, never in a finished
-// tournament). With the Categoría filter of the matches page on, the form
-// opens with that category (and the Día filter as its date); otherwise the
-// first step asks for the category, since the side selects depend on it.
-// Only POST writes, then goes back to the same filtered list.
+// tournament). One screen: with the Categoría filter of the matches page
+// on, the form opens with that category (and the Día filter as its date);
+// otherwise the category is the form's first select. Only POST writes (not
+// "Cambiar categoría"), then goes back to the same filtered list.
 export const prerender = false;
 
 const slug = Astro.params.slug ?? "";
@@ -68,30 +68,6 @@ const back = view && "back" in view ? view.back : matchesPath(slug);
           Volver al torneo
         </Button>
       </Alert>
-    ) : view.step === "choose-category" ? (
-      <>
-        <p class="mt-4 break-words">Torneo: {view.tournament.name}</p>
-        <h2 class="mt-6 text-2xl font-semibold">
-          ¿De qué categoría es el partido?
-        </h2>
-        <ul class="border-border divide-border mt-3 divide-y-2 rounded-lg border-2">
-          {view.categories.map(category => (
-            <li>
-              <a
-                href={category.href}
-                class="hover:bg-muted flex min-h-12 items-center gap-3 px-4 py-3 no-underline"
-              >
-                <span class="flex-1 text-xl font-semibold">
-                  {category.name}
-                </span>
-                <span aria-hidden="true" class="text-foreground/75 text-2xl">
-                  ›
-                </span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      </>
     ) : (
       <>
         <p class="mt-4 break-words">Torneo: {view.tournament.name}</p>

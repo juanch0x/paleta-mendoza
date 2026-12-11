@@ -3,6 +3,7 @@ import {
   dayHeading,
   dayOf,
   isRealDay,
+  mendozaToday,
   timeOf,
 } from "../../domain/match-schedule";
 import {
@@ -10,12 +11,15 @@ import {
   GROUP_STAGE,
   MATCH_FIELDS,
   MATCH_MESSAGES,
-  nextMatchNumber,
+  repeatedPairing,
+  zonesOf,
   type MatchField,
   type MatchFieldError,
   type MatchFormInput,
+  type MatchPairing,
   type MatchState,
 } from "../../domain/match-validation";
+import { cleanZone } from "../../domain/pair-validation";
 import type {
   Category,
   MatchAdminEntry,
@@ -595,39 +599,71 @@ export async function matchesPage(
 export type Option = { value: string; label: string };
 
 /**
+ * What the form's inline script needs to refill the zone and side selects
+ * when the category, stage or zone change: per category, its zones and its
+ * pairs (with their zone). Embedded in the page as a small JSON; no
+ * endpoint.
+ */
+export type MatchCatalog = {
+  groupStage: string;
+  categories: Record<
+    string,
+    {
+      zones: string[];
+      pairs: { value: string; label: string; zone: string | null }[];
+    }
+  >;
+};
+
+/** The hidden field that confirms a repeated pairing: the repeated match's id. */
+export const CONFIRM_REPEAT_FIELD = "confirmarRepetido";
+
+/**
+ * The submit button that only refreshes the form for the chosen category
+ * (and stage and zone), writing nothing: the way to get the right zones
+ * and pairs without JavaScript.
+ */
+export const REFRESH_FIELD = "accion";
+export const REFRESH_VALUE = "cambiar-categoria";
+
+/**
  * A match page's view.
- * - `choose-category`: the first step of adding a match without a category
- *   filter, one link per category (the side selects depend on it).
- * - `form`: the match form. `sides` are the pairs of the form's category
- *   (with "A definir" first). On an edit, `delete` is the delete link, or
- *   disabled with its reason when the match has a result.
+ * - `form`: the match form, one screen for a new match and for an edit.
+ *   `zones` and `sides` follow the form's category (and, for a group
+ *   match, its zone); `catalog` lets the inline script refill them. On an
+ *   edit, `delete` is the delete link, or disabled with its reason when the
+ *   match has a result.
  * - `refused`: the action does not apply now (a finished tournament).
  */
 export type MatchPageView =
   | {
-      step: "choose-category";
-      tournament: TournamentAdminRecord;
-      categories: { id: string; name: string; href: string }[];
-      back: string;
-    }
-  | {
       step: "form";
       mode: "new" | "edit";
       tournament: TournamentAdminRecord;
-      /** The edited match, when editing. */
+      /** The edited match and its number, when editing. */
       matchId?: number;
+      number?: number;
       /** What the form was opened on, posted back (edit only). */
       seen?: MatchSeen;
       categories: Option[];
-      categoryId: string;
-      categoryName: string;
-      /** A new match: back to the first step, to pick another category. */
-      changeCategory?: string;
       stages: Option[];
+      /** The zones of the form's category ("Zona A"); none: no zone field. */
+      zones: Option[];
+      /** Whether the zone field shows (a category with zones, a group or no stage yet). */
+      showZone: boolean;
       sides: Option[];
+      catalog: MatchCatalog;
       values: MatchFormInput;
+      /** The date came from the Día filter: the time is still to choose. */
+      dayFromFilter?: boolean;
       errors: MatchFieldError[];
       failure?: keyof typeof MATCH_FAILURES;
+      /**
+       * The same two pairs already play in this category, stage and zone:
+       * nothing was written, and the page asks to confirm (`matchId` goes
+       * back in {@link CONFIRM_REPEAT_FIELD}).
+       */
+      confirmRepeat?: { matchId: number; warning: string };
       /** The result, when the match has one. */
       result?: string;
       /**
@@ -710,11 +746,19 @@ async function startMatchPage(
   }
 }
 
-const stateOf = (data: MatchData, editing?: MatchAdminEntry): MatchState => ({
+/** Today in Mendoza for this request: injected by tests, else the clock. */
+const todayOf = (options: TournamentPageOptions) =>
+  options.today ?? mendozaToday();
+
+const stateOf = (
+  options: TournamentPageOptions,
+  data: Pick<MatchData, "categories" | "stages" | "pairs">,
+  editing?: MatchAdminEntry
+): MatchState => ({
   categories: data.categories,
   stages: data.stages,
   pairs: data.pairs,
-  matches: data.matches,
+  today: todayOf(options),
   ...(editing && {
     editing: {
       id: editing.id,
@@ -722,14 +766,27 @@ const stateOf = (data: MatchData, editing?: MatchAdminEntry): MatchState => ({
       categoryId: editing.categoryId,
       sideA: editing.sideA?.pairId ?? null,
       sideB: editing.sideB?.pairId ?? null,
+      scheduledAt: editing.scheduledAt,
     },
   }),
+});
+
+/** A stored match as the repeated-pairing check sees it. */
+const pairingOf = (match: MatchAdminEntry): MatchPairing => ({
+  id: match.id,
+  categoryId: match.categoryId,
+  stageId: match.stageId,
+  zone: match.zone,
+  sideA: match.sideA?.pairId ?? null,
+  sideB: match.sideB?.pairId ?? null,
 });
 
 /**
  * What an edit or delete form saw of its match, posted back in hidden
  * fields: the write holds only while the match still has all three
- * (`MatchGuard`). `updatedAt` is empty for an imported match.
+ * (`MatchGuard`). `updatedAt` is empty for an imported match. The number is
+ * internal (never in the form), but a reused id gets the same number again,
+ * so it is no proof on its own.
  */
 export type MatchSeen = { version: number; updatedAt: string; number: number };
 
@@ -765,47 +822,119 @@ const guardOf = (seen: MatchSeen): MatchGuard => ({
 const stageOptions = (stages: readonly MatchStage[]): Option[] =>
   stages.map(stage => ({ value: stage.id, label: stage.name }));
 
+const zoneLabel = (zone: string) => `Zona ${zone}`;
+
 /**
- * The side select: "A definir", then the category's pairs by name. A chosen
- * pair of another category (the category changed, or a crafted post) is
- * still offered, named with its category, so the form shows what was
- * chosen next to its error.
+ * The zone that narrows the side selects: the typed one, for a group match
+ * of a category that has it; else none (every pair of the category).
+ */
+function formZone(
+  values: MatchFormInput,
+  pairs: readonly MatchPairOption[]
+): string | null {
+  if (values.stageId.trim() !== GROUP_STAGE) return null;
+  const zone = cleanZone(values.zone);
+  return zone !== null &&
+    zonesOf(pairs, values.categoryId.trim()).includes(zone)
+    ? zone
+    : null;
+}
+
+/**
+ * The side select: "A definir", then the category's pairs by name (only
+ * those of `zone`, for a group match). A chosen pair outside them (the
+ * category or zone changed, or a crafted post) is still offered, named with
+ * its category or zone, so the form shows what was chosen next to its
+ * error.
  */
 export function sideOptions(
   pairs: readonly MatchPairOption[],
   categoryId: string,
+  zone: string | null,
   chosen: readonly string[] = [],
   categories: readonly Category[] = []
 ): Option[] {
   const categoryName = (id: string) =>
     categories.find(c => c.id === id)?.name ?? id;
+  const offered = (pair: MatchPairOption) =>
+    pair.categoryId === categoryId && (zone === null || pair.zone === zone);
   return [
     { value: "", label: A_DEFINIR },
     ...pairs
-      .filter(
-        pair =>
-          pair.categoryId === categoryId || chosen.includes(String(pair.id))
-      )
+      .filter(pair => offered(pair) || chosen.includes(String(pair.id)))
       .map(pair => ({
         value: String(pair.id),
-        label:
-          pair.categoryId === categoryId
-            ? pair.name
-            : `${pair.name} (${categoryName(pair.categoryId)})`,
+        label: offered(pair)
+          ? pair.name
+          : pair.categoryId !== categoryId
+            ? `${pair.name} (${categoryName(pair.categoryId)})`
+            : `${pair.name} (${pair.zone ? zoneLabel(pair.zone) : "sin zona"})`,
       })),
   ];
 }
 
-const readMatchPost = async (
-  request: Request
-): Promise<{ values: MatchFormInput; seen: MatchSeen | undefined }> => {
+/** The catalog of the form's inline script. Pure. */
+export function matchCatalog(
+  categories: readonly Category[],
+  pairs: readonly MatchPairOption[]
+): MatchCatalog {
+  return {
+    groupStage: GROUP_STAGE,
+    categories: Object.fromEntries(
+      categories.map(category => [
+        category.id,
+        {
+          zones: zonesOf(pairs, category.id),
+          pairs: pairs
+            .filter(pair => pair.categoryId === category.id)
+            .map(pair => ({
+              value: String(pair.id),
+              label: pair.name,
+              zone: pair.zone,
+            })),
+        },
+      ])
+    ),
+  };
+}
+
+/**
+ * "Ya hay un Ana Díaz / Beto Paz vs Caro Sosa / Dani Gil en Grupo A.
+ * ¿Lo agregás igual?"
+ */
+export function repeatWarning(
+  repeated: MatchPairing,
+  data: Pick<MatchData, "pairs" | "stages">,
+  mode: "new" | "edit"
+): string {
+  const name = (id: number | null) =>
+    data.pairs.find(pair => pair.id === id)?.name ?? A_DEFINIR;
+  const stage =
+    data.stages.find(s => s.id === repeated.stageId)?.name ?? repeated.stageId;
+  const where = repeated.zone ? `${stage} ${repeated.zone}` : stage;
+  return `Ya hay un ${name(repeated.sideA)} vs ${name(repeated.sideB)} en ${where}. ${
+    mode === "new" ? "¿Lo agregás igual?" : "¿Lo guardás igual?"
+  }`;
+}
+
+type MatchPost = {
+  values: MatchFormInput;
+  seen: MatchSeen | undefined;
+  /** The repeated match id the user confirmed, if any. */
+  confirmedRepeat: number | undefined;
+  /** "Cambiar categoría": refresh the form, write nothing. */
+  refresh: boolean;
+};
+
+const readMatchPost = async (request: Request): Promise<MatchPost> => {
   const field = await readForm(request);
   const values = Object.fromEntries(
     MATCH_FIELDS.map(name => [name, field(name)])
   ) as MatchFormInput;
+  const whole = /^[0-9]{1,9}$/;
   const version = field(SEEN_FIELDS.version);
   const number = field(SEEN_FIELDS.number);
-  const whole = /^[0-9]{1,9}$/;
+  const confirmed = field(CONFIRM_REPEAT_FIELD);
   return {
     values,
     seen:
@@ -816,14 +945,16 @@ const readMatchPost = async (
             number: Number(number),
           }
         : undefined,
+    confirmedRepeat: whole.test(confirmed) ? Number(confirmed) : undefined,
+    refresh: field(REFRESH_FIELD) === REFRESH_VALUE,
   };
 };
 
 /**
  * The plain messages for a write the store refused: the same checks run
- * again against the matches and pairs as stored now (someone saved in
- * between), or none, and the page shows the generic conflict message. Only
- * on this rare path.
+ * again against the pairs as stored now (someone saved in between), or
+ * none, and the page shows the generic conflict message. Only on this rare
+ * path.
  */
 async function conflictErrors(
   options: TournamentPageOptions,
@@ -837,11 +968,11 @@ async function conflictErrors(
       options.matches.list(tournament.slug),
       options.matches.pairOptions(tournament.slug),
     ]);
-    const now = { ...data, matches, pairs };
     const check = checkMatch(
       values,
       stateOf(
-        now,
+        options,
+        { ...data, pairs },
         matches.find(match => match.id === editingId)
       )
     );
@@ -851,11 +982,43 @@ async function conflictErrors(
   }
 }
 
+/** The parts of the form view that follow what is typed. */
+function formParts(
+  data: MatchData,
+  values: MatchFormInput
+): Pick<
+  Extract<MatchPageView, { step: "form" }>,
+  "categories" | "stages" | "zones" | "showZone" | "sides" | "catalog"
+> {
+  const categoryId = values.categoryId.trim();
+  const stageId = values.stageId.trim();
+  const zones = zonesOf(data.pairs, categoryId);
+  return {
+    categories: data.categories.map(c => ({ value: c.id, label: c.name })),
+    stages: stageOptions(data.stages),
+    zones: zones.map(zone => ({ value: zone, label: zoneLabel(zone) })),
+    showZone: zones.length > 0 && (stageId === "" || stageId === GROUP_STAGE),
+    sides: sideOptions(
+      data.pairs,
+      categoryId,
+      formZone(values, data.pairs),
+      [values.sideA, values.sideB],
+      data.categories
+    ),
+    catalog: matchCatalog(data.categories, data.pairs),
+  };
+}
+
+/** The date a new match starts with: the Día filter's day, at 00:00. */
+const filterStart = (day: string) => `${day}T00:00`;
+
 /**
- * "Agregar partido": with a category filter, straight to the form with
- * that category (and the filtered day as its date); otherwise first the
- * category (the side selects depend on it). On POST, checks the match and
- * adds it, then goes back to the filtered list at the new match.
+ * "Agregar partido": one screen. The form opens with the filtered category
+ * (if any) and the filtered day (with the time still to choose); the zone
+ * and side selects follow the category, stage and zone (the inline script,
+ * or "Cambiar categoría" without JavaScript). On POST, checks the match,
+ * asks to confirm a repeated pairing, adds it (the store gives it the next
+ * number), then goes back to the filtered list at the new match.
  */
 export async function newMatchPage(
   options: TournamentPageOptions
@@ -868,42 +1031,29 @@ export async function newMatchPage(
   const { tournament, data } = start;
   const slug = tournament.slug;
 
-  const post = isPost(request);
-  const values: MatchFormInput = post
-    ? (await readMatchPost(request)).values
+  const posted = isPost(request) ? await readMatchPost(request) : undefined;
+  const values: MatchFormInput = posted
+    ? posted.values
     : {
-        categoryId: filters.categoryId ?? "",
+        categoryId: data.categories.some(c => c.id === filters.categoryId)
+          ? (filters.categoryId ?? "")
+          : "",
         stageId: "",
         zone: "",
-        number: String(nextMatchNumber(data.matches.map(m => m.number))),
-        date: filters.day ?? "",
-        time: "",
+        scheduledAt: filters.day ? filterStart(filters.day) : "",
         sideA: "",
         sideB: "",
         note: "",
       };
-  const category = data.categories.find(c => c.id === values.categoryId);
-  if (!category) {
-    return {
-      kind: "render",
-      status: post ? 422 : 200,
-      view: {
-        step: "choose-category",
-        tournament,
-        back: back(tournament),
-        categories: data.categories.map(c => ({
-          id: c.id,
-          name: c.name,
-          href: newMatchPath(slug, { ...filters, categoryId: c.id }),
-        })),
-      },
-    };
-  }
+  const dayFromFilter =
+    filters.day !== undefined &&
+    values.scheduledAt.trim() === filterStart(filters.day);
 
   const render = (
     status: number,
     errors: MatchFieldError[],
-    failure?: keyof typeof MATCH_FAILURES
+    failure?: keyof typeof MATCH_FAILURES,
+    confirmRepeat?: { matchId: number; warning: string }
   ): PageResult<MatchPageView> => ({
     kind: "render",
     status,
@@ -911,30 +1061,31 @@ export async function newMatchPage(
       step: "form",
       mode: "new",
       tournament,
-      categories: [],
-      categoryId: category.id,
-      categoryName: category.name,
-      changeCategory: newMatchPath(slug, {
-        ...filters,
-        categoryId: undefined,
-      }),
-      stages: stageOptions(data.stages),
-      sides: sideOptions(
-        data.pairs,
-        category.id,
-        [values.sideA, values.sideB],
-        data.categories
-      ),
+      ...formParts(data, values),
       values,
+      ...(dayFromFilter && { dayFromFilter }),
       errors,
       failure,
+      ...(confirmRepeat && { confirmRepeat }),
       back: back(tournament),
     },
   });
-  if (!post) return render(200, []);
+  if (!posted || posted.refresh) return render(200, []);
 
-  const check = checkMatch(values, stateOf(data));
-  if (!check.ok) return render(422, check.errors);
+  const check = checkMatch(values, stateOf(options, data));
+  const errors = check.ok ? [] : [...check.errors];
+  // The Día filter's day came with 00:00 only to start from: untouched, the
+  // time was never chosen.
+  if (dayFromFilter && !errors.some(e => e.field === "scheduledAt"))
+    errors.push({ field: "scheduledAt", message: MATCH_MESSAGES.timeRequired });
+  if (!check.ok || errors.length) return render(422, sortErrors(errors));
+
+  const repeated = repeatedPairing(check.value, data.matches.map(pairingOf));
+  if (repeated && posted.confirmedRepeat !== repeated.id)
+    return render(409, [], undefined, {
+      matchId: repeated.id,
+      warning: repeatWarning(repeated, data, "new"),
+    });
 
   let outcome: Awaited<ReturnType<typeof options.matches.create>>;
   try {
@@ -963,6 +1114,12 @@ export async function newMatchPage(
   };
 }
 
+/** Errors in form order. */
+const sortErrors = (errors: MatchFieldError[]) =>
+  errors.sort(
+    (a, b) => MATCH_FIELDS.indexOf(a.field) - MATCH_FIELDS.indexOf(b.field)
+  );
+
 /** The match of the URL among the tournament's matches, if any. */
 const matchOf = (options: TournamentPageOptions, data: MatchData) => {
   const id = /^[1-9][0-9]{0,15}$/.test(options.matchId ?? "")
@@ -976,23 +1133,21 @@ const formValuesOf = (match: MatchAdminEntry): MatchFormInput => ({
   categoryId: match.categoryId,
   stageId: match.stageId,
   zone: match.zone ?? "",
-  number: String(match.number),
-  date: dayOf(match.scheduledAt) ?? "",
-  time: timeOf(match.scheduledAt) ?? "",
+  scheduledAt: match.scheduledAt ?? "",
   sideA: match.sideA ? String(match.sideA.pairId) : "",
   sideB: match.sideB ? String(match.sideB.pairId) : "",
   note: match.note ?? "",
 });
 
 /**
- * A match's form: every field, with the sides from the pairs of its
- * category. A side can be filled or changed while the match has no
- * result; with one, the category and both sides are fixed. The form carries
- * what it saw of the match (`MatchSeen`): a save after someone else changed
- * it (or loaded its result), or after its id went to a new match, writes
- * nothing. On an edit the
- * delete link sits at the bottom, disabled with its reason when the match
- * has a result.
+ * A match's form: the same screen as a new match. A side can be filled or
+ * changed while the match has no result; with one, the category and both
+ * sides are fixed. A past date may stay; a new one may not be past. New
+ * sides that repeat another match's pairing ask to confirm. The form
+ * carries what it saw of the match (`MatchSeen`): a save after someone
+ * else changed it (or loaded its result), or after its id went to a new
+ * match, writes nothing. The delete link sits at the bottom, disabled with
+ * its reason when the match has a result.
  */
 export async function editMatchPage(
   options: TournamentPageOptions
@@ -1009,18 +1164,12 @@ export async function editMatchPage(
   if (!match) return { kind: "not-found" };
   const hasResult = match.sets !== null;
 
-  const post = isPost(request);
-  const posted = post ? await readMatchPost(request) : undefined;
+  const posted = isPost(request) ? await readMatchPost(request) : undefined;
   const values = posted ? posted.values : formValuesOf(match);
-  // The sides follow the category in the form (a changed one, after a save).
-  const category =
-    data.categories.find(c => c.id === values.categoryId.trim()) ??
-    data.categories.find(c => c.id === match.categoryId);
   const deleteState = buttonState(
     permissionFor(panel, { type: "delete-match" }, tournament, { hasResult })
   );
   const seen = posted ? posted.seen : seenOf(match);
-  const stored = formValuesOf(match);
   const pairOption = (side: MatchAdminEntry["sideA"]): Option =>
     side
       ? { value: String(side.pairId), label: side.name }
@@ -1028,7 +1177,7 @@ export async function editMatchPage(
   const locked = hasResult
     ? {
         reason: MATCH_MESSAGES.sidesLocked,
-        categoryId: stored.categoryId,
+        categoryId: match.categoryId,
         categoryName:
           data.categories.find(c => c.id === match.categoryId)?.name ??
           match.categoryId,
@@ -1040,7 +1189,8 @@ export async function editMatchPage(
   const render = (
     status: number,
     errors: MatchFieldError[],
-    failure?: keyof typeof MATCH_FAILURES
+    failure?: keyof typeof MATCH_FAILURES,
+    confirmRepeat?: { matchId: number; warning: string }
   ): PageResult<MatchPageView> => ({
     kind: "render",
     status,
@@ -1049,20 +1199,13 @@ export async function editMatchPage(
       mode: "edit",
       tournament,
       matchId: match.id,
+      number: match.number,
       ...(seen && { seen }),
-      categories: data.categories.map(c => ({ value: c.id, label: c.name })),
-      categoryId: category?.id ?? match.categoryId,
-      categoryName: category?.name ?? match.categoryId,
-      stages: stageOptions(data.stages),
-      sides: sideOptions(
-        data.pairs,
-        category?.id ?? match.categoryId,
-        [values.sideA, values.sideB],
-        data.categories
-      ),
+      ...formParts(data, values),
       values,
       errors,
       failure,
+      ...(confirmRepeat && { confirmRepeat }),
       ...(match.sets && { result: resultText(match.sets) }),
       ...(locked && { locked }),
       delete: rowEdit(
@@ -1073,15 +1216,26 @@ export async function editMatchPage(
       back: back(tournament),
     },
   });
-  if (!post) return render(200, []);
+  if (!posted || posted.refresh) return render(200, []);
 
-  // Someone changed the match since this form was opened: write nothing.
   // Someone changed the match since this form was opened, or the id now
   // belongs to another match (a deleted newest id is reused): write nothing.
-  if (!sameSeen(posted?.seen, match)) return render(409, [], "changed");
+  if (!sameSeen(posted.seen, match)) return render(409, [], "changed");
 
-  const check = checkMatch(values, stateOf(data, match));
+  const check = checkMatch(values, stateOf(options, data, match));
   if (!check.ok) return render(422, check.errors);
+
+  const stored = pairingOf(match);
+  const repeated = repeatedPairing(
+    check.value,
+    data.matches.map(pairingOf),
+    stored
+  );
+  if (repeated && posted.confirmedRepeat !== repeated.id)
+    return render(409, [], undefined, {
+      matchId: repeated.id,
+      warning: repeatWarning(repeated, data, "edit"),
+    });
 
   let outcome: "updated" | "conflict" | "not-editable";
   try {
@@ -1229,9 +1383,7 @@ export const MATCH_FIELD_IDS: Record<MatchField, string> = {
   categoryId: "field-categoryId",
   stageId: "field-stageId",
   zone: "field-zone",
-  number: "field-number",
-  date: "field-date",
-  time: "field-time",
+  scheduledAt: "field-scheduledAt",
   sideA: "field-sideA",
   sideB: "field-sideB",
   note: "field-note",

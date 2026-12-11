@@ -465,9 +465,10 @@ export function createD1PairAdminRepository(
  * is not finished; on an update or a delete, the match is in that
  * tournament and still has the version, `updated_at` and number the form saw; a delete only while
  * it has no result), sets `updated_by` and `updated_at` and bumps
- * `version` (a new match starts at 1). The constraints (the unique number,
- * the composite foreign keys to `pairs`, the CHECKs) turn a race into
- * `"conflict"`.
+ * `version` (a new match starts at 1, with the next number of its
+ * tournament; an edit keeps the number). The constraints (the unique
+ * number, the composite foreign keys to `pairs`, the CHECKs) turn a race
+ * into `"conflict"`.
  */
 export function createD1MatchAdminRepository(
   database: D1Database
@@ -475,7 +476,9 @@ export function createD1MatchAdminRepository(
   const db = drizzle(database);
   const editableTournament = (slug: string) =>
     sql`(SELECT id FROM tournaments WHERE slug = ${slug} AND status <> 'finished')`;
-  const now = sql`strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`;
+  // To the millisecond: a newest match deleted and created again reuses
+  // its id, version 1 and number, so `updated_at` is what tells them apart.
+  const now = sql`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`;
   // Still the match the form saw (types.ts, `MatchGuard`). `IS`, since an
   // imported match has no `updated_at`.
   const guard = (match: MatchGuard) =>
@@ -577,9 +580,10 @@ export function createD1MatchAdminRepository(
         id: number;
         categoryId: string;
         name: string;
+        zone: string | null;
       }>(sql`
         SELECT p.id AS id, p.category_id AS categoryId,
-          p1.name || ' / ' || p2.name AS name
+          p1.name || ' / ' || p2.name AS name, p.zone AS zone
         FROM pairs AS p
         JOIN tournaments AS t ON t.id = p.tournament_id
         JOIN players AS p1 ON p1.id = p.player_1_id
@@ -588,15 +592,24 @@ export function createD1MatchAdminRepository(
       return rows.sort((a, b) => a.name.localeCompare(b.name, "es"));
     },
     async create(match) {
-      const rows = await write<{ id: number }>(sql`
-        INSERT INTO matches (tournament_id, category_id, stage_id, number, zone,
-          scheduled_at, note, side_a_pair_id, side_b_pair_id, version,
-          updated_by, updated_at)
-        SELECT t.id, ${match.categoryId}, ${match.stageId}, ${match.number},
-          ${match.zone}, ${match.scheduledAt}, ${match.note}, ${match.sideA},
-          ${match.sideB}, 1, ${match.updatedBy}, ${now}
-        FROM ${editableTournament(match.tournamentSlug)} AS t
-        RETURNING id`);
+      // The number is the tournament's highest plus one, computed in the
+      // INSERT itself (no read before), so two creates cannot both take
+      // it: SQLite runs one write at a time. Should the unique index still
+      // trip, the statement runs once more with a fresh number.
+      const insert = () =>
+        write<{ id: number }>(sql`
+          INSERT INTO matches (tournament_id, category_id, stage_id, number,
+            zone, scheduled_at, note, side_a_pair_id, side_b_pair_id, version,
+            updated_by, updated_at)
+          SELECT t.id, ${match.categoryId}, ${match.stageId},
+            (SELECT coalesce(max(number), 0) + 1 FROM matches
+              WHERE tournament_id = t.id),
+            ${match.zone}, ${match.scheduledAt}, ${match.note}, ${match.sideA},
+            ${match.sideB}, 1, ${match.updatedBy}, ${now}
+          FROM ${editableTournament(match.tournamentSlug)} AS t
+          RETURNING id`);
+      let rows = await insert();
+      if (rows === "conflict") rows = await insert();
       if (rows === "conflict") return "conflict";
       return rows.length ? { created: rows[0].id } : "not-editable";
     },
@@ -605,7 +618,6 @@ export function createD1MatchAdminRepository(
         UPDATE matches SET
           category_id = ${match.categoryId},
           stage_id = ${match.stageId},
-          number = ${match.number},
           zone = ${match.zone},
           scheduled_at = ${match.scheduledAt},
           note = ${match.note},
