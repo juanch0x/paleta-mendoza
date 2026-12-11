@@ -4,11 +4,13 @@ import {
   type AuthService,
 } from "./create-auth";
 import {
+  OPERATOR_HOME_PATH,
   PASSWORD_SET_PARAM,
   RETURN_PARAM,
   safeReturnPath,
   SIGN_IN_PATH,
 } from "./paths";
+import { isAdminRole } from "./roles";
 
 // Request handling for the login pages (src/pages/ingresar.astro,
 // src/pages/crear-contrasena.astro, src/pages/cerrar-sesion.ts). Each handler
@@ -19,6 +21,7 @@ import {
 
 export {
   ADMIN_HOME_PATH,
+  OPERATOR_HOME_PATH,
   PASSWORD_SET_PARAM,
   RETURN_PARAM,
   safeReturnPath,
@@ -31,6 +34,7 @@ export const MAX_PASSWORD_LENGTH = 128;
 
 export const AUTH_MESSAGES = {
   wrongCredentials: "El correo o la contraseña no son correctos.",
+  accountDeactivated: "Tu cuenta está desactivada. Hablá con el administrador.",
   tooManyAttempts:
     "Hiciste muchos intentos. Esperá un minuto y probá de nuevo.",
   signInFailed:
@@ -71,6 +75,26 @@ const field = (form: FormData | undefined, name: string): string => {
   const value = form?.get(name);
   return typeof value === "string" ? value : "";
 };
+
+/** The role in a successful sign-in's JSON body, if it can be read. */
+async function signedInRole(response: Response): Promise<string | undefined> {
+  try {
+    const body = (await response.json()) as { user?: { role?: unknown } };
+    return typeof body.user?.role === "string" ? body.user.role : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The error code in a refused Better Auth response's JSON body. */
+async function responseCode(response: Response): Promise<string | undefined> {
+  try {
+    const body = (await response.json()) as { code?: unknown };
+    return typeof body.code === "string" ? body.code : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export type SignInView = {
   email: string;
@@ -145,10 +169,23 @@ export async function signInPage(options: {
     for (const cookie of response.headers.getSetCookie()) {
       cookies.append("Set-Cookie", cookie);
     }
-    return { kind: "redirect", location: returnPath, headers: cookies };
+    // The admin goes where they asked; anyone else to their own page (the
+    // middleware would send them there from /admin anyway).
+    const role = await signedInRole(response);
+    const location = isAdminRole(role) ? returnPath : OPERATOR_HOME_PATH;
+    return { kind: "redirect", location, headers: cookies };
   }
   if (response.status === 429)
     return render(429, AUTH_MESSAGES.tooManyAttempts);
+  // The admin plugin refuses to create a session for a banned user, which
+  // only happens after the password was checked: a wrong password still gets
+  // the generic message, so this says nothing about which emails exist.
+  if (
+    response.status === 403 &&
+    (await responseCode(response)) === "BANNED_USER"
+  ) {
+    return render(403, AUTH_MESSAGES.accountDeactivated);
+  }
   // A wrong password, an unknown email, an empty or malformed field: the
   // same answer, which never says which part was wrong.
   if (response.status >= 400 && response.status < 500) {

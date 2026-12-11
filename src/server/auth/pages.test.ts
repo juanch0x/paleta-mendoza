@@ -143,6 +143,52 @@ describe("signInPage", () => {
     );
   });
 
+  it("signs an operator in and lands on /operador, even when an admin page was asked for", async () => {
+    const email = freshEmail();
+    await createAccountWithPassword(testAuth, {
+      email,
+      password: "caballo azul",
+      role: "user",
+    });
+
+    const result = await submitLogin({
+      email,
+      password: "caballo azul",
+      volver: "/admin/clubes",
+    });
+
+    expect(result.kind === "redirect" && result.location).toBe("/operador");
+    if (result.kind !== "redirect") return;
+    const lookup = await sessionOf(cookieHeader(result.headers));
+    expect(lookup.status === "signed-in" && lookup.user.email).toBe(email);
+  });
+
+  it("tells a deactivated operator their account is deactivated, only after the right password", async () => {
+    const email = freshEmail();
+    const userId = await createAccountWithPassword(testAuth, {
+      email,
+      password: "caballo azul",
+      role: "user",
+    });
+    const context = await testAuth.make().auth.$context;
+    await context.internalAdapter.updateUser(userId, { banned: true });
+
+    const right = await submitLogin({ email, password: "caballo azul" });
+    const wrong = await submitLogin({ email, password: "caballo verde" });
+
+    expect(right).toMatchObject({
+      kind: "render",
+      status: 403,
+      view: {
+        email,
+        error: "Tu cuenta está desactivada. Hablá con el administrador.",
+      },
+    });
+    expect(wrong.kind === "render" && wrong.view.error).toBe(
+      AUTH_MESSAGES.wrongCredentials
+    );
+  });
+
   it("answers empty fields like a wrong password", async () => {
     const result = await submitLogin({ email: "", password: "" });
 
