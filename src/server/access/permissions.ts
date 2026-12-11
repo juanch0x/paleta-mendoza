@@ -34,8 +34,13 @@ export type { TournamentStatus };
  * tournament's name and club, and `edit-tournament-scoring` its scoring.
  * The last two need `context.tournament`.
  */
-export type PanelAction =
-  | { type: "open-section"; section: PanelSection }
+export type PanelAction = SectionAction | TournamentAction;
+
+/** Opening a panel section: needs only the role. */
+export type SectionAction = { type: "open-section"; section: PanelSection };
+
+/** A tournament action: needs the user's id too ({@link ActingUser}). */
+export type TournamentAction =
   | { type: "view-tournaments" }
   | { type: "create-tournament" }
   | { type: "edit-tournament-details" }
@@ -67,17 +72,22 @@ export type Permission =
   | { allowed: false; kind: "never" | "not-now"; reason: string };
 
 /**
- * A signed-in user as the permission check sees them: their stored role,
- * and their id (`user.id`), which the assignment check of issue 26 needs.
- * The id is absent only where just the role is known (the landing page
- * after signing in checks a section); an action that needs it must refuse
- * without it.
+ * A user as a section check sees them: only their stored role. The landing
+ * page after signing in knows nothing more.
  */
-export type PanelUser = { id?: string; role: string | null };
+export type PanelUser = { role: string | null };
+
+/**
+ * A signed-in user acting on tournaments: their role and their id
+ * (`user.id`), which the assignment check of issue 26 compares. A tournament
+ * action without an id is refused, also at run time.
+ */
+export type ActingUser = PanelUser & { id: string };
 
 export const PERMISSION_REASONS = {
   adminOnly: "Solo el administrador puede usar esta sección.",
   noPanel: "Tu cuenta no puede usar el panel de administración.",
+  unknownUser: "No pudimos saber quién sos. Volvé a ingresar.",
   tournamentsAdminOnly: "Por ahora, solo el administrador maneja los torneos.",
   unknownTournament: "No pudimos leer el estado del torneo.",
   finished: "El torneo ya terminó: por ahora no se puede editar.",
@@ -122,20 +132,34 @@ export function panelRole(
   return undefined;
 }
 
-/** Whether `user` may do `action`, and why not when they may not. */
+/**
+ * Whether `user` may do `action`, and why not when they may not. A section
+ * needs only the role; a tournament action needs an {@link ActingUser}.
+ */
+export function can(user: PanelUser, action: SectionAction): Permission;
 export function can(
-  user: PanelUser,
+  user: ActingUser,
+  action: PanelAction,
+  context?: PermissionContext
+): Permission;
+export function can(
+  user: PanelUser & { id?: unknown },
   action: PanelAction,
   context: PermissionContext = {}
 ): Permission {
   const role = panelRole(user.role);
   if (!role) return never(PERMISSION_REASONS.noPanel);
+  if (action.type === "open-section") {
+    return SECTION_ROLES[action.section].includes(role)
+      ? ALLOWED
+      : never(PERMISSION_REASONS.adminOnly);
+  }
+  // Fail closed: who is acting must be known for a tournament action.
+  if (typeof user.id !== "string" || user.id === "") {
+    return never(PERMISSION_REASONS.unknownUser);
+  }
 
   switch (action.type) {
-    case "open-section":
-      return SECTION_ROLES[action.section].includes(role)
-        ? ALLOWED
-        : never(PERMISSION_REASONS.adminOnly);
     case "view-tournaments":
     case "create-tournament":
       return manageTournaments(role);

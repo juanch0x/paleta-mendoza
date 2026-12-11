@@ -5,6 +5,7 @@ import {
   can,
   panelRole,
   PERMISSION_REASONS,
+  type ActingUser,
   type PanelAction,
   type PanelSection,
   type PermissionContext,
@@ -150,6 +151,30 @@ describe("can act on tournaments", () => {
       });
     }
   );
+
+  it.each(actions)(
+    "refuses %s to an admin whose user id is missing or empty",
+    type => {
+      const refused = {
+        allowed: false,
+        kind: "never",
+        reason: PERMISSION_REASONS.unknownUser,
+      };
+      // Only a cast can drop the id: the types require it.
+      const noId = { role: "admin" } as unknown as ActingUser;
+
+      expect(can(noId, { type }, facts("draft"))).toEqual(refused);
+      expect(can({ id: "", role: "admin" }, { type }, facts("draft"))).toEqual(
+        refused
+      );
+    }
+  );
+
+  it("still opens a section from the role alone (the login landing check)", () => {
+    expect(can({ role: "admin" }, open("tournaments"))).toEqual({
+      allowed: true,
+    });
+  });
 
   it.each(actions)(
     "never lets an operator %s until issue 26, whatever the tournament",

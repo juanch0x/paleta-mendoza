@@ -3,7 +3,7 @@ import {
   type PanelAction,
   type PanelRole,
   type PanelSection,
-  type PanelUser,
+  type ActingUser,
 } from "../access/permissions";
 import { CLUBS_PATH } from "./clubs";
 import { OPERATORS_PATH } from "./operators";
@@ -48,7 +48,7 @@ const MENU: readonly (MenuItem & { action: PanelAction })[] = [
 ];
 
 /** The menu entries `user` may open, in menu order. */
-export function panelMenu(user: PanelUser): MenuItem[] {
+export function panelMenu(user: ActingUser): MenuItem[] {
   return MENU.filter(item => can(user, item.action).allowed).map(
     ({ section, label, href }) => ({ section, label, href })
   );
@@ -66,7 +66,7 @@ export type PanelHome = {
   tournaments: { emptyCopy: string } | null;
 };
 
-export function panelHome(user: PanelUser, role: PanelRole): PanelHome {
+export function panelHome(user: ActingUser, role: PanelRole): PanelHome {
   const menu = panelMenu(user);
   return {
     menu,
