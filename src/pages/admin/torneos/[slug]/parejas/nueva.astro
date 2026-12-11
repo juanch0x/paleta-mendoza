@@ -1,0 +1,111 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import PairForm from "@/components/admin/tournaments/PairForm.astro";
+import { newPairPage, newPairPath } from "@/server/admin/tournament-pairs";
+import { tournamentRoute } from "@/server/admin/tournament-route";
+import {
+  TOURNAMENT_FAILURES,
+  TOURNAMENTS_PATH,
+  tournamentPath,
+} from "@/server/admin/tournaments";
+
+// "Agregar pareja": first the category (one link each, since the player
+// selector depends on it), then the pair form. Rendered on demand behind
+// src/middleware.ts (session, role, and the same-origin rule for POST). The
+// handler asks the permission helper first (only the admin until issue 26,
+// never in a finished tournament). Only POST writes, then goes back to the
+// tournament's screen.
+export const prerender = false;
+
+const slug = Astro.params.slug ?? "";
+const outcome = await tournamentRoute(Astro, newPairPage);
+if (outcome.response) return outcome.response;
+const result = outcome.result;
+Astro.response.status = result.kind === "not-found" ? 404 : result.status;
+
+const view = result.kind === "render" ? result.view : undefined;
+const back =
+  view && "tournament" in view
+    ? `${tournamentPath(slug)}#parejas`
+    : TOURNAMENTS_PATH;
+---
+
+<AdminLayout
+  title={result.kind === "not-found"
+    ? "No encontramos ese torneo"
+    : "Agregar pareja"}
+  backHref={back}
+  backLabel={back === TOURNAMENTS_PATH ? "Torneos" : "Volver al torneo"}
+>
+  {
+    !view ? (
+      <p class="mt-6">
+        No encontramos ese torneo. Volvé a la lista y elegilo desde ahí.
+      </p>
+    ) : !("tournament" in view) ? (
+      <Alert
+        tone="danger"
+        id="load-failure"
+        title="No se pudo cargar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{TOURNAMENT_FAILURES.load}</p>
+        <Button href={newPairPath(slug)} class="mt-3">
+          Volver a intentar
+        </Button>
+      </Alert>
+    ) : "refused" in view ? (
+      <Alert
+        tone="warning"
+        id="refused"
+        title="No se pueden agregar parejas"
+        autofocus
+        class="mt-6"
+      >
+        <p>{view.refused}</p>
+        <Button href={tournamentPath(slug)} class="mt-3">
+          Volver al torneo
+        </Button>
+      </Alert>
+    ) : view.step === "choose-category" ? (
+      <>
+        <p class="mt-4 break-words">Torneo: {view.tournament.name}</p>
+        {view.error && (
+          <Alert
+            tone="danger"
+            id="category-error"
+            title={view.error}
+            autofocus
+            class="mt-6"
+          />
+        )}
+        <h2 class="mt-6 text-xl font-semibold">¿En qué categoría?</h2>
+        <ul class="border-border divide-border mt-3 divide-y-2 rounded-lg border-2">
+          {view.categories.map(category => (
+            <li>
+              <a
+                href={category.href}
+                class="hover:bg-muted flex min-h-12 items-center justify-between gap-3 px-4 py-3 text-xl font-semibold no-underline"
+              >
+                <span>{category.name}</span>
+                <span class="text-foreground/75 text-base font-normal">
+                  {category.count === 1
+                    ? "1 pareja"
+                    : `${category.count} parejas`}
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </>
+    ) : (
+      <>
+        <p class="mt-4 break-words">Torneo: {view.tournament.name}</p>
+        <PairForm view={view} />
+      </>
+    )
+  }
+</AdminLayout>

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import type { TournamentAdminRepository } from "../../data/repositories/types";
+import type {
+  PairAdminRepository,
+  TournamentAdminRepository,
+} from "../../data/repositories/types";
 import {
   tournamentRoute,
   type RouteContext,
@@ -21,6 +24,7 @@ const operator: Panel = {
 
 const tournaments = {} as TournamentAdminRepository;
 const clubs = { list: async () => [] };
+const pairs = {} as PairAdminRepository;
 
 function repositories() {
   const made: string[] = [];
@@ -33,6 +37,10 @@ function repositories() {
       made.push("clubs");
       return clubs;
     },
+    async pairs() {
+      made.push("pairs");
+      return pairs;
+    },
   };
   return { value, made };
 }
@@ -43,7 +51,7 @@ const context = (
 ): RouteContext => ({
   locals: { panel },
   request: new Request(`${ORIGIN}${path}`),
-  params: { slug: "x" },
+  params: { slug: "x", pair: "7" },
 });
 
 const answering =
@@ -69,8 +77,14 @@ describe("tournamentRoute", () => {
       result: { kind: "render", status: 200, view: "vista" },
     });
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({ panel: admin, slug: "x", clubs });
+    expect(calls[0]).toMatchObject({
+      panel: admin,
+      slug: "x",
+      pairId: "7",
+      clubs,
+    });
     expect(calls[0]?.tournaments).toBe(tournaments);
+    expect(calls[0]?.pairs).toBe(pairs);
   });
 
   it("turns a redirect into a 303 the page returns as is", async () => {

@@ -1,0 +1,541 @@
+import { describe, expect, it } from "vitest";
+
+import { PAIR_MESSAGES } from "../../domain/pair-validation";
+import type {
+  PairAdminEntry,
+  TournamentAdminRecord,
+  TournamentAdminRepository,
+} from "../../data/repositories/types";
+import { FAKE_CATEGORIES, fakePairs, storedPair } from "../../tests/fake-pairs";
+import { PERMISSION_REASONS } from "../access/permissions";
+import {
+  editPairPage,
+  newPairPage,
+  PAIR_FAILURES,
+  pairsSection,
+  type PairPageView,
+} from "./tournament-pairs";
+import { tournamentPage, type Panel, type PageResult } from "./tournaments";
+
+const ORIGIN = "https://paleta.example.com";
+
+const admin: Panel = {
+  role: "admin",
+  user: { id: "u1", name: "Dueña", email: "owner@example.com", role: "admin" },
+};
+const operator: Panel = {
+  role: "operator",
+  user: { id: "u2", name: "Op", email: "operador@example.com", role: "user" },
+};
+
+const tournament = (
+  overrides: Partial<TournamentAdminRecord> = {}
+): TournamentAdminRecord => ({
+  slug: "t",
+  name: "Torneo",
+  clubId: "regatas",
+  clubName: "Regatas",
+  status: "draft",
+  scoring: { bestOf: 3, targets: [12, 12, 7] },
+  hasResults: false,
+  ...overrides,
+});
+
+function setup(
+  pairs: PairAdminEntry[] = [],
+  record: TournamentAdminRecord = tournament()
+) {
+  const store = fakePairs(pairs);
+  const tournamentCalls: string[] = [];
+  const tournaments = {
+    async get(slug: string) {
+      tournamentCalls.push(`get ${slug}`);
+      return slug === record.slug ? record : undefined;
+    },
+  } as TournamentAdminRepository;
+  const logs: string[] = [];
+  const options = (request: Request, pairId?: string) => ({
+    panel: admin,
+    request,
+    slug: "t",
+    pairId,
+    tournaments,
+    clubs: { list: async () => [] },
+    pairs: store.repository,
+    log: (message: string) => logs.push(message),
+  });
+  return { store, options, tournamentCalls, logs };
+}
+
+const get = (path: string) => new Request(`${ORIGIN}${path}`);
+const post = (path: string, fields: Record<string, string>) =>
+  new Request(`${ORIGIN}${path}`, {
+    method: "POST",
+    body: new URLSearchParams(fields),
+  });
+const writes = (calls: string[]) =>
+  calls.filter(call => /^(create|update)/.test(call));
+
+/** The form view of a result, or a failure. */
+function formOf(result: PageResult<PairPageView>) {
+  if (result.kind !== "render" || !("step" in result.view))
+    throw new Error(`expected a pair page, got ${JSON.stringify(result)}`);
+  if (result.view.step !== "form") throw new Error("expected the form");
+  return result.view;
+}
+
+const NEW = "/admin/torneos/t/parejas/nueva";
+const pairFields = (
+  player1: string,
+  player2: string,
+  overrides: Record<string, string> = {}
+) => ({ categoryId: "tercera", player1, player2, zone: "", ...overrides });
+
+describe("pairsSection", () => {
+  const enabled = {
+    add: { state: "enabled" },
+    edit: { state: "enabled" },
+  } as const;
+
+  it("groups the pairs by category (highest first) and zone, by name, with registry names", () => {
+    const section = pairsSection(
+      tournament(),
+      [
+        storedPair(1, "eva-ruiz", "dani-gil", { zone: "B" }),
+        storedPair(2, "caro-sosa", "beto-paz", { zone: "A" }),
+        storedPair(3, "ana-diaz", "beto-paz", { categoryId: "primera" }),
+        storedPair(4, "ana-diaz", "eva-ruiz"),
+      ],
+      FAKE_CATEGORIES,
+      enabled
+    );
+
+    expect(section.add).toEqual({
+      kind: "link",
+      href: "/admin/torneos/t/parejas/nueva",
+    });
+    expect(
+      section.groups.map(group => ({
+        category: group.categoryName,
+        count: group.count,
+        zones: group.zones.map(zone => [
+          zone.heading,
+          zone.rows.map(row => [row.value, row.edit]),
+        ]),
+      }))
+    ).toEqual([
+      {
+        category: "Primera",
+        count: 1,
+        zones: [
+          [
+            undefined,
+            [
+              [
+                "Ana Díaz / Beto Paz",
+                { kind: "link", href: "/admin/torneos/t/parejas/3" },
+              ],
+            ],
+          ],
+        ],
+      },
+      {
+        category: "Tercera",
+        count: 3,
+        zones: [
+          [
+            "Zona A",
+            [
+              [
+                "Caro Sosa / Beto Paz",
+                { kind: "link", href: "/admin/torneos/t/parejas/2" },
+              ],
+            ],
+          ],
+          [
+            "Zona B",
+            [
+              [
+                "Eva Ruiz / Dani Gil",
+                { kind: "link", href: "/admin/torneos/t/parejas/1" },
+              ],
+            ],
+          ],
+          [
+            "Sin zona",
+            [
+              [
+                "Ana Díaz / Eva Ruiz",
+                { kind: "link", href: "/admin/torneos/t/parejas/4" },
+              ],
+            ],
+          ],
+        ],
+      },
+    ]);
+  });
+
+  it("shows no Agregar pareja and no Editar in a finished tournament", () => {
+    const section = pairsSection(
+      tournament({ status: "finished" }),
+      [storedPair(1, "ana-diaz", "beto-paz")],
+      FAKE_CATEGORIES,
+      {
+        add: { state: "disabled", reason: PERMISSION_REASONS.finished },
+        edit: { state: "disabled", reason: PERMISSION_REASONS.finished },
+      }
+    );
+
+    expect(section.add).toEqual({ kind: "none" });
+    expect(section.groups[0].zones[0].rows[0].edit).toEqual({ kind: "none" });
+  });
+});
+
+describe("the tournament screen with pairs", () => {
+  it("lists the pairs and, after adding one, offers to add another in that category", async () => {
+    const { options } = setup([storedPair(1, "ana-diaz", "beto-paz")]);
+
+    const result = await tournamentPage(
+      options(get("/admin/torneos/t?pareja=agregada&categoria=tercera"))
+    );
+
+    if (result.kind !== "render" || "failure" in result.view)
+      throw new Error("expected the screen");
+    expect(result.view.notice).toBe("pair-added");
+    expect(result.view.addAnother).toEqual({
+      href: "/admin/torneos/t/parejas/nueva?categoria=tercera",
+      categoryName: "Tercera",
+    });
+    expect(result.view.pairs.groups[0].zones[0].rows[0].value).toBe(
+      "Ana Díaz / Beto Paz"
+    );
+  });
+
+  it("answers 503 with a way to retry when the pairs cannot be read", async () => {
+    const { store, options, logs } = setup();
+    store.state.fails = true;
+
+    await expect(
+      tournamentPage(options(get("/admin/torneos/t")))
+    ).resolves.toEqual({
+      kind: "render",
+      status: 503,
+      view: { failure: "load" },
+    });
+    expect(logs.join()).not.toContain("network");
+  });
+});
+
+describe("newPairPage", () => {
+  it("asks for the category first, with how many pairs each has", async () => {
+    const { options } = setup([storedPair(1, "ana-diaz", "beto-paz")]);
+
+    const result = await newPairPage(options(get(NEW)));
+
+    expect(result).toMatchObject({
+      kind: "render",
+      status: 200,
+      view: {
+        step: "choose-category",
+        categories: [
+          { id: "primera", count: 0, href: `${NEW}?categoria=primera` },
+          { id: "segunda", count: 0 },
+          { id: "tercera", name: "Tercera", count: 1 },
+        ],
+      },
+    });
+  });
+
+  it("does not offer a player already paired in the category, and does offer them in another", async () => {
+    const { options } = setup([storedPair(1, "ana-diaz", "beto-paz")]);
+
+    const tercera = formOf(
+      await newPairPage(options(get(`${NEW}?categoria=tercera`)))
+    );
+    const primera = formOf(
+      await newPairPage(options(get(`${NEW}?categoria=primera`)))
+    );
+
+    expect(tercera.categoryName).toBe("Tercera");
+    expect(tercera.players).toEqual(["Caro Sosa", "Dani Gil", "Eva Ruiz"]);
+    expect(primera.players).toEqual([
+      "Ana Díaz",
+      "Beto Paz",
+      "Caro Sosa",
+      "Dani Gil",
+      "Eva Ruiz",
+    ]);
+  });
+
+  it("adds a pair and goes back to the screen, ready to add another", async () => {
+    const { store, options } = setup();
+
+    const result = await newPairPage(
+      options(post(NEW, pairFields("ana díaz", "Beto Paz", { zone: "a" })))
+    );
+
+    expect(result).toEqual({
+      kind: "redirect",
+      location: "/admin/torneos/t?pareja=agregada&categoria=tercera#parejas",
+    });
+    expect(store.rows).toEqual([
+      storedPair(1, "ana-diaz", "beto-paz", { zone: "A" }),
+    ]);
+  });
+
+  it.each([
+    [
+      "the same two players in reverse order",
+      pairFields("Beto Paz", "Ana Díaz"),
+      { field: "player1", message: PAIR_MESSAGES.pairTaken("Tercera") },
+    ],
+    [
+      "the same player twice",
+      pairFields("Eva Ruiz", "Eva Ruiz"),
+      { field: "player2", message: PAIR_MESSAGES.samePlayer },
+    ],
+    [
+      "an already-paired player",
+      pairFields("Eva Ruiz", "Ana Díaz"),
+      {
+        field: "player2",
+        message: PAIR_MESSAGES.playerTaken("Ana Díaz", "Tercera"),
+      },
+    ],
+    [
+      "a player not in the registry",
+      pairFields("Eva Ruiz", "Nadie Nunca"),
+      { field: "player2", message: PAIR_MESSAGES.playerUnknown("Nadie Nunca") },
+    ],
+  ])(
+    "refuses %s sent straight to the handler, with a plain message, and writes nothing",
+    async (_, fields, error) => {
+      const { store, options } = setup([storedPair(1, "ana-diaz", "beto-paz")]);
+
+      const result = await newPairPage(options(post(NEW, fields)));
+
+      expect(result).toMatchObject({ kind: "render", status: 422 });
+      expect(formOf(result).errors).toEqual([error]);
+      expect(formOf(result).values).toEqual(fields);
+      expect(writes(store.calls)).toEqual([]);
+    }
+  );
+
+  it("shows the category list again when the posted category is unknown", async () => {
+    const { store, options } = setup();
+
+    const result = await newPairPage(
+      options(
+        post(NEW, pairFields("Ana Díaz", "Beto Paz", { categoryId: "x" }))
+      )
+    );
+
+    expect(result).toMatchObject({
+      kind: "render",
+      status: 422,
+      view: { step: "choose-category", error: PAIR_MESSAGES.categoryUnknown },
+    });
+    expect(writes(store.calls)).toEqual([]);
+  });
+
+  it("shows a store refusal as the same plain message, after reading the pairs again", async () => {
+    const { store, options } = setup();
+    // Someone paired Ana in Tercera between the check and the write.
+    store.state.answer = "conflict";
+    store.state.meanwhile = storedPair(9, "ana-diaz", "caro-sosa");
+
+    const result = await newPairPage(
+      options(post(NEW, pairFields("Ana Díaz", "Beto Paz")))
+    );
+
+    expect(result).toMatchObject({ kind: "render", status: 409 });
+    expect(formOf(result).errors).toEqual([
+      {
+        field: "player1",
+        message: PAIR_MESSAGES.playerTaken("Ana Díaz", "Tercera"),
+      },
+    ]);
+    expect(formOf(result).failure).toBeUndefined();
+  });
+
+  it("shows the plain conflict message when the checks find nothing", async () => {
+    const { store, options } = setup();
+    store.state.answer = "conflict";
+
+    const result = await newPairPage(
+      options(post(NEW, pairFields("Ana Díaz", "Beto Paz")))
+    );
+
+    expect(formOf(result).failure).toBe("conflict");
+    expect(PAIR_FAILURES.conflict).not.toMatch(/constraint|D1|SQL/i);
+  });
+
+  it("says the tournament changed when it finished before the write", async () => {
+    const { store, options } = setup();
+    store.state.answer = "not-editable";
+
+    const result = await newPairPage(
+      options(post(NEW, pairFields("Ana Díaz", "Beto Paz")))
+    );
+
+    expect(result).toMatchObject({ kind: "render", status: 409 });
+    expect(formOf(result).failure).toBe("changed");
+  });
+
+  it("keeps the form and answers 503 when the write fails, logging no details", async () => {
+    const { store, options, logs } = setup();
+    const request = options(post(NEW, pairFields("Ana Díaz", "Beto Paz")));
+    // Reads work; only the write loses the connection.
+    const failing = {
+      ...request,
+      pairs: {
+        ...store.repository,
+        create: async () => {
+          throw new Error("D1_ERROR: network connection lost");
+        },
+      },
+    };
+
+    const result = await newPairPage(failing);
+
+    expect(result).toMatchObject({ kind: "render", status: 503 });
+    expect(formOf(result).failure).toBe("save");
+    expect(logs.join()).not.toContain("network");
+  });
+
+  it("refuses a finished tournament with the reason, reading no pairs", async () => {
+    const { store, options } = setup([], tournament({ status: "finished" }));
+
+    await expect(newPairPage(options(get(NEW)))).resolves.toMatchObject({
+      kind: "render",
+      status: 409,
+      view: { refused: PERMISSION_REASONS.finished },
+    });
+    expect(store.calls).toEqual([]);
+  });
+
+  it("answers 404 for an unknown tournament", async () => {
+    const { options } = setup();
+
+    await expect(
+      newPairPage({ ...options(get(NEW)), slug: "otro" })
+    ).resolves.toEqual({ kind: "not-found" });
+  });
+});
+
+describe("editPairPage", () => {
+  const EDIT = "/admin/torneos/t/parejas/1";
+
+  it("fills the form with the pair, offering its own players back", async () => {
+    const { options } = setup([
+      storedPair(1, "ana-diaz", "beto-paz", { zone: "A" }),
+      storedPair(2, "caro-sosa", "dani-gil"),
+    ]);
+
+    const view = formOf(await editPairPage(options(get(EDIT), "1")));
+
+    expect(view.values).toEqual({
+      categoryId: "tercera",
+      player1: "Ana Díaz",
+      player2: "Beto Paz",
+      zone: "A",
+    });
+    expect(view.players).toEqual(["Ana Díaz", "Beto Paz", "Eva Ruiz"]);
+    expect(view.categoryLocked).toBeUndefined();
+  });
+
+  it("changes the players of a pair used by a match", async () => {
+    const { store, options } = setup([
+      storedPair(1, "ana-diaz", "beto-paz", { usedByMatches: true }),
+    ]);
+
+    const result = await editPairPage(
+      options(post(EDIT, pairFields("Ana Díaz", "Eva Ruiz")), "1")
+    );
+
+    expect(result).toEqual({
+      kind: "redirect",
+      location: "/admin/torneos/t?pareja=guardada#parejas",
+    });
+    expect(store.rows[0].player2.slug).toBe("eva-ruiz");
+  });
+
+  it("refuses to change the category of a pair used by a match", async () => {
+    const { store, options } = setup([
+      storedPair(1, "ana-diaz", "beto-paz", { usedByMatches: true }),
+    ]);
+
+    const form = formOf(await editPairPage(options(get(EDIT), "1")));
+    const result = await editPairPage(
+      options(
+        post(
+          EDIT,
+          pairFields("Ana Díaz", "Beto Paz", { categoryId: "primera" })
+        ),
+        "1"
+      )
+    );
+
+    expect(form.categoryLocked).toBe(PAIR_MESSAGES.categoryUsedByMatches);
+    expect(result).toMatchObject({ kind: "render", status: 422 });
+    expect(formOf(result).errors).toEqual([
+      { field: "categoryId", message: PAIR_MESSAGES.categoryUsedByMatches },
+    ]);
+    expect(writes(store.calls)).toEqual([]);
+  });
+
+  it("changes the category of a pair no match uses", async () => {
+    const { store, options } = setup([storedPair(1, "ana-diaz", "beto-paz")]);
+
+    await editPairPage(
+      options(
+        post(
+          EDIT,
+          pairFields("Ana Díaz", "Beto Paz", { categoryId: "primera" })
+        ),
+        "1"
+      )
+    );
+
+    expect(store.rows[0].categoryId).toBe("primera");
+  });
+
+  it.each(["9", "abc", "1.5", "", undefined])(
+    "answers 404 for the pair %j",
+    async pairId => {
+      const { options } = setup([storedPair(1, "ana-diaz", "beto-paz")]);
+
+      await expect(editPairPage(options(get(EDIT), pairId))).resolves.toEqual({
+        kind: "not-found",
+      });
+    }
+  );
+});
+
+describe("the pair pages as an operator (until issue 26)", () => {
+  it.each([
+    ["newPairPage", newPairPage],
+    ["editPairPage", editPairPage],
+  ] as const)(
+    "%s is forbidden on GET and POST before anything is read or written",
+    async (_, handler) => {
+      for (const request of [
+        get(NEW),
+        post(NEW, pairFields("Ana Díaz", "Beto Paz")),
+      ]) {
+        const { store, options, tournamentCalls } = setup([
+          storedPair(1, "caro-sosa", "dani-gil"),
+        ]);
+
+        const result = await handler({
+          ...options(request, "1"),
+          panel: operator,
+        });
+
+        expect(result).toEqual({ kind: "forbidden" });
+        expect(store.calls).toEqual([]);
+        expect(tournamentCalls).toEqual([]);
+      }
+    }
+  );
+});

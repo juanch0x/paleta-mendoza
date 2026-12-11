@@ -16,8 +16,11 @@ import {
   type TournamentFieldError,
 } from "../../domain/tournament-validation";
 import type {
+  Category,
   Club,
   ClubRepository,
+  PairAdminEntry,
+  PairAdminRepository,
   TournamentAdminRecord,
   TournamentAdminRepository,
   TournamentListEntry,
@@ -33,6 +36,14 @@ import {
 } from "../access/permissions";
 import type { SignedInUser } from "../auth/session";
 import { rowEdit, type EditableRowModel } from "./editable-row";
+import {
+  editPairPage,
+  newPairPage,
+  newPairPath,
+  pairActionsFor,
+  pairsSection,
+  type PairsSection,
+} from "./tournament-pairs";
 
 // Request handling for the tournament pages of the panel
 // (src/pages/admin/torneos/). Every handler first asks the permission helper
@@ -72,13 +83,13 @@ export type PageResult<View> =
   | { kind: "not-found" }
   | { kind: "forbidden" };
 
-type Logger = (message: string) => void;
+export type Logger = (message: string) => void;
 
 // eslint-disable-next-line no-console -- server log, read in Workers Logs
-const defaultLog: Logger = message => console.error(message);
+export const defaultLog: Logger = message => console.error(message);
 
 /** Logs a failure without its message, which may hold data or internals. */
-function logFailure(log: Logger, action: string, error: unknown) {
+export function logFailure(log: Logger, action: string, error: unknown) {
   log(
     `Tournaments admin: ${action} failed (${error instanceof Error ? error.name : "unknown error"}).`
   );
@@ -91,13 +102,16 @@ export type TournamentPageOptions = {
   request: Request;
   /** The `[slug]` route parameter, on the pages of one tournament. */
   slug?: string;
+  /** The `[pair]` route parameter, on the page of one pair. */
+  pairId?: string;
   tournaments: TournamentAdminRepository;
   clubs: Pick<ClubRepository, "list">;
+  pairs: PairAdminRepository;
   log?: Logger;
 };
 
 /** Whether the panel user may do `action`; no user is never allowed. */
-function permissionFor(
+export function permissionFor(
   panel: Panel | undefined,
   action: PanelAction,
   tournament?: TournamentAdminRecord
@@ -117,10 +131,13 @@ function permissionFor(
   );
 }
 
-const isPost = (request: Request) => request.method.toUpperCase() === "POST";
+export const isPost = (request: Request) =>
+  request.method.toUpperCase() === "POST";
 
 /** The posted form, or an empty one when the body is not a form. */
-async function readForm(request: Request): Promise<(name: string) => string> {
+export async function readForm(
+  request: Request
+): Promise<(name: string) => string> {
   let form: FormData | undefined;
   try {
     form = await request.formData();
@@ -331,16 +348,45 @@ export type TournamentView =
   | {
       tournament: TournamentAdminRecord;
       screen: TournamentScreen;
+      /** The pairs, by category and zone (issue 22). */
+      pairs: PairsSection;
       /** The confirmation after a create or a save, if any. */
-      notice?: "created" | "details" | "scoring";
+      notice?: TournamentNotice;
+      /**
+       * After adding a pair: a link to add another in the same category,
+       * when adding is still allowed.
+       */
+      addAnother?: { href: string; categoryName: string };
     }
   | { failure: "load" };
+
+export type TournamentNotice =
+  | "created"
+  | "details"
+  | "scoring"
+  | "pair-added"
+  | "pair-saved";
 
 const NOTICES = {
   creado: "created",
   guardado: "details",
   puntuacion: "scoring",
 } as const;
+
+const PAIR_NOTICES: Record<string, TournamentNotice> = {
+  agregada: "pair-added",
+  guardada: "pair-saved",
+};
+
+/** The notice a screen URL asks for, if any. */
+function noticeOf(query: URLSearchParams): TournamentNotice | undefined {
+  const pair = PAIR_NOTICES[query.get("pareja") ?? ""];
+  if (pair) return pair;
+  const key = (Object.keys(NOTICES) as (keyof typeof NOTICES)[]).find(key =>
+    query.has(key)
+  );
+  return key && NOTICES[key];
+}
 
 /** What the screen shows of the action, with its permission. */
 function actionsFor(
@@ -402,7 +448,7 @@ export function tournamentScreen(
  * Loads the tournament of the URL: `found`, or the page's answer when it is
  * not there (404) or could not be read (503, with a way to retry).
  */
-async function loadTournament(
+export async function loadTournament(
   options: TournamentPageOptions,
   action: string
 ): Promise<
@@ -420,7 +466,10 @@ async function loadTournament(
   }
 }
 
-/** A tournament's screen: name, club, status, scoring and its actions. */
+/**
+ * A tournament's screen: name, club, status, scoring, its pairs and its
+ * actions.
+ */
 export async function tournamentPage(
   options: TournamentPageOptions
 ): Promise<PageResult<TournamentView>> {
@@ -432,17 +481,45 @@ export async function tournamentPage(
   const loaded = await loadTournament(options, "screen (loading)");
   if (!loaded.found) return loaded.answer;
   const tournament = loaded.found;
+
+  let pairs: PairAdminEntry[];
+  let categories: Category[];
+  try {
+    [pairs, categories] = await Promise.all([
+      options.pairs.list(tournament.slug),
+      options.pairs.categories(),
+    ]);
+  } catch (error) {
+    logFailure(options.log ?? defaultLog, "screen (reading pairs)", error);
+    return { kind: "render", status: 503, view: { failure: "load" } };
+  }
+
   const query = new URL(options.request.url).searchParams;
-  const notice = (Object.keys(NOTICES) as (keyof typeof NOTICES)[]).find(key =>
-    query.has(key)
+  const notice = noticeOf(query);
+  const section = pairsSection(
+    tournament,
+    pairs,
+    categories,
+    pairActionsFor(panel, tournament)
   );
+  const anotherIn =
+    notice === "pair-added" && section.add.kind === "link"
+      ? categories.find(c => c.id === query.get("categoria"))
+      : undefined;
   return {
     kind: "render",
     status: 200,
     view: {
       tournament,
       screen: tournamentScreen(tournament, actionsFor(panel, tournament)),
-      notice: notice && NOTICES[notice],
+      pairs: section,
+      notice,
+      ...(anotherIn && {
+        addAnother: {
+          href: newPairPath(tournament.slug, anotherIn.id),
+          categoryName: anotherIn.name,
+        },
+      }),
     },
   };
 }
@@ -648,6 +725,8 @@ export const TOURNAMENT_ROUTE_HANDLERS = {
   "/admin/torneos/[slug]": tournamentPage,
   "/admin/torneos/[slug]/editar": editTournamentDetailsPage,
   "/admin/torneos/[slug]/puntuacion": editTournamentScoringPage,
+  "/admin/torneos/[slug]/parejas/nueva": newPairPage,
+  "/admin/torneos/[slug]/parejas/[pair]": editPairPage,
 } as const satisfies Record<
   string,
   (options: TournamentPageOptions) => Promise<PageResult<unknown>>

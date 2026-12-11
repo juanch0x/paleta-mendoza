@@ -1,0 +1,508 @@
+import {
+  checkPair,
+  pairName,
+  playerLabels,
+  selectablePlayers,
+  PAIR_MESSAGES,
+  type ExistingPair,
+  type PairField,
+  type PairFieldError,
+  type PairFormInput,
+  type PairState,
+} from "../../domain/pair-validation";
+import type {
+  Category,
+  PairAdminEntry,
+  PairPlayerOption,
+  TournamentAdminRecord,
+} from "../../data/repositories/types";
+import {
+  buttonState,
+  tournamentLock,
+  type ButtonState,
+} from "../access/permissions";
+import { rowEdit, type EditableRowModel, type RowEdit } from "./editable-row";
+import {
+  defaultLog,
+  isPost,
+  loadTournament,
+  logFailure,
+  permissionFor,
+  readForm,
+  tournamentPath,
+  type PageResult,
+  type Panel,
+  type TournamentPageOptions,
+} from "./tournaments";
+
+// The pairs of a tournament (issue 22): the section of the tournament
+// screen that lists them, and the pages that add and edit one. Every check
+// is a pure function of src/domain/pair-validation.ts, shared with a future
+// bulk loader; the store repeats the rules as its last guard, and a store
+// refusal is shown as the same plain message, never as a raw error. Pairs
+// are never deleted here. Only the admin until issue 26.
+
+export const newPairPath = (slug: string, categoryId?: string) =>
+  `${tournamentPath(slug)}/parejas/nueva${
+    categoryId ? `?categoria=${encodeURIComponent(categoryId)}` : ""
+  }`;
+export const editPairPath = (slug: string, id: number | string) =>
+  `${tournamentPath(slug)}/parejas/${encodeURIComponent(String(id))}`;
+
+export const PAIR_FAILURES = {
+  load: "No pudimos cargar las parejas. Revisá tu conexión y volvé a intentar.",
+  save: "No pudimos guardar. Lo que escribiste sigue en el formulario: revisá tu conexión y volvé a tocar el botón para guardar.",
+  changed:
+    "El torneo o la pareja cambiaron mientras la editabas (por ejemplo, el torneo terminó o la pareja ya juega un partido). No se guardó nada: volvé al torneo para ver cómo quedó.",
+  conflict:
+    "Esa pareja choca con otra que se cargó recién. No se guardó nada: volvé al torneo para ver las parejas cargadas.",
+} as const;
+
+/** A pair as the domain checks it: its players by slug. */
+const existingOf = (pair: PairAdminEntry): ExistingPair => ({
+  id: pair.id,
+  categoryId: pair.categoryId,
+  zone: pair.zone,
+  player1: pair.player1.slug,
+  player2: pair.player2.slug,
+  usedByMatches: pair.usedByMatches,
+});
+
+// ---------------------------------------------------------------- section
+
+/** One zone of a category: its pairs as rows, by name. */
+export type PairZoneGroup = {
+  /** "Zona A" or "Sin zona"; absent when no pair of the category has a zone. */
+  heading?: string;
+  rows: EditableRowModel[];
+};
+
+/** The pairs of one category, by zone. */
+export type PairCategoryGroup = {
+  categoryId: string;
+  categoryName: string;
+  count: number;
+  zones: PairZoneGroup[];
+};
+
+/**
+ * The pairs section of the tournament screen. `add` follows the refined
+ * button rule: no "Agregar pareja" when the whole tournament is locked
+ * (the screen shows the lock once at the top) or the role can never add.
+ */
+export type PairsSection = {
+  add: RowEdit;
+  groups: PairCategoryGroup[];
+};
+
+/** What the section shows of the pair actions. */
+export type PairActions = { add: ButtonState; edit: ButtonState };
+
+const byZone = (a: string | null, b: string | null) =>
+  a === b ? 0 : a === null ? 1 : b === null ? -1 : a.localeCompare(b);
+
+/**
+ * The pairs section's view model. Pure: the tournament, its pairs, the
+ * categories (for their names and order) and the actions.
+ */
+export function pairsSection(
+  tournament: Pick<TournamentAdminRecord, "slug" | "status">,
+  pairs: readonly PairAdminEntry[],
+  categories: readonly Category[],
+  actions: PairActions
+): PairsSection {
+  const locked =
+    tournamentLock({ ...tournament, hasResults: false }) !== undefined;
+  const order = new Map(categories.map((c, index) => [c.id, index]));
+  const nameOf = (id: string) => categories.find(c => c.id === id)?.name ?? id;
+  const categoryIds = [...new Set(pairs.map(pair => pair.categoryId))].sort(
+    (a, b) =>
+      (order.get(a) ?? Infinity) - (order.get(b) ?? Infinity) ||
+      a.localeCompare(b)
+  );
+
+  const row = (pair: PairAdminEntry): EditableRowModel => {
+    const name = pairName(pair.player1.name, pair.player2.name);
+    return {
+      id: `pair-${pair.id}`,
+      label: "",
+      value: name,
+      editName: `pareja ${name}`,
+      edit: rowEdit(
+        actions.edit,
+        editPairPath(tournament.slug, pair.id),
+        locked
+      ),
+    };
+  };
+
+  return {
+    add: rowEdit(actions.add, newPairPath(tournament.slug), locked),
+    groups: categoryIds.map(categoryId => {
+      const inCategory = pairs.filter(pair => pair.categoryId === categoryId);
+      const zoned = inCategory.some(pair => pair.zone !== null);
+      const zones = [...new Set(inCategory.map(pair => pair.zone))].sort(
+        byZone
+      );
+      return {
+        categoryId,
+        categoryName: nameOf(categoryId),
+        count: inCategory.length,
+        zones: zones.map(zone => ({
+          ...(zoned && {
+            heading: zone === null ? "Sin zona" : `Zona ${zone}`,
+          }),
+          rows: inCategory
+            .filter(pair => pair.zone === zone)
+            .map(row)
+            .sort((a, b) => a.value.localeCompare(b.value, "es")),
+        })),
+      };
+    }),
+  };
+}
+
+/** The pair actions of the panel user on this tournament, by the button rule. */
+export function pairActionsFor(
+  panel: Panel | undefined,
+  tournament: TournamentAdminRecord
+): PairActions {
+  return {
+    add: buttonState(permissionFor(panel, { type: "add-pair" }, tournament)),
+    edit: buttonState(permissionFor(panel, { type: "edit-pair" }, tournament)),
+  };
+}
+
+// ---------------------------------------------------------------- forms
+
+/** The values a pair form shows, as typed. */
+export type PairFormValues = PairFormInput;
+
+/** A category as the first step of "Agregar pareja" offers it. */
+export type CategoryChoice = {
+  id: string;
+  name: string;
+  href: string;
+  /** How many pairs the category has in this tournament. */
+  count: number;
+};
+
+/**
+ * A pair page's view.
+ * - `choose-category`: the first step of adding a pair, one link per
+ *   category (the player selector depends on it).
+ * - `form`: the pair form. `players` is what the selector offers (labels);
+ *   `categoryLocked` is the reason the category cannot change, when a match
+ *   uses the pair. `failure` as on the tournament forms.
+ * - `refused`: the action does not apply now (a finished tournament).
+ */
+export type PairPageView =
+  | {
+      step: "choose-category";
+      tournament: TournamentAdminRecord;
+      categories: CategoryChoice[];
+      /** Set when a posted category is not one of the list. */
+      error?: string;
+    }
+  | {
+      step: "form";
+      mode: "new" | "edit";
+      tournament: TournamentAdminRecord;
+      /** The edited pair's id, when editing. */
+      pairId?: number;
+      categories: { value: string; label: string }[];
+      categoryName: string;
+      categoryLocked?: string;
+      players: string[];
+      values: PairFormValues;
+      errors: PairFieldError[];
+      failure?: keyof typeof PAIR_FAILURES;
+    }
+  | { tournament: TournamentAdminRecord; refused: string }
+  | { failure: "load" };
+
+/** What the pair pages read besides the tournament, in parallel. */
+type PairData = {
+  pairs: PairAdminEntry[];
+  players: PairPlayerOption[];
+  categories: Category[];
+};
+
+async function loadPairData(options: TournamentPageOptions, slug: string) {
+  const [pairs, players, categories] = await Promise.all([
+    options.pairs.list(slug),
+    options.pairs.players(),
+    options.pairs.categories(),
+  ]);
+  return { pairs, players, categories };
+}
+
+/** The common start of a pair page: permission, tournament, refusal, data. */
+async function startPairPage(
+  options: TournamentPageOptions,
+  type: "add-pair" | "edit-pair"
+): Promise<
+  | { done: PageResult<PairPageView> }
+  | { done?: undefined; tournament: TournamentAdminRecord; data: PairData }
+> {
+  // Refused before anything is read when the role can never do it.
+  const role = permissionFor(options.panel, { type: "view-tournaments" });
+  if (!role.allowed) return { done: { kind: "forbidden" } };
+
+  const loaded = await loadTournament(options, `${type} (loading)`);
+  if (!loaded.found) return { done: loaded.answer };
+  const tournament = loaded.found;
+  const permission = permissionFor(options.panel, { type }, tournament);
+  if (!permission.allowed) {
+    if (permission.kind === "never") return { done: { kind: "forbidden" } };
+    return {
+      done: {
+        kind: "render",
+        status: 409,
+        view: { tournament, refused: permission.reason },
+      },
+    };
+  }
+
+  try {
+    return { tournament, data: await loadPairData(options, tournament.slug) };
+  } catch (error) {
+    logFailure(options.log ?? defaultLog, `${type} (reading pairs)`, error);
+    return {
+      done: { kind: "render", status: 503, view: { failure: "load" } },
+    };
+  }
+}
+
+const stateOf = (data: PairData, editing?: ExistingPair): PairState => ({
+  players: data.players,
+  categories: data.categories,
+  existingPairs: data.pairs.map(existingOf),
+  editing,
+});
+
+/** The selector's labels: the registry less the players paired in the category. */
+function offeredPlayers(
+  data: PairData,
+  categoryId: string,
+  editingId?: number
+): string[] {
+  const labels = playerLabels(data.players);
+  return selectablePlayers(
+    data.players,
+    data.pairs.map(existingOf),
+    categoryId,
+    editingId
+  ).map(player => labels.get(player.slug) ?? player.name);
+}
+
+const readPairForm = async (request: Request): Promise<PairFormValues> => {
+  const field = await readForm(request);
+  return {
+    categoryId: field("categoryId"),
+    player1: field("player1"),
+    player2: field("player2"),
+    zone: field("zone"),
+  };
+};
+
+/**
+ * The plain messages for a write the store refused: the same checks run
+ * again on what is stored now (someone saved a pair in between), or the
+ * generic conflict message when they find nothing.
+ */
+async function conflictErrors(
+  options: TournamentPageOptions,
+  tournament: TournamentAdminRecord,
+  values: PairFormValues,
+  editingId?: number
+): Promise<PairFieldError[]> {
+  try {
+    const data = await loadPairData(options, tournament.slug);
+    const editing = data.pairs.find(pair => pair.id === editingId);
+    const check = checkPair(
+      values,
+      stateOf(data, editing && existingOf(editing))
+    );
+    return check.ok ? [] : check.errors;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * "Agregar pareja": first the category (the selector depends on it), then
+ * the form; on POST, checks the pair and adds it, and goes back to the
+ * tournament screen.
+ */
+export async function newPairPage(
+  options: TournamentPageOptions
+): Promise<PageResult<PairPageView>> {
+  const { request, log = defaultLog } = options;
+  const start = await startPairPage(options, "add-pair");
+  if (start.done) return start.done;
+  const { tournament, data } = start;
+
+  const chooseCategory = (error?: string): PageResult<PairPageView> => ({
+    kind: "render",
+    status: error ? 422 : 200,
+    view: {
+      step: "choose-category",
+      tournament,
+      ...(error && { error }),
+      categories: data.categories.map(category => ({
+        id: category.id,
+        name: category.name,
+        href: newPairPath(tournament.slug, category.id),
+        count: data.pairs.filter(pair => pair.categoryId === category.id)
+          .length,
+      })),
+    },
+  });
+
+  const post = isPost(request);
+  const values: PairFormValues = post
+    ? await readPairForm(request)
+    : {
+        categoryId:
+          new URL(request.url).searchParams.get("categoria")?.trim() ?? "",
+        player1: "",
+        player2: "",
+        zone: "",
+      };
+  const category = data.categories.find(c => c.id === values.categoryId);
+  if (!category)
+    return chooseCategory(post ? PAIR_MESSAGES.categoryUnknown : undefined);
+
+  const render = (
+    status: number,
+    errors: PairFieldError[],
+    failure?: keyof typeof PAIR_FAILURES
+  ): PageResult<PairPageView> => ({
+    kind: "render",
+    status,
+    view: {
+      step: "form",
+      mode: "new",
+      tournament,
+      categories: [],
+      categoryName: category.name,
+      players: offeredPlayers(data, category.id),
+      values,
+      errors,
+      failure,
+    },
+  });
+  if (!post) return render(200, []);
+
+  const check = checkPair(values, stateOf(data));
+  if (!check.ok) return render(422, check.errors);
+
+  let outcome: "created" | "conflict" | "not-editable";
+  try {
+    outcome = await options.pairs.create({
+      tournamentSlug: tournament.slug,
+      ...check.value,
+    });
+  } catch (error) {
+    logFailure(log, "add pair", error);
+    return render(503, [], "save");
+  }
+  if (outcome === "not-editable") return render(409, [], "changed");
+  if (outcome === "conflict") {
+    const errors = await conflictErrors(options, tournament, values);
+    return render(409, errors, errors.length ? undefined : "conflict");
+  }
+  return {
+    kind: "redirect",
+    location: `${tournamentPath(tournament.slug)}?pareja=agregada&categoria=${encodeURIComponent(category.id)}#parejas`,
+  };
+}
+
+/**
+ * A pair's form: category, players and zone. The category cannot change
+ * while a match uses the pair; the players and zone can.
+ */
+export async function editPairPage(
+  options: TournamentPageOptions
+): Promise<PageResult<PairPageView>> {
+  const { request, log = defaultLog } = options;
+  const start = await startPairPage(options, "edit-pair");
+  if (start.done) return start.done;
+  const { tournament, data } = start;
+
+  const id = /^[1-9][0-9]{0,15}$/.test(options.pairId ?? "")
+    ? Number(options.pairId)
+    : undefined;
+  const pair = data.pairs.find(p => p.id === id);
+  if (!pair) return { kind: "not-found" };
+  const labels = playerLabels(data.players);
+
+  const post = isPost(request);
+  const values: PairFormValues = post
+    ? await readPairForm(request)
+    : {
+        categoryId: pair.categoryId,
+        player1: labels.get(pair.player1.slug) ?? pair.player1.name,
+        player2: labels.get(pair.player2.slug) ?? pair.player2.name,
+        zone: pair.zone ?? "",
+      };
+  const render = (
+    status: number,
+    errors: PairFieldError[],
+    failure?: keyof typeof PAIR_FAILURES
+  ): PageResult<PairPageView> => ({
+    kind: "render",
+    status,
+    view: {
+      step: "form",
+      mode: "edit",
+      tournament,
+      pairId: pair.id,
+      categories: data.categories.map(c => ({ value: c.id, label: c.name })),
+      categoryName:
+        data.categories.find(c => c.id === pair.categoryId)?.name ??
+        pair.categoryId,
+      ...(pair.usedByMatches && {
+        categoryLocked: PAIR_MESSAGES.categoryUsedByMatches,
+      }),
+      players: offeredPlayers(data, pair.categoryId, pair.id),
+      values,
+      errors,
+      failure,
+    },
+  });
+  if (!post) return render(200, []);
+
+  const check = checkPair(values, stateOf(data, existingOf(pair)));
+  if (!check.ok) return render(422, check.errors);
+
+  let outcome: "updated" | "conflict" | "not-editable";
+  try {
+    outcome = await options.pairs.update({
+      tournamentSlug: tournament.slug,
+      id: pair.id,
+      ...check.value,
+    });
+  } catch (error) {
+    logFailure(log, "edit pair", error);
+    return render(503, [], "save");
+  }
+  if (outcome === "not-editable") return render(409, [], "changed");
+  if (outcome === "conflict") {
+    const errors = await conflictErrors(options, tournament, values, pair.id);
+    return render(409, errors, errors.length ? undefined : "conflict");
+  }
+  return {
+    kind: "redirect",
+    location: `${tournamentPath(tournament.slug)}?pareja=guardada#parejas`,
+  };
+}
+
+/** The form fields, in order, for the error summary. */
+export const PAIR_FIELD_IDS: Record<PairField, string> = {
+  categoryId: "field-categoryId",
+  player1: "field-player1",
+  player2: "field-player2",
+  zone: "field-zone",
+};

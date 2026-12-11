@@ -3,6 +3,7 @@ import type { PlatformProxy } from "wrangler";
 
 import { createMigratedLocalD1 } from "../../tests/local-d1";
 import { createD1PairAdminRepository, isConstraintError } from "./d1";
+import type { PairWrite } from "./types";
 
 // Each test starts from the same tables, written with plain SQL (not through
 // the repository under test): tournament 1 is a draft with two pairs in
@@ -20,7 +21,9 @@ const RESET = [
   "INSERT INTO matches (tournament_id, category_id, stage_id, number, side_a_pair_id, side_b_pair_id) VALUES (1, 'tercera', 'final', 1, 10, NULL)",
 ];
 
-const write = (overrides: Record<string, unknown> = {}) => ({
+const write = <T extends Partial<PairWrite> & { id?: number }>(
+  overrides: T = {} as T
+): PairWrite & T => ({
   tournamentSlug: "borrador",
   categoryId: "primera",
   zone: null,

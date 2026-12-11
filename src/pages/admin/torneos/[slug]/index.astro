@@ -17,8 +17,10 @@ import {
 // issue 26) and builds the view model (`tournamentScreen`): the name with a
 // status badge and the public address, then one row per editable fact, by
 // the refined button rule (src/server/admin/editable-row.ts). Only reads:
-// the edits are on their own pages. Issues 22 to 26 add the pairs, the
-// matches and the "Acciones del torneo" block below.
+// the edits are on their own pages. Below the rows, the pairs by category
+// and zone (issue 22, `pairsSection`), with "Agregar pareja" in the
+// section heading. Issues 23 to 26 add the matches and the "Acciones del
+// torneo" block below.
 export const prerender = false;
 
 const slug = Astro.params.slug ?? "";
@@ -31,6 +33,8 @@ const NOTICE_TITLES = {
   created: "Se creó el torneo, en borrador",
   details: "Se guardaron el nombre y el club",
   scoring: "Se guardó la puntuación",
+  "pair-added": "Se agregó la pareja",
+  "pair-saved": "Se guardaron los cambios de la pareja",
 } as const;
 ---
 
@@ -91,7 +95,16 @@ const NOTICE_TITLES = {
           tone="success"
           title={NOTICE_TITLES[result.view.notice]}
           class="mt-6"
-        />
+        >
+          {result.view.addAnother && (
+            <a
+              href={result.view.addAnother.href}
+              class="text-accent inline-flex min-h-11 items-center text-lg font-semibold underline underline-offset-4"
+            >
+              Agregar otra pareja en {result.view.addAnother.categoryName}
+            </a>
+          )}
+        </Alert>
       )}
 
       {result.view.screen.lockNotice && (
@@ -111,7 +124,65 @@ const NOTICE_TITLES = {
         ))}
       </ul>
 
-      {/* Issues 22 (pairs), 23 (matches) and 25-26 ("Acciones del torneo") go here. */}
+      <section id="parejas" class="mt-10" aria-labelledby="parejas-title">
+        <div class="flex items-center gap-3">
+          <h2 id="parejas-title" class="flex-1 text-2xl font-semibold">
+            Parejas
+          </h2>
+          {result.view.pairs.add.kind === "link" && (
+            <a
+              href={result.view.pairs.add.href}
+              class="text-accent hover:bg-muted inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-3 text-lg font-semibold underline-offset-4 hover:underline"
+            >
+              <span aria-hidden="true" class="text-2xl leading-none">
+                +
+              </span>
+              Agregar pareja
+            </a>
+          )}
+        </div>
+
+        {result.view.pairs.groups.length === 0 ? (
+          <p class="text-foreground/75 mt-3 text-lg">
+            Todavía no hay parejas cargadas.
+          </p>
+        ) : (
+          result.view.pairs.groups.map(group => (
+            <div class="mt-6">
+              <h3 class="text-xl font-semibold">
+                {group.categoryName}
+                <span class="text-foreground/75 text-base font-normal">
+                  {" "}
+                  · {group.count === 1 ? "1 pareja" : `${group.count} parejas`}
+                </span>
+              </h3>
+              {group.zones.map(zone => (
+                <>
+                  {zone.heading && (
+                    <h4 class="text-foreground/75 mt-3 text-base font-semibold">
+                      {zone.heading}
+                    </h4>
+                  )}
+                  <ul
+                    class="border-border divide-border mt-2 divide-y-2 rounded-lg border-2"
+                    aria-label={
+                      zone.heading
+                        ? `${group.categoryName}, ${zone.heading}`
+                        : group.categoryName
+                    }
+                  >
+                    {zone.rows.map(row => (
+                      <EditableRow row={row} />
+                    ))}
+                  </ul>
+                </>
+              ))}
+            </div>
+          ))
+        )}
+      </section>
+
+      {/* Issues 23 (matches) and 25-26 ("Acciones del torneo") go here. */}
     </AdminLayout>
   )
 }

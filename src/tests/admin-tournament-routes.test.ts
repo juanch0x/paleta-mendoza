@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import type { TournamentAdminRepository } from "../data/repositories/types";
+import type {
+  PairAdminRepository,
+  TournamentAdminRepository,
+} from "../data/repositories/types";
 import { RESERVED_TOURNAMENT_SLUGS } from "../domain/tournament-validation";
 import {
   tournamentRoute,
@@ -79,6 +82,13 @@ function recordingRepositories() {
     updateDetails: record("updateDetails"),
     updateScoring: record("updateScoring"),
   };
+  const pairs: PairAdminRepository = {
+    list: record("pairs.list"),
+    players: record("pairs.players"),
+    categories: record("pairs.categories"),
+    create: record("pairs.create"),
+    update: record("pairs.update"),
+  };
   const repositories: RouteRepositories = {
     async tournaments() {
       calls.push("tournaments()");
@@ -88,12 +98,16 @@ function recordingRepositories() {
       calls.push("clubs()");
       return { list: record("clubs.list") };
     },
+    async pairs() {
+      calls.push("pairs()");
+      return pairs;
+    },
   };
   return { repositories, calls };
 }
 
 describe("tournament routes", () => {
-  it("finds the tournament pages of issue 21", () => {
+  it("finds the tournament pages of issues 21 and 22", () => {
     expect(routes.map(r => r.route)).toEqual(
       expect.arrayContaining([
         "/admin/torneos",
@@ -101,6 +115,8 @@ describe("tournament routes", () => {
         "/admin/torneos/[slug]",
         "/admin/torneos/[slug]/editar",
         "/admin/torneos/[slug]/puntuacion",
+        "/admin/torneos/[slug]/parejas/nueva",
+        "/admin/torneos/[slug]/parejas/[pair]",
       ])
     );
   });
@@ -159,7 +175,7 @@ describe("tournament routes", () => {
       "refuses an operator on %s with a 403 before any repository exists",
       async method => {
         const { repositories, calls } = recordingRepositories();
-        const path = route.replace("[slug]", "x");
+        const path = route.replace("[slug]", "x").replace("[pair]", "1");
 
         const outcome = await tournamentRoute(
           {
@@ -167,10 +183,16 @@ describe("tournament routes", () => {
             request: new Request(`https://paleta.example.com${path}`, {
               method,
               ...(method === "POST" && {
-                body: new URLSearchParams({ name: "x", clubId: "regatas" }),
+                body: new URLSearchParams({
+                  name: "x",
+                  clubId: "regatas",
+                  categoryId: "tercera",
+                  player1: "Ana Díaz",
+                  player2: "Beto Paz",
+                }),
               }),
             }),
-            params: { slug: "x" },
+            params: { slug: "x", pair: "1" },
           },
           handler,
           repositories
