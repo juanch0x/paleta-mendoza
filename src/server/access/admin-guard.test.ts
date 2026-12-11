@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import type { SessionLookup } from "../auth/session";
-import { OPERATOR_HOME_PATH } from "../auth/paths";
 import {
   adminAccess,
   adminRouteKind,
   isLoginRoute,
   isOperatorRoute,
+  panelRouteAccess,
+  panelSectionOf,
 } from "./admin-guard";
+import { PERMISSION_REASONS } from "./permissions";
 
 describe("adminRouteKind", () => {
   it.each([
@@ -62,7 +64,7 @@ describe("isLoginRoute", () => {
 
 describe("isOperatorRoute", () => {
   it.each([
-    OPERATOR_HOME_PATH,
+    "/operador",
     "/operador/",
     "/Operador",
     "//operador",
@@ -99,7 +101,7 @@ describe("adminAccess", () => {
     });
   });
 
-  it("tells an operator apart, so they can be sent to their own page", () => {
+  it("tells an operator apart, so the panel can check their sections", () => {
     expect(adminAccess(signedIn("user"))).toEqual({
       status: "operator",
       user: user("user"),
@@ -123,5 +125,89 @@ describe("adminAccess", () => {
     expect(adminAccess({ status: "misconfigured" })).toEqual({
       status: "misconfigured",
     });
+  });
+});
+
+describe("panelSectionOf", () => {
+  it.each([
+    ["/admin", "home"],
+    ["/admin/", "home"],
+    ["/Admin", "home"],
+    ["/admin/torneos", "tournaments"],
+    ["/admin/torneos/clausura-2027/partidos", "tournaments"],
+    ["/admin/clubes", "clubs"],
+    ["/admin/clubes/[id]/editar", "clubs"],
+    ["/admin/jugadores/nuevo", "players"],
+    ["/ADMIN/Jugadores/agustin-flores/editar", "players"],
+    ["/admin/operadores", "operators"],
+    ["/admin/operadores/[id]/enlace-nuevo", "operators"],
+    ["//admin//operadores", "operators"],
+    ["/%61dmin/%63lubes", "clubs"],
+    ["/api/admin/torneos", "tournaments"],
+    ["/api/admin/torneos/clausura-2027", "tournaments"],
+    ["/api/admin/clubes", "clubs"],
+  ])("puts %s in the %s section", (path, section) => {
+    expect(panelSectionOf(path)).toBe(section);
+  });
+
+  it.each([
+    "/admin/[...path]",
+    "/admin/otra-cosa",
+    "/admin/torneosx",
+    "/api/admin",
+    "/api/admin/[...path]",
+    "/api/admin/clubs",
+    "/torneos",
+  ])("puts %s in no section", path => {
+    expect(panelSectionOf(path)).toBeUndefined();
+  });
+});
+
+describe("panelRouteAccess", () => {
+  const admin = { role: "admin" };
+  const operator = { role: "user" };
+  const refused = {
+    allowed: false,
+    kind: "never",
+    reason: PERMISSION_REASONS.adminOnly,
+  };
+
+  it.each([
+    ["/admin"],
+    ["/admin/clubes"],
+    ["/admin/[...path]", "/admin/no-existe"],
+    ["/api/admin/[...path]", "/api/admin/clubs"],
+  ])("lets the admin open %s", (...paths) => {
+    expect(panelRouteAccess(admin, paths)).toEqual({ allowed: true });
+  });
+
+  it.each([["/admin"], ["/admin/torneos"], ["/api/admin/torneos/x"]])(
+    "lets an operator open %s",
+    (...paths) => {
+      expect(panelRouteAccess(operator, paths)).toEqual({ allowed: true });
+    }
+  );
+
+  it.each([
+    ["/admin/clubes"],
+    ["/admin/jugadores/[slug]/editar", "/admin/jugadores/a/editar"],
+    ["/admin/operadores/nuevo"],
+    ["/admin/[...path]", "/admin/no-existe"],
+    ["/api/admin/[...path]", "/api/admin/operators"],
+  ])("refuses an operator on %s", (...paths) => {
+    expect(panelRouteAccess(operator, paths)).toEqual(refused);
+  });
+
+  it("refuses an operator when any spelling of the route is admin only", () => {
+    expect(
+      panelRouteAccess(operator, ["/admin/[...path]", "/admin/torneos"])
+    ).toEqual(refused);
+    expect(
+      panelRouteAccess(operator, ["/admin/torneos", "/admin/clubes"])
+    ).toEqual(refused);
+  });
+
+  it("refuses when there is no route to check", () => {
+    expect(panelRouteAccess(admin, []).allowed).toBe(false);
   });
 });
