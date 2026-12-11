@@ -64,4 +64,13 @@
   - **Error summary:** when the category is fixed (a new pair, or a pair used by a match), the value has `tabindex="-1"` and the summary's link focuses it. The reason and the error are tied to it with `aria-describedby`.
   - **Messages without a form:** `pairProblems` (slugs, as a bulk loader passes them) says "Falta el jugador N." and "No hay ningún jugador «slug» en el registro de jugadores.". The form keeps its own messages from `readPair`, with the typed text and "elegilo de las sugerencias".
   - **Accepted as is:** when an edit changes the category and the players together, the player suggestions still follow the pair's original category. The server checks the result against the new one, so a clash is refused with its plain message.
+- 2026-12-11 (agent, owner decision): changing the players of a pair whose matches have results is allowed after a confirmation (spec, phase 4 decisions).
+  - **Decision function:** `playersChangeToConfirm(pair, input, confirmed)` in `src/domain/pair-validation.ts` returns the result count to confirm, or `undefined` when the save may go ahead. A save goes ahead when the same two players stay (in either order), when no match has a result, or when the confirmed count equals the current one. `resultsMoveWarning(count)` gives the copy.
+  - **Data:** `PairAdminEntry.resultCount` counts the matches with `sets` set on either side. When the players change, `update` takes `expectedResults`, and the `UPDATE` holds only while that count still holds.
+  - **Flow:** `editPairPage` handles the edit.
+    - A first POST with new players on a pair with results answers 409 with the warning and the typed values, and writes nothing.
+    - The form posts the hidden `confirmarResultados=<count>`, and its button reads "Sí, cambiar los jugadores". "Cancelar" goes back to the tournament.
+    - If the confirmed count is stale, or a result lands between the check and the write, the warning comes back with the new count.
+    - Zone-only edits and a swap of the same two players never ask.
+  - **Hand check on `astro dev` (local D1, curl):** a pair with 1 result got the warning, and its player was not changed until the confirmation, which then saved it. After a second result was inserted by SQL, a confirmation for 1 got the warning again for 2 partidos and wrote nothing. A zone-only edit saved without asking.
 
