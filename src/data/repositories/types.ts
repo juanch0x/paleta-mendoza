@@ -339,8 +339,15 @@ export type PairWrite = {
  * uses the pair) is `"conflict"`, never a raw error.
  */
 export interface PairAdminRepository {
-  /** The pairs of the tournament with this slug, in creation order. */
-  list(tournamentSlug: string): Promise<PairAdminEntry[]>;
+  /**
+   * The pairs of the tournament with this slug, in creation order; only
+   * those of `categoryId` when given.
+   */
+  list(tournamentSlug: string, categoryId?: string): Promise<PairAdminEntry[]>;
+  /** How many pairs each category of the tournament has; absent is none. */
+  categoryCounts(
+    tournamentSlug: string
+  ): Promise<{ categoryId: string; count: number }[]>;
   /** Every registry player, by name (Spanish collation). */
   players(): Promise<PairPlayerOption[]>;
   /** The official categories, highest first. */

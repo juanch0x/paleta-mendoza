@@ -77,6 +77,24 @@ describe("D1 PairAdminRepository", () => {
     ]);
   });
 
+  it("lists only one category's pairs when asked, and counts pairs per category", async () => {
+    await proxy.env.DB.prepare(
+      "INSERT INTO pairs (id, tournament_id, category_id, player_1_id, player_2_id) VALUES (13, 1, 'primera', 1, 5)"
+    ).run();
+
+    await expect(
+      repository().list("borrador", "primera")
+    ).resolves.toMatchObject([{ id: 13, categoryId: "primera" }]);
+    const counts = await repository().categoryCounts("borrador");
+    expect(
+      [...counts].sort((a, b) => a.categoryId.localeCompare(b.categoryId))
+    ).toEqual([
+      { categoryId: "primera", count: 1 },
+      { categoryId: "tercera", count: 2 },
+    ]);
+    await expect(repository().categoryCounts("nada")).resolves.toEqual([]);
+  });
+
   it("lists the registry by name, with the club when the player has one", async () => {
     const players = await repository().players();
     expect(players[0]).toEqual({

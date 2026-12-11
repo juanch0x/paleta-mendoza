@@ -355,7 +355,7 @@ export function createD1PairAdminRepository(
   }
 
   return {
-    async list(tournamentSlug) {
+    async list(tournamentSlug, categoryId) {
       const rows = await db
         .select({
           id: pairs.id,
@@ -372,7 +372,14 @@ export function createD1PairAdminRepository(
         .innerJoin(tournaments, eq(tournaments.id, pairs.tournamentId))
         .innerJoin(player1, eq(player1.id, pairs.player1Id))
         .innerJoin(player2, eq(player2.id, pairs.player2Id))
-        .where(eq(tournaments.slug, tournamentSlug))
+        .where(
+          and(
+            eq(tournaments.slug, tournamentSlug),
+            categoryId === undefined
+              ? undefined
+              : eq(pairs.categoryId, categoryId)
+          )
+        )
         .orderBy(asc(pairs.id));
       return rows.map(row => ({
         id: row.id,
@@ -383,6 +390,17 @@ export function createD1PairAdminRepository(
         usedByMatches: Boolean(row.usedByMatches),
         resultCount: Number(row.resultCount),
       }));
+    },
+    async categoryCounts(tournamentSlug) {
+      return db
+        .select({
+          categoryId: pairs.categoryId,
+          count: sql<number>`count(*)`.mapWith(Number),
+        })
+        .from(pairs)
+        .innerJoin(tournaments, eq(tournaments.id, pairs.tournamentId))
+        .where(eq(tournaments.slug, tournamentSlug))
+        .groupBy(pairs.categoryId);
     },
     async players() {
       const rows = await db
