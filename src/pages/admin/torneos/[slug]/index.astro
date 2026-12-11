@@ -1,0 +1,117 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import EditableRow from "@/components/admin/EditableRow.astro";
+import StatusBadge from "@/components/admin/tournaments/StatusBadge.astro";
+import { tournamentRoute } from "@/server/admin/tournament-route";
+import {
+  TOURNAMENT_FAILURES,
+  TOURNAMENTS_PATH,
+  tournamentPage,
+  tournamentPath,
+} from "@/server/admin/tournaments";
+
+// A tournament's screen. Rendered on demand behind src/middleware.ts; the
+// handler asks the permission helper who may see it (only the admin until
+// issue 26) and builds the view model (`tournamentScreen`): the name with a
+// status badge and the public address, then one row per editable fact, by
+// the refined button rule (src/server/admin/editable-row.ts). Only reads:
+// the edits are on their own pages. Issues 22 to 26 add the pairs, the
+// matches and the "Acciones del torneo" block below.
+export const prerender = false;
+
+const slug = Astro.params.slug ?? "";
+const outcome = await tournamentRoute(Astro, tournamentPage);
+if (outcome.response) return outcome.response;
+const result = outcome.result;
+Astro.response.status = result.kind === "not-found" ? 404 : result.status;
+
+const NOTICE_TITLES = {
+  created: "Se creó el torneo, en borrador",
+  details: "Se guardaron el nombre y el club",
+  scoring: "Se guardó la puntuación",
+} as const;
+---
+
+{
+  result.kind === "not-found" ? (
+    <AdminLayout
+      title="No encontramos ese torneo"
+      backHref={TOURNAMENTS_PATH}
+      backLabel="Torneos"
+    >
+      <p class="mt-6">
+        No encontramos ese torneo. Volvé a la lista y elegilo desde ahí.
+      </p>
+    </AdminLayout>
+  ) : "failure" in result.view ? (
+    <AdminLayout title="Torneo" backHref={TOURNAMENTS_PATH} backLabel="Torneos">
+      <Alert
+        tone="danger"
+        id="load-failure"
+        title="No se pudo cargar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{TOURNAMENT_FAILURES.load}</p>
+        <Button href={tournamentPath(slug)} class="mt-3">
+          Volver a intentar
+        </Button>
+      </Alert>
+    </AdminLayout>
+  ) : (
+    <AdminLayout
+      title={result.view.screen.name}
+      backHref={TOURNAMENTS_PATH}
+      backLabel="Torneos"
+    >
+      <Fragment slot="heading">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h1 class="text-3xl font-semibold break-words">
+            {result.view.screen.name}
+          </h1>
+          <StatusBadge
+            status={result.view.screen.status}
+            label={result.view.screen.statusLabel}
+          />
+        </div>
+        <p class="text-foreground/75 mt-1 text-base break-all">
+          {result.view.screen.publicPath}
+        </p>
+        {result.view.screen.draft && (
+          <p class="text-foreground/75 text-base">
+            La página se ve en el sitio cuando el torneo empieza.
+          </p>
+        )}
+      </Fragment>
+
+      {result.view.notice && (
+        <Alert
+          tone="success"
+          title={NOTICE_TITLES[result.view.notice]}
+          class="mt-6"
+        />
+      )}
+
+      {result.view.screen.lockNotice && (
+        <Alert
+          tone="warning"
+          title={result.view.screen.lockNotice}
+          class="mt-6"
+        />
+      )}
+
+      <ul
+        class="border-border divide-border mt-6 divide-y-2 rounded-lg border-2"
+        aria-label="Datos del torneo"
+      >
+        {result.view.screen.rows.map(row => (
+          <EditableRow row={row} />
+        ))}
+      </ul>
+
+      {/* Issues 22 (pairs), 23 (matches) and 25-26 ("Acciones del torneo") go here. */}
+    </AdminLayout>
+  )
+}

@@ -1,0 +1,185 @@
+import { describe, expect, it } from "vitest";
+
+import type { TournamentAdminRepository } from "../data/repositories/types";
+import { RESERVED_TOURNAMENT_SLUGS } from "../domain/tournament-validation";
+import {
+  tournamentRoute,
+  type RouteRepositories,
+} from "../server/admin/tournament-route";
+import {
+  TOURNAMENT_ROUTE_HANDLERS,
+  type PageResult,
+  type Panel,
+  type TournamentPageOptions,
+} from "../server/admin/tournaments";
+
+// Every tournament page (/admin/torneos/**) and endpoint
+// (/api/admin/torneos/**), found from src/pages. The middleware lets
+// operators into the Torneos section, so each route must refuse what the
+// permission helper refuses: until issue 26, everything for an operator.
+//
+// The .astro pages cannot be rendered here (Astro's container needs the
+// Cloudflare adapter's Vite setup, which does not run under Vitest). So the
+// pattern that could go wrong is removed instead of policed: every route
+// runs its handler through `tournamentRoute`, which returns the 403 before
+// the route does anything else and builds the repositories itself. This
+// test holds each route to that helper and its handler, and runs every
+// handler through the helper as an operator.
+
+type Source = Record<string, string>;
+
+const pages: Source = import.meta.glob("../pages/admin/torneos/**/*.astro", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+const endpoints: Source = import.meta.glob(
+  "../pages/api/admin/torneos/**/*.{ts,js}",
+  { query: "?raw", import: "default", eager: true }
+);
+
+/** The route pattern of a page file, as Astro routes it. */
+const routeOf = (file: string) =>
+  file
+    .replace("../pages", "")
+    .replace(/\.(astro|ts|js)$/, "")
+    .replace(/\/index$/, "");
+
+const routes = Object.entries({ ...pages, ...endpoints }).map(
+  ([file, source]) => ({
+    file,
+    route: routeOf(file),
+    source,
+    isPage: file.endsWith(".astro"),
+  })
+);
+
+const operator: Panel = {
+  role: "operator",
+  user: {
+    id: "u2",
+    name: "Operador",
+    email: "operador@example.com",
+    role: "user",
+  },
+};
+
+/** Repositories whose factories and methods record every call. */
+function recordingRepositories() {
+  const calls: string[] = [];
+  const record = (name: string) => async (): Promise<never> => {
+    calls.push(name);
+    throw new Error(`${name} must not be called for a refused user`);
+  };
+  const tournaments: TournamentAdminRepository = {
+    list: record("list"),
+    slugs: record("slugs"),
+    get: record("get"),
+    create: record("create"),
+    updateDetails: record("updateDetails"),
+    updateScoring: record("updateScoring"),
+  };
+  const repositories: RouteRepositories = {
+    async tournaments() {
+      calls.push("tournaments()");
+      return tournaments;
+    },
+    async clubs() {
+      calls.push("clubs()");
+      return { list: record("clubs.list") };
+    },
+  };
+  return { repositories, calls };
+}
+
+describe("tournament routes", () => {
+  it("finds the tournament pages of issue 21", () => {
+    expect(routes.map(r => r.route)).toEqual(
+      expect.arrayContaining([
+        "/admin/torneos",
+        "/admin/torneos/nuevo",
+        "/admin/torneos/[slug]",
+        "/admin/torneos/[slug]/editar",
+        "/admin/torneos/[slug]/puntuacion",
+      ])
+    );
+  });
+
+  it("lists every route found in src/pages with its handler, and nothing else", () => {
+    expect(routes.map(r => r.route).sort()).toEqual(
+      Object.keys(TOURNAMENT_ROUTE_HANDLERS).sort()
+    );
+  });
+
+  it("reserves every fixed segment under /admin/torneos/ as a slug", () => {
+    const fixed = new Set(
+      Object.keys(pages)
+        .map(file => file.replace("../pages/admin/torneos/", "").split("/")[0])
+        .map(segment => segment.replace(/\.astro$/, ""))
+        .filter(segment => segment !== "index" && !segment.startsWith("["))
+    );
+
+    expect(fixed.size).toBeGreaterThan(0);
+    for (const segment of fixed) {
+      expect(RESERVED_TOURNAMENT_SLUGS).toContain(segment);
+    }
+  });
+
+  describe.each(routes)("$route", ({ route, source, isPage }) => {
+    // Widened to one signature: each handler's view type differs.
+    const handler: (
+      options: TournamentPageOptions
+    ) => Promise<PageResult<unknown>> =
+      TOURNAMENT_ROUTE_HANDLERS[
+        route as keyof typeof TOURNAMENT_ROUTE_HANDLERS
+      ];
+    const context = isPage ? "Astro" : "context";
+
+    it("runs its handler through tournamentRoute and returns its response first", () => {
+      expect(source).toContain(
+        `await tournamentRoute(${context}, ${handler.name})`
+      );
+      expect(source).toMatch(
+        /const outcome = await tournamentRoute\([^)]*\);\s*if \(outcome\.response\) return outcome\.response;/
+      );
+    });
+
+    it("never builds a repository or reads the panel user itself", () => {
+      expect(source).not.toContain("server/admin/database");
+      expect(source).not.toMatch(/Repository\(/);
+      expect(source).not.toContain("locals.panel");
+      expect(source).not.toContain("locals.admin");
+    });
+
+    it("is rendered on demand", () => {
+      expect(source).toContain("export const prerender = false");
+    });
+
+    it.each(["GET", "POST"])(
+      "refuses an operator on %s with a 403 before any repository exists",
+      async method => {
+        const { repositories, calls } = recordingRepositories();
+        const path = route.replace("[slug]", "x");
+
+        const outcome = await tournamentRoute(
+          {
+            locals: { panel: operator },
+            request: new Request(`https://paleta.example.com${path}`, {
+              method,
+              ...(method === "POST" && {
+                body: new URLSearchParams({ name: "x", clubId: "regatas" }),
+              }),
+            }),
+            params: { slug: "x" },
+          },
+          handler,
+          repositories
+        );
+
+        expect(outcome.response?.status).toBe(403);
+        expect(outcome.result).toBeUndefined();
+        expect(calls).toEqual([]);
+      }
+    );
+  });
+});

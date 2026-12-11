@@ -1,0 +1,654 @@
+import {
+  sortForAdmin,
+  TOURNAMENT_STATUS_LABELS,
+} from "../../domain/tournament-admin";
+import {
+  DEFAULT_SCORING,
+  scoringSummary,
+  MAX_BEST_OF,
+  scoringFormValues,
+  validateScoring,
+} from "../../domain/tournament-scoring";
+import {
+  TOURNAMENT_MESSAGES,
+  validateNewTournament,
+  validateTournamentDetails,
+  type TournamentFieldError,
+} from "../../domain/tournament-validation";
+import type {
+  Club,
+  ClubRepository,
+  TournamentAdminRecord,
+  TournamentAdminRepository,
+  TournamentListEntry,
+} from "../../data/repositories/types";
+import {
+  buttonState,
+  can,
+  type ButtonState,
+  type PanelAction,
+  type PanelRole,
+  type Permission,
+  tournamentLock,
+} from "../access/permissions";
+import type { SignedInUser } from "../auth/session";
+import { rowEdit, type EditableRowModel } from "./editable-row";
+
+// Request handling for the tournament pages of the panel
+// (src/pages/admin/torneos/). Every handler first asks the permission helper
+// whether the signed-in user (`Astro.locals.panel`) may do what the page
+// does, and answers `forbidden` before reading or writing anything when not:
+// the middleware lets operators into the Torneos section, so this is the
+// check that keeps them out until issue 26. Only POST ever writes; GET (and
+// any other method) only reads. The pages are thin templates over these.
+
+export const TOURNAMENTS_PATH = "/admin/torneos";
+export const NEW_TOURNAMENT_PATH = `${TOURNAMENTS_PATH}/nuevo`;
+export const tournamentPath = (slug: string) =>
+  `${TOURNAMENTS_PATH}/${encodeURIComponent(slug)}`;
+export const editTournamentDetailsPath = (slug: string) =>
+  `${tournamentPath(slug)}/editar`;
+export const editTournamentScoringPath = (slug: string) =>
+  `${tournamentPath(slug)}/puntuacion`;
+/** The tournament's public page, as the screen shows its "Dirección". */
+export const publicTournamentPath = (slug: string) =>
+  `/torneos/${encodeURIComponent(slug)}/`;
+
+export const TOURNAMENT_FAILURES = {
+  load: "No pudimos cargar los torneos. Revisá tu conexión y volvé a intentar.",
+  save: "No pudimos guardar. Lo que escribiste sigue en el formulario: revisá tu conexión y volvé a tocar el botón para guardar.",
+  changed:
+    "El torneo cambió mientras lo editabas (por ejemplo, empezó o ya tiene resultados). No se guardó nada: volvé al torneo para ver cómo quedó.",
+  scoringUnreadable:
+    "No pudimos leer la puntuación guardada de este torneo. Avisale a quien mantiene el sitio.",
+} as const;
+
+/** The signed-in user and their panel role, as the middleware leaves them. */
+export type Panel = { user: SignedInUser; role: PanelRole };
+
+export type PageResult<View> =
+  | { kind: "render"; status: number; view: View }
+  | { kind: "redirect"; location: string }
+  | { kind: "not-found" }
+  | { kind: "forbidden" };
+
+type Logger = (message: string) => void;
+
+// eslint-disable-next-line no-console -- server log, read in Workers Logs
+const defaultLog: Logger = message => console.error(message);
+
+/** Logs a failure without its message, which may hold data or internals. */
+function logFailure(log: Logger, action: string, error: unknown) {
+  log(
+    `Tournaments admin: ${action} failed (${error instanceof Error ? error.name : "unknown error"}).`
+  );
+}
+
+/** What every tournament page handler receives. */
+export type TournamentPageOptions = {
+  /** `Astro.locals.panel`; `undefined` is refused. */
+  panel: Panel | undefined;
+  request: Request;
+  /** The `[slug]` route parameter, on the pages of one tournament. */
+  slug?: string;
+  tournaments: TournamentAdminRepository;
+  clubs: Pick<ClubRepository, "list">;
+  log?: Logger;
+};
+
+/** Whether the panel user may do `action`; no user is never allowed. */
+function permissionFor(
+  panel: Panel | undefined,
+  action: PanelAction,
+  tournament?: TournamentAdminRecord
+): Permission {
+  if (!panel) return { allowed: false, kind: "never", reason: "" };
+  return can(
+    panel.user,
+    action,
+    tournament
+      ? {
+          tournament: {
+            status: tournament.status,
+            hasResults: tournament.hasResults,
+          },
+        }
+      : {}
+  );
+}
+
+const isPost = (request: Request) => request.method.toUpperCase() === "POST";
+
+/** The posted form, or an empty one when the body is not a form. */
+async function readForm(request: Request): Promise<(name: string) => string> {
+  let form: FormData | undefined;
+  try {
+    form = await request.formData();
+  } catch {
+    // Not a form submission: validate it as an empty form.
+  }
+  return name => {
+    const value = form?.get(name);
+    return typeof value === "string" ? value : "";
+  };
+}
+
+/** The name of the set target fields: `target1` to `target5`. */
+export const targetFieldName = (index: number) => `target${index + 1}`;
+
+const readScoring = (field: (name: string) => string) => ({
+  bestOf: field("bestOf"),
+  targets: Array.from({ length: MAX_BEST_OF }, (_, index) =>
+    field(targetFieldName(index))
+  ),
+});
+
+/** A club as a select option. */
+export type ClubOption = { value: string; label: string };
+
+const clubOptions = (clubs: readonly Club[]): ClubOption[] =>
+  [...clubs]
+    .sort((a, b) => a.name.localeCompare(b.name, "es"))
+    .map(club => ({ value: club.id, label: club.name }));
+
+// ---------------------------------------------------------------- list
+
+export type TournamentListItem = TournamentListEntry & { statusLabel: string };
+
+export type TournamentListView =
+  | { tournaments: TournamentListItem[]; canCreate: boolean }
+  | { failure: "load" };
+
+/** Every tournament: the one in progress and the drafts first. Never writes. */
+export async function tournamentListPage(
+  options: TournamentPageOptions
+): Promise<PageResult<TournamentListView>> {
+  const { panel, log = defaultLog } = options;
+  if (!permissionFor(panel, { type: "view-tournaments" }).allowed) {
+    return { kind: "forbidden" };
+  }
+
+  let list: TournamentListEntry[];
+  try {
+    list = await options.tournaments.list();
+  } catch (error) {
+    logFailure(log, "list", error);
+    return { kind: "render", status: 503, view: { failure: "load" } };
+  }
+  return {
+    kind: "render",
+    status: 200,
+    view: {
+      tournaments: sortForAdmin(list).map(tournament => ({
+        ...tournament,
+        statusLabel: TOURNAMENT_STATUS_LABELS[tournament.status],
+      })),
+      canCreate: permissionFor(panel, { type: "create-tournament" }).allowed,
+    },
+  };
+}
+
+// ---------------------------------------------------------------- create
+
+/** The values a tournament form shows, as typed. */
+export type TournamentFormValues = {
+  name: string;
+  clubId: string;
+  bestOf: string;
+  /** One text per set field, {@link MAX_BEST_OF} of them. */
+  targets: string[];
+};
+
+export type NewTournamentView = {
+  values: TournamentFormValues;
+  errors: TournamentFieldError[];
+  clubs: ClubOption[];
+  /**
+   * Set when the database failed. `"save"`: the form keeps the values and
+   * the user can submit again. `"load"`: the clubs could not be read, so
+   * there is no form, only a way to retry.
+   */
+  failure?: "save" | "load";
+};
+
+/**
+ * The new-tournament form; on POST, validates and creates a draft, with the
+ * slug derived from its name, and goes to its screen.
+ */
+export async function newTournamentPage(
+  options: TournamentPageOptions
+): Promise<PageResult<NewTournamentView>> {
+  const { panel, request, log = defaultLog } = options;
+  if (!permissionFor(panel, { type: "create-tournament" }).allowed) {
+    return { kind: "forbidden" };
+  }
+
+  let clubs: Club[];
+  try {
+    clubs = await options.clubs.list();
+  } catch (error) {
+    logFailure(log, "create (reading clubs)", error);
+    return {
+      kind: "render",
+      status: 503,
+      view: {
+        values: { name: "", clubId: "", ...scoringFormValues(DEFAULT_SCORING) },
+        errors: [],
+        clubs: [],
+        failure: "load",
+      },
+    };
+  }
+
+  if (!isPost(request)) {
+    return {
+      kind: "render",
+      status: 200,
+      view: {
+        values: { name: "", clubId: "", ...scoringFormValues(DEFAULT_SCORING) },
+        errors: [],
+        clubs: clubOptions(clubs),
+      },
+    };
+  }
+
+  const field = await readForm(request);
+  const values = {
+    name: field("name"),
+    clubId: field("clubId"),
+    ...readScoring(field),
+  };
+  const render = (
+    status: number,
+    errors: TournamentFieldError[],
+    failure?: "save"
+  ): PageResult<NewTournamentView> => ({
+    kind: "render",
+    status,
+    view: { values, errors, clubs: clubOptions(clubs), failure },
+  });
+
+  let existingSlugs: string[];
+  try {
+    existingSlugs = await options.tournaments.slugs();
+  } catch (error) {
+    logFailure(log, "create (reading slugs)", error);
+    return render(503, [], "save");
+  }
+
+  const validation = validateNewTournament(values, {
+    existingSlugs,
+    clubIds: clubs.map(club => club.id),
+  });
+  if (!validation.ok) return render(422, validation.errors);
+
+  let outcome: "created" | "duplicate";
+  try {
+    outcome = await options.tournaments.create(validation.value);
+  } catch (error) {
+    logFailure(log, "create", error);
+    return render(503, [], "save");
+  }
+  if (outcome === "duplicate") {
+    // Someone saved the same slug between our check and the insert.
+    return render(422, [
+      { field: "name", message: TOURNAMENT_MESSAGES.nameTaken },
+    ]);
+  }
+  return {
+    kind: "redirect",
+    location: `${tournamentPath(validation.value.slug)}?creado=1`,
+  };
+}
+
+// ---------------------------------------------------------------- screen
+
+/** How the screen shows a tournament action: the button rule. */
+export type TournamentActions = {
+  editDetails: ButtonState;
+  editScoring: ButtonState;
+};
+
+/**
+ * What the tournament screen draws: the header (status badge, public
+ * address) and the editable rows, with the refined button rule
+ * (./editable-row.ts): a whole-tournament lock is one notice and no
+ * "Editar"; a row limit disables that row's "Editar" with its reason.
+ */
+export type TournamentScreen = {
+  name: string;
+  status: TournamentAdminRecord["status"];
+  statusLabel: string;
+  publicPath: string;
+  /** The address is not public yet (a draft). */
+  draft: boolean;
+  /** A limit on the whole tournament, shown once at the top. */
+  lockNotice?: string;
+  rows: EditableRowModel[];
+};
+
+export type TournamentView =
+  | {
+      tournament: TournamentAdminRecord;
+      screen: TournamentScreen;
+      /** The confirmation after a create or a save, if any. */
+      notice?: "created" | "details" | "scoring";
+    }
+  | { failure: "load" };
+
+const NOTICES = {
+  creado: "created",
+  guardado: "details",
+  puntuacion: "scoring",
+} as const;
+
+/** What the screen shows of the action, with its permission. */
+function actionsFor(
+  panel: Panel | undefined,
+  tournament: TournamentAdminRecord
+): TournamentActions {
+  return {
+    editDetails: buttonState(
+      permissionFor(panel, { type: "edit-tournament-details" }, tournament)
+    ),
+    editScoring: buttonState(
+      permissionFor(panel, { type: "edit-tournament-scoring" }, tournament)
+    ),
+  };
+}
+
+/** The tournament screen's view model. Pure: the record and its actions. */
+export function tournamentScreen(
+  tournament: TournamentAdminRecord,
+  actions: TournamentActions
+): TournamentScreen {
+  const lockNotice = tournamentLock(tournament);
+  const locked = lockNotice !== undefined;
+  const summary = tournament.scoring && scoringSummary(tournament.scoring);
+  return {
+    name: tournament.name,
+    status: tournament.status,
+    statusLabel: TOURNAMENT_STATUS_LABELS[tournament.status],
+    publicPath: publicTournamentPath(tournament.slug),
+    draft: tournament.status === "draft",
+    ...(lockNotice && { lockNotice }),
+    rows: [
+      {
+        label: "Club",
+        value: tournament.clubName,
+        editName: "nombre y club",
+        edit: rowEdit(
+          actions.editDetails,
+          editTournamentDetailsPath(tournament.slug),
+          locked
+        ),
+      },
+      {
+        label: "Puntuación",
+        value: summary?.sets ?? TOURNAMENT_FAILURES.scoringUnreadable,
+        ...(summary && { detail: summary.targets }),
+        editName: "puntuación",
+        edit: rowEdit(
+          actions.editScoring,
+          editTournamentScoringPath(tournament.slug),
+          locked
+        ),
+      },
+    ],
+  };
+}
+
+/**
+ * Loads the tournament of the URL: `found`, or the page's answer when it is
+ * not there (404) or could not be read (503, with a way to retry).
+ */
+async function loadTournament(
+  options: TournamentPageOptions,
+  action: string
+): Promise<
+  | { found: TournamentAdminRecord }
+  | { found?: undefined; answer: PageResult<{ failure: "load" }> }
+> {
+  try {
+    const found = await options.tournaments.get(options.slug ?? "");
+    return found ? { found } : { answer: { kind: "not-found" } };
+  } catch (error) {
+    logFailure(options.log ?? defaultLog, action, error);
+    return {
+      answer: { kind: "render", status: 503, view: { failure: "load" } },
+    };
+  }
+}
+
+/** A tournament's screen: name, club, status, scoring and its actions. */
+export async function tournamentPage(
+  options: TournamentPageOptions
+): Promise<PageResult<TournamentView>> {
+  const { panel } = options;
+  if (!permissionFor(panel, { type: "view-tournaments" }).allowed) {
+    return { kind: "forbidden" };
+  }
+
+  const loaded = await loadTournament(options, "screen (loading)");
+  if (!loaded.found) return loaded.answer;
+  const tournament = loaded.found;
+  const query = new URL(options.request.url).searchParams;
+  const notice = (Object.keys(NOTICES) as (keyof typeof NOTICES)[]).find(key =>
+    query.has(key)
+  );
+  return {
+    kind: "render",
+    status: 200,
+    view: {
+      tournament,
+      screen: tournamentScreen(tournament, actionsFor(panel, tournament)),
+      notice: notice && NOTICES[notice],
+    },
+  };
+}
+
+// ---------------------------------------------------------------- edit
+
+/**
+ * An edit form's view. `refused`: the action does not apply to this
+ * tournament now (finished, started, has results), with the reason; the
+ * page shows it instead of the form. `failure`: as on create, or `changed`
+ * when the tournament changed between the check and the write.
+ */
+export type EditView<Values> =
+  | {
+      tournament: TournamentAdminRecord;
+      values: Values;
+      errors: TournamentFieldError[];
+      clubs: ClubOption[];
+      failure?: "save" | "changed";
+    }
+  | { tournament: TournamentAdminRecord; refused: string }
+  | { failure: "load" };
+
+/** The common start of an edit page: permission, tournament, refusal. */
+async function startEdit(
+  options: TournamentPageOptions,
+  type: "edit-tournament-details" | "edit-tournament-scoring"
+): Promise<
+  | { done: PageResult<EditView<never>> }
+  | { done?: undefined; tournament: TournamentAdminRecord }
+> {
+  // Refused before anything is read when the role can never do it.
+  const role = permissionFor(options.panel, { type: "view-tournaments" });
+  if (!role.allowed) return { done: { kind: "forbidden" } };
+
+  const loaded = await loadTournament(options, `${type} (loading)`);
+  if (!loaded.found) return { done: loaded.answer };
+  const tournament = loaded.found;
+  const permission = permissionFor(options.panel, { type }, tournament);
+  if (!permission.allowed) {
+    if (permission.kind === "never") return { done: { kind: "forbidden" } };
+    return {
+      done: {
+        kind: "render",
+        status: 409,
+        view: { tournament, refused: permission.reason },
+      },
+    };
+  }
+  return { tournament };
+}
+
+export type DetailsValues = { name: string; clubId: string };
+
+/**
+ * The name and club form of the tournament in the URL; on POST, validates
+ * and saves them. The slug never changes.
+ */
+export async function editTournamentDetailsPage(
+  options: TournamentPageOptions
+): Promise<PageResult<EditView<DetailsValues>>> {
+  const { request, log = defaultLog } = options;
+  const start = await startEdit(options, "edit-tournament-details");
+  if (start.done) return start.done;
+  const { tournament } = start;
+
+  let clubs: Club[];
+  try {
+    clubs = await options.clubs.list();
+  } catch (error) {
+    logFailure(log, "details (reading clubs)", error);
+    return { kind: "render", status: 503, view: { failure: "load" } };
+  }
+
+  if (!isPost(request)) {
+    return {
+      kind: "render",
+      status: 200,
+      view: {
+        tournament,
+        values: { name: tournament.name, clubId: tournament.clubId },
+        errors: [],
+        clubs: clubOptions(clubs),
+      },
+    };
+  }
+
+  const field = await readForm(request);
+  const values = { name: field("name"), clubId: field("clubId") };
+  const render = (
+    status: number,
+    errors: TournamentFieldError[],
+    failure?: "save" | "changed"
+  ): PageResult<EditView<DetailsValues>> => ({
+    kind: "render",
+    status,
+    view: { tournament, values, errors, clubs: clubOptions(clubs), failure },
+  });
+
+  let otherSlugs: string[];
+  try {
+    otherSlugs = (await options.tournaments.slugs()).filter(
+      other => other !== tournament.slug
+    );
+  } catch (error) {
+    logFailure(log, "details (reading slugs)", error);
+    return render(503, [], "save");
+  }
+
+  const validation = validateTournamentDetails(values, {
+    clubIds: clubs.map(club => club.id),
+    otherSlugs,
+  });
+  if (!validation.ok) return render(422, validation.errors);
+
+  let outcome: "updated" | "not-editable";
+  try {
+    outcome = await options.tournaments.updateDetails({
+      slug: tournament.slug,
+      ...validation.value,
+    });
+  } catch (error) {
+    logFailure(log, "details", error);
+    return render(503, [], "save");
+  }
+  if (outcome === "not-editable") return render(409, [], "changed");
+  return {
+    kind: "redirect",
+    location: `${tournamentPath(tournament.slug)}?guardado=1`,
+  };
+}
+
+export type ScoringValues = { bestOf: string; targets: string[] };
+
+/**
+ * The scoring form of the tournament in the URL; on POST, validates and
+ * saves it. Only a draft without results (`can`, and again in the write).
+ */
+export async function editTournamentScoringPage(
+  options: TournamentPageOptions
+): Promise<PageResult<EditView<ScoringValues>>> {
+  const { request, log = defaultLog } = options;
+  const start = await startEdit(options, "edit-tournament-scoring");
+  if (start.done) return start.done;
+  const { tournament } = start;
+
+  if (!isPost(request)) {
+    return {
+      kind: "render",
+      status: 200,
+      view: {
+        tournament,
+        values: scoringFormValues(tournament.scoring ?? DEFAULT_SCORING),
+        errors: [],
+        clubs: [],
+      },
+    };
+  }
+
+  const field = await readForm(request);
+  const values = readScoring(field);
+  const render = (
+    status: number,
+    errors: TournamentFieldError[],
+    failure?: "save" | "changed"
+  ): PageResult<EditView<ScoringValues>> => ({
+    kind: "render",
+    status,
+    view: { tournament, values, errors, clubs: [], failure },
+  });
+
+  const validation = validateScoring(values);
+  if (!validation.ok) return render(422, validation.errors);
+
+  let outcome: "updated" | "not-editable";
+  try {
+    outcome = await options.tournaments.updateScoring({
+      slug: tournament.slug,
+      scoring: validation.value,
+    });
+  } catch (error) {
+    logFailure(log, "scoring", error);
+    return render(503, [], "save");
+  }
+  if (outcome === "not-editable") return render(409, [], "changed");
+  return {
+    kind: "redirect",
+    location: `${tournamentPath(tournament.slug)}?puntuacion=1`,
+  };
+}
+
+// ---------------------------------------------------------------- routes
+
+/**
+ * Every tournament page and endpoint, by its route pattern, with the
+ * handler it must call. A test finds the routes in src/pages and requires
+ * each to be listed here and to call its handler, and calls every handler
+ * as an operator: a route that skips the permission check fails it.
+ */
+export const TOURNAMENT_ROUTE_HANDLERS = {
+  "/admin/torneos": tournamentListPage,
+  "/admin/torneos/nuevo": newTournamentPage,
+  "/admin/torneos/[slug]": tournamentPage,
+  "/admin/torneos/[slug]/editar": editTournamentDetailsPage,
+  "/admin/torneos/[slug]/puntuacion": editTournamentScoringPage,
+} as const satisfies Record<
+  string,
+  (options: TournamentPageOptions) => Promise<PageResult<unknown>>
+>;

@@ -1,0 +1,66 @@
+---
+import PencilIcon from "./PencilIcon.astro";
+import type { EditableRowModel } from "@/server/admin/editable-row";
+
+// One editable fact of an admin screen: label, value (and an optional
+// second line), and on the right "Editar" with a pencil, by the refined
+// button rule (src/server/admin/editable-row.ts): a link, a disabled
+// "Editar" with the reason under the row, or nothing. The word carries the
+// meaning; the pencil is decoration. Meant to sit in a list with dividers
+// (`<ul class="divide-y-2 ...">`), on the tournament, pairs and matches
+// screens.
+
+export interface Props {
+  row: EditableRowModel;
+}
+
+const { row } = Astro.props;
+const reasonId = `row-reason-${row.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+const editClasses =
+  "inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-lg px-3 text-lg font-semibold";
+---
+
+<li class="px-4 py-3">
+  <div class="flex items-center gap-3">
+    <div class="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-4">
+      <p class="text-foreground/75 text-base sm:w-32 sm:shrink-0">
+        {row.label}
+      </p>
+      <div class="min-w-0">
+        <p class="text-xl font-semibold break-words">{row.value}</p>
+        {row.detail && <p class="text-base break-words">{row.detail}</p>}
+      </div>
+    </div>
+    {
+      row.edit.kind === "link" ? (
+        <a
+          href={row.edit.href}
+          class:list={[
+            editClasses,
+            "text-accent hover:bg-muted underline-offset-4 hover:underline",
+          ]}
+        >
+          <PencilIcon />
+          Editar<span class="sr-only"> {row.editName}</span>
+        </a>
+      ) : row.edit.kind === "disabled" ? (
+        <span
+          role="link"
+          aria-disabled="true"
+          aria-describedby={reasonId}
+          class:list={[editClasses, "text-foreground/50 cursor-not-allowed"]}
+        >
+          <PencilIcon />
+          Editar<span class="sr-only"> {row.editName}</span>
+        </span>
+      ) : null
+    }
+  </div>
+  {
+    row.edit.kind === "disabled" && (
+      <p id={reasonId} class="text-foreground/75 mt-1 text-base">
+        {row.edit.reason}
+      </p>
+    )
+  }
+</li>

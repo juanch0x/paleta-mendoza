@@ -91,16 +91,17 @@ const SECTION_SEGMENTS: Readonly<Record<string, PanelSection>> = {
 /**
  * The panel section a path (or a route pattern) belongs to: `home` for
  * /admin itself, the section of its first segment otherwise, or `undefined`
- * when it is in no known section or not in the panel at all.
+ * when it is in no known section or not in the panel at all. A path with a
+ * `.` or `..` segment once decoded (`/admin/torneos/x%2F..%2Fclubes`) is in
+ * no section: whatever resolves it could land in another section.
  */
 export function panelSectionOf(pathname: string): PanelSection | undefined {
   const kind = adminRouteKind(pathname);
   if (!kind) return undefined;
   const prefix = kind === "api" ? "/api/admin" : "/admin";
-  const segment = normalizePath(pathname)
-    .slice(prefix.length)
-    .split("/")
-    .find(part => part !== "");
+  const parts = normalizePath(pathname).slice(prefix.length).split("/");
+  if (parts.some(part => part === "." || part === "..")) return undefined;
+  const segment = parts.find(part => part !== "");
   if (segment === undefined) return kind === "page" ? "home" : undefined;
   return Object.hasOwn(SECTION_SEGMENTS, segment)
     ? SECTION_SEGMENTS[segment]

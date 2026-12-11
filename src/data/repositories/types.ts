@@ -8,6 +8,8 @@ import type {
   OfficialWrites,
   PositionRow,
 } from "../../domain/player-official-change.js";
+import type { TournamentStatus } from "../../domain/tournament-admin.js";
+import type { TournamentScoring } from "../../domain/tournament-scoring.js";
 
 /** A finished tournament in the document shape the domain uses, with its display metadata. */
 export type ArchiveRecord = ArchivedTournament & {
@@ -237,4 +239,61 @@ export interface FinishedTournamentRepository {
   summary(slug: string): Promise<TournamentSummary | undefined>;
   /** The finished tournament with this slug, or `undefined`. */
   get(slug: string): Promise<ArchiveRecord | undefined>;
+}
+
+/** A federation tournament in the admin's list, any status. */
+export type TournamentListEntry = {
+  /** Stable key of URLs; never changes after creation. */
+  slug: string;
+  name: string;
+  clubId: string;
+  clubName: string;
+  status: TournamentStatus;
+};
+
+/** A federation tournament as the admin's tournament screen shows it. */
+export type TournamentAdminRecord = TournamentListEntry & {
+  /** The stored scoring, or `undefined` when it is not a valid one. */
+  scoring: TournamentScoring | undefined;
+  /** Whether any of its matches has a result (`sets` is set). */
+  hasResults: boolean;
+};
+
+/**
+ * Federation tournaments as the admin creates and edits them, in any
+ * status. Tournaments are never deleted here. The edits are guarded in the
+ * store itself, so a tournament that changed status (or got a result)
+ * between the page's check and the write is not changed.
+ */
+export interface TournamentAdminRepository {
+  /** Every tournament, newest first. */
+  list(): Promise<TournamentListEntry[]>;
+  /** The slugs of every tournament, any order. */
+  slugs(): Promise<string[]>;
+  /** The tournament with this slug, or `undefined`. */
+  get(slug: string): Promise<TournamentAdminRecord | undefined>;
+  /** Inserts a draft; `"duplicate"` when the slug is already taken. */
+  create(tournament: {
+    slug: string;
+    name: string;
+    clubId: string;
+    scoring: TournamentScoring;
+  }): Promise<"created" | "duplicate">;
+  /**
+   * Changes the name and club of a tournament that is not finished (the
+   * slug never changes); `"not-editable"` when there is no such tournament.
+   */
+  updateDetails(tournament: {
+    slug: string;
+    name: string;
+    clubId: string;
+  }): Promise<"updated" | "not-editable">;
+  /**
+   * Changes the scoring of a draft without results; `"not-editable"` when
+   * there is no such tournament.
+   */
+  updateScoring(tournament: {
+    slug: string;
+    scoring: TournamentScoring;
+  }): Promise<"updated" | "not-editable">;
 }

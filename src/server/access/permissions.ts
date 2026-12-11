@@ -1,3 +1,4 @@
+import type { TournamentStatus } from "../../domain/tournament-admin";
 import { isAdminRole, isOperatorRole } from "../auth/roles";
 
 // What each role may do in the admin panel (spec, "Decisions for the live
@@ -6,8 +7,9 @@ import { isAdminRole, isOperatorRole } from "../auth/roles";
 // all call it, and the menu is built from it. Hiding a button is never the
 // check: a handler calls `can` again before it writes.
 //
-// Issue 20 knows only the panel sections. Issues 21 to 26 add their actions
-// (and the context they need) here.
+// Issue 20 added the panel sections, issue 21 the tournament actions (admin
+// only until issue 26 opens them to the operators assigned to a tournament).
+// Issues 22 to 26 add their actions (and the context they need) here.
 
 /** The roles that may use the panel. Anyone else has no panel at all. */
 export type PanelRole = "admin" | "operator";
@@ -23,16 +25,40 @@ export type PanelSection =
   | "players"
   | "operators";
 
-/** Something a user wants to do in the panel. */
-export type PanelAction = { type: "open-section"; section: PanelSection };
+export type { TournamentStatus };
 
 /**
- * What a decision may need to know beyond the user and the action. Empty for
- * the sections; tournament actions (issues 21 to 26) will fill it, for
- * example with the tournament's status, whether the user is assigned to it,
- * or whether a match already has a result.
+ * Something a user wants to do in the panel. The tournament actions:
+ * `view-tournaments` opens the Torneos list and a tournament's screen;
+ * `create-tournament` creates a draft; `edit-tournament-details` changes a
+ * tournament's name and club, and `edit-tournament-scoring` its scoring.
+ * The last two need `context.tournament`.
  */
-export type PermissionContext = Record<string, never>;
+export type PanelAction = SectionAction | TournamentAction;
+
+/** Opening a panel section: needs only the role. */
+export type SectionAction = { type: "open-section"; section: PanelSection };
+
+/** A tournament action: needs the user's id too ({@link ActingUser}). */
+export type TournamentAction =
+  | { type: "view-tournaments" }
+  | { type: "create-tournament" }
+  | { type: "edit-tournament-details" }
+  | { type: "edit-tournament-scoring" };
+
+/** What an action on one tournament needs to know about it. */
+export type TournamentFacts = {
+  status: TournamentStatus;
+  /** Whether any of its matches has a result (`matches.sets` is set). */
+  hasResults: boolean;
+};
+
+/**
+ * What a decision may need to know beyond the user and the action: for an
+ * action on one tournament, its status and whether it has results. Issue 26
+ * adds who is assigned to it, compared with the user's `id`.
+ */
+export type PermissionContext = { tournament?: TournamentFacts };
 
 /**
  * The answer. When not allowed, `reason` is the plain Spanish text shown next
@@ -45,12 +71,30 @@ export type Permission =
   | { allowed: true }
   | { allowed: false; kind: "never" | "not-now"; reason: string };
 
-/** A signed-in user as the permission check sees them. */
+/**
+ * A user as a section check sees them: only their stored role. The landing
+ * page after signing in knows nothing more.
+ */
 export type PanelUser = { role: string | null };
+
+/**
+ * A signed-in user acting on tournaments: their role and their id
+ * (`user.id`), which the assignment check of issue 26 compares. A tournament
+ * action without an id is refused, also at run time.
+ */
+export type ActingUser = PanelUser & { id: string };
 
 export const PERMISSION_REASONS = {
   adminOnly: "Solo el administrador puede usar esta sección.",
   noPanel: "Tu cuenta no puede usar el panel de administración.",
+  unknownUser: "No pudimos saber quién sos. Volvé a ingresar.",
+  tournamentsAdminOnly: "Por ahora, solo el administrador maneja los torneos.",
+  unknownTournament: "No pudimos leer el estado del torneo.",
+  finished: "Este torneo terminó. Por ahora no se puede editar.",
+  scoringNotDraft:
+    "La puntuación solo se cambia mientras el torneo está en borrador.",
+  scoringHasResults:
+    "El torneo ya tiene resultados cargados, así que la puntuación no se puede cambiar.",
 } as const;
 
 const ALLOWED: Permission = { allowed: true };
@@ -58,6 +102,12 @@ const ALLOWED: Permission = { allowed: true };
 const never = (reason: string): Permission => ({
   allowed: false,
   kind: "never",
+  reason,
+});
+
+const notNow = (reason: string): Permission => ({
+  allowed: false,
+  kind: "not-now",
   reason,
 });
 
@@ -82,29 +132,111 @@ export function panelRole(
   return undefined;
 }
 
-/** Whether `user` may do `action`, and why not when they may not. */
+/**
+ * Whether `user` may do `action`, and why not when they may not. A section
+ * needs only the role; a tournament action needs an {@link ActingUser}.
+ */
+export function can(user: PanelUser, action: SectionAction): Permission;
 export function can(
-  user: PanelUser,
+  user: ActingUser,
   action: PanelAction,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the shape for the tournament actions of issues 21 to 26
-  _context: PermissionContext = {}
+  context?: PermissionContext
+): Permission;
+export function can(
+  user: PanelUser & { id?: unknown },
+  action: PanelAction,
+  context: PermissionContext = {}
 ): Permission {
   const role = panelRole(user.role);
   if (!role) return never(PERMISSION_REASONS.noPanel);
+  if (action.type === "open-section") {
+    return SECTION_ROLES[action.section].includes(role)
+      ? ALLOWED
+      : never(PERMISSION_REASONS.adminOnly);
+  }
+  // Fail closed: who is acting must be known for a tournament action.
+  if (typeof user.id !== "string" || user.id === "") {
+    return never(PERMISSION_REASONS.unknownUser);
+  }
 
   switch (action.type) {
-    case "open-section":
-      return SECTION_ROLES[action.section].includes(role)
-        ? ALLOWED
-        : never(PERMISSION_REASONS.adminOnly);
+    case "view-tournaments":
+    case "create-tournament":
+      return manageTournaments(role);
+    case "edit-tournament-details":
+      return firstRefusal([
+        () => manageTournaments(role),
+        () => notFinished(context.tournament),
+      ]);
+    case "edit-tournament-scoring":
+      return firstRefusal([
+        () => manageTournaments(role),
+        () => notFinished(context.tournament),
+        () => scoringChangeable(context.tournament),
+      ]);
     default:
-      return assertNever(action.type);
+      return assertNever(action);
   }
 }
 
+/** Until issue 26, only the admin manages tournaments. */
+function manageTournaments(role: PanelRole): Permission {
+  return role === "admin"
+    ? ALLOWED
+    : never(PERMISSION_REASONS.tournamentsAdminOnly);
+}
+
+/**
+ * A limit on the whole tournament, which no edit gets past, with its
+ * reason; `undefined` when there is none. A screen shows it once, at the
+ * top, instead of one disabled button per row (the button rule). Today only
+ * a finished tournament (issue 30 adds editing it).
+ */
+export function tournamentLock(
+  tournament: TournamentFacts
+): string | undefined {
+  return tournament.status === "finished"
+    ? PERMISSION_REASONS.finished
+    : undefined;
+}
+
+/** No edit applies to a tournament with a lock (`tournamentLock`). */
+function notFinished(tournament: TournamentFacts | undefined): Permission {
+  // Fail closed: an action on a tournament without its facts is refused.
+  if (!tournament) return notNow(PERMISSION_REASONS.unknownTournament);
+  const lock = tournamentLock(tournament);
+  return lock ? notNow(lock) : ALLOWED;
+}
+
+/**
+ * The scoring changes only in `draft` and, until issue 25 adds the warning
+ * that a change deletes the loaded results, only while there are none.
+ */
+function scoringChangeable(
+  tournament: TournamentFacts | undefined
+): Permission {
+  if (!tournament) return notNow(PERMISSION_REASONS.unknownTournament);
+  if (tournament.status !== "draft")
+    return notNow(PERMISSION_REASONS.scoringNotDraft);
+  if (tournament.hasResults)
+    return notNow(PERMISSION_REASONS.scoringHasResults);
+  return ALLOWED;
+}
+
+/** The first refusal among the checks, run in order; allowed if none. */
+function firstRefusal(checks: readonly (() => Permission)[]): Permission {
+  for (const check of checks) {
+    const permission = check();
+    if (!permission.allowed) return permission;
+  }
+  return ALLOWED;
+}
+
 /** Fails to compile when a `PanelAction` type has no case in `can`. */
-function assertNever(value: never): never {
-  throw new Error(`Unknown panel action: ${String(value)}`);
+function assertNever(action: never): never {
+  throw new Error(
+    `Unknown panel action: ${String((action as { type?: unknown }).type)}`
+  );
 }
 
 /**

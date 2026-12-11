@@ -1,9 +1,12 @@
 import {
   and,
   asc,
+  desc,
   eq,
   exists,
   gt,
+  isNotNull,
+  ne,
   not,
   notExists,
   sql,
@@ -38,6 +41,10 @@ import type {
 } from "../../domain/player.js";
 import type { OfficialWrites } from "../../domain/player-official-change.js";
 import { byNombreOficial } from "../../domain/player-names.js";
+import {
+  parseStoredScoring,
+  serializeScoring,
+} from "../../domain/tournament-scoring.js";
 import type {
   Pareja,
   Participante,
@@ -58,6 +65,7 @@ import type {
   PlayerRepository,
   PublicPageReads,
   PublicTournamentRepository,
+  TournamentAdminRepository,
   TournamentOutline,
   TournamentSummary,
 } from "./types.js";
@@ -179,6 +187,111 @@ export function createD1ClubAdminRepository(
         .where(eq(clubs.id, club.id))
         .returning({ id: clubs.id });
       return updated.length ? "updated" : "not-found";
+    },
+  };
+}
+
+/**
+ * Federation tournaments as the admin reads and writes them in the D1
+ * `tournaments` table, any status, with their host club's name. "Has
+ * results" means a match of the tournament has `sets`. The edits put their
+ * rule in the `WHERE` of the `UPDATE` (not finished; a draft without
+ * results for the scoring), so a status change or a result loaded between
+ * the page's check and the write cannot slip through.
+ */
+export function createD1TournamentAdminRepository(
+  database: D1Database
+): TournamentAdminRepository {
+  const db = drizzle(database);
+  const entry = {
+    slug: tournaments.slug,
+    name: tournaments.name,
+    clubId: tournaments.clubId,
+    clubName: clubs.name,
+    status: tournaments.status,
+  };
+  const withResults = exists(
+    db
+      .select({ one: sql`1` })
+      .from(matches)
+      .where(
+        and(eq(matches.tournamentId, tournaments.id), isNotNull(matches.sets))
+      )
+  );
+
+  return {
+    async list() {
+      return db
+        .select(entry)
+        .from(tournaments)
+        .innerJoin(clubs, eq(clubs.id, tournaments.clubId))
+        .orderBy(desc(tournaments.id));
+    },
+    async slugs() {
+      const rows = await db
+        .select({ slug: tournaments.slug })
+        .from(tournaments);
+      return rows.map(row => row.slug);
+    },
+    async get(slug) {
+      const [row] = await db
+        .select({
+          ...entry,
+          scoring: tournaments.scoring,
+          hasResults: sql<number>`${withResults}`,
+        })
+        .from(tournaments)
+        .innerJoin(clubs, eq(clubs.id, tournaments.clubId))
+        .where(eq(tournaments.slug, slug))
+        .limit(1);
+      if (!row) return undefined;
+      return {
+        ...row,
+        scoring: parseStoredScoring(row.scoring),
+        hasResults: Boolean(row.hasResults),
+      };
+    },
+    async create(tournament) {
+      // The unique slug decides, so two saves racing for it cannot both win.
+      const inserted = await db
+        .insert(tournaments)
+        .values({
+          slug: tournament.slug,
+          name: tournament.name,
+          clubId: tournament.clubId,
+          status: "draft",
+          scoring: serializeScoring(tournament.scoring),
+        })
+        .onConflictDoNothing({ target: tournaments.slug })
+        .returning({ id: tournaments.id });
+      return inserted.length ? "created" : "duplicate";
+    },
+    async updateDetails(tournament) {
+      const updated = await db
+        .update(tournaments)
+        .set({ name: tournament.name, clubId: tournament.clubId })
+        .where(
+          and(
+            eq(tournaments.slug, tournament.slug),
+            ne(tournaments.status, "finished")
+          )
+        )
+        .returning({ id: tournaments.id });
+      return updated.length ? "updated" : "not-editable";
+    },
+    async updateScoring(tournament) {
+      const updated = await db
+        .update(tournaments)
+        .set({ scoring: serializeScoring(tournament.scoring) })
+        .where(
+          and(
+            eq(tournaments.slug, tournament.slug),
+            eq(tournaments.status, "draft"),
+            not(withResults)
+          )
+        )
+        .returning({ id: tournaments.id });
+      return updated.length ? "updated" : "not-editable";
     },
   };
 }
