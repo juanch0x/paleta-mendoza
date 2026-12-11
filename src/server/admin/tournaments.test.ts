@@ -13,6 +13,7 @@ import {
   editTournamentScoringPage,
   newTournamentPage,
   tournamentListPage,
+  TOURNAMENT_FAILURES,
   tournamentPage,
   type Panel,
   type TournamentPageOptions,
@@ -169,7 +170,7 @@ describe("tournamentListPage", () => {
     if (result.kind !== "render" || "failure" in result.view)
       throw new Error("expected the list");
     expect(result.view.tournaments.map(t => [t.slug, t.statusLabel])).toEqual([
-      ["en-juego", "En juego"],
+      ["en-juego", "En curso"],
       ["borrador", "Borrador"],
       ["viejo", "Terminado"],
     ]);
@@ -396,7 +397,7 @@ describe("newTournamentPage", () => {
 });
 
 describe("tournamentPage", () => {
-  it("shows the tournament with its scoring in plain words and both edits enabled in a draft", async () => {
+  it("shows a draft with its badge, address and both rows editable", async () => {
     const { options } = setup([record("borrador")]);
 
     const result = await tournamentPage(
@@ -406,18 +407,31 @@ describe("tournamentPage", () => {
       })
     );
 
-    expect(result).toMatchObject({
-      kind: "render",
-      status: 200,
-      view: {
-        statusLabel: "Borrador",
-        scoringText: "Mejor de 3 sets, a 12, 12 y 7 tantos",
-        actions: {
-          editDetails: { state: "enabled" },
-          editScoring: { state: "enabled" },
+    expect(result).toMatchObject({ kind: "render", status: 200 });
+    if (result.kind !== "render" || "failure" in result.view)
+      throw new Error("expected the screen");
+    expect(result.view.notice).toBe("created");
+    expect(result.view.screen).toEqual({
+      name: "Torneo borrador",
+      status: "draft",
+      statusLabel: "Borrador",
+      publicPath: "/torneos/borrador/",
+      draft: true,
+      rows: [
+        {
+          label: "Club",
+          value: "Regatas",
+          editName: "nombre y club",
+          edit: { kind: "link", href: "/admin/torneos/borrador/editar" },
         },
-        notice: "created",
-      },
+        {
+          label: "Puntuación",
+          value: "Mejor de 3",
+          detail: "12 · 12 · 7",
+          editName: "puntuación",
+          edit: { kind: "link", href: "/admin/torneos/borrador/puntuacion" },
+        },
+      ],
     });
   });
 
@@ -425,7 +439,7 @@ describe("tournamentPage", () => {
     [{ status: "in_progress" }, PERMISSION_REASONS.scoringNotDraft],
     [{ hasResults: true }, PERMISSION_REASONS.scoringHasResults],
   ] as const)(
-    "disables the scoring change with its reason (%o)",
+    "disables only the scoring row, with its reason under it (%o)",
     async (overrides, reason) => {
       const { options } = setup([record("t", overrides)]);
 
@@ -433,39 +447,49 @@ describe("tournamentPage", () => {
         options({ request: get("/admin/torneos/t"), slug: "t" })
       );
 
-      expect(result).toMatchObject({
-        view: {
-          actions: {
-            editDetails: { state: "enabled" },
-            editScoring: { state: "disabled", reason },
-          },
-        },
-      });
+      if (result.kind !== "render" || "failure" in result.view)
+        throw new Error("expected the screen");
+      expect(result.view.screen.lockNotice).toBeUndefined();
+      expect(result.view.screen.rows.map(row => row.edit)).toEqual([
+        { kind: "link", href: "/admin/torneos/t/editar" },
+        { kind: "disabled", reason },
+      ]);
     }
   );
 
-  it("shows a finished tournament read only, with the reason", async () => {
+  it("shows a finished tournament with one notice at the top and no Editar", async () => {
     const { options } = setup([record("viejo", { status: "finished" })]);
 
     const result = await tournamentPage(
       options({ request: get("/admin/torneos/viejo"), slug: "viejo" })
     );
 
-    expect(result).toMatchObject({
-      view: {
-        statusLabel: "Terminado",
-        actions: {
-          editDetails: {
-            state: "disabled",
-            reason: PERMISSION_REASONS.finished,
-          },
-          editScoring: {
-            state: "disabled",
-            reason: PERMISSION_REASONS.finished,
-          },
-        },
-      },
+    if (result.kind !== "render" || "failure" in result.view)
+      throw new Error("expected the screen");
+    expect(result.view.screen).toMatchObject({
+      statusLabel: "Terminado",
+      draft: false,
+      lockNotice: "Este torneo terminó. Por ahora no se puede editar.",
     });
+    expect(result.view.screen.rows.map(row => row.edit)).toEqual([
+      { kind: "none" },
+      { kind: "none" },
+    ]);
+  });
+
+  it("says when the stored scoring cannot be read", async () => {
+    const { options } = setup([record("t", { scoring: undefined })]);
+
+    const result = await tournamentPage(
+      options({ request: get("/admin/torneos/t"), slug: "t" })
+    );
+
+    if (result.kind !== "render" || "failure" in result.view)
+      throw new Error("expected the screen");
+    expect(result.view.screen.rows[1]).toMatchObject({
+      value: TOURNAMENT_FAILURES.scoringUnreadable,
+    });
+    expect(result.view.screen.rows[1]).not.toHaveProperty("detail");
   });
 
   it("answers 404 for an unknown slug", async () => {

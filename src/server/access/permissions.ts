@@ -90,7 +90,7 @@ export const PERMISSION_REASONS = {
   unknownUser: "No pudimos saber quién sos. Volvé a ingresar.",
   tournamentsAdminOnly: "Por ahora, solo el administrador maneja los torneos.",
   unknownTournament: "No pudimos leer el estado del torneo.",
-  finished: "El torneo ya terminó: por ahora no se puede editar.",
+  finished: "Este torneo terminó. Por ahora no se puede editar.",
   scoringNotDraft:
     "La puntuación solo se cambia mientras el torneo está en borrador.",
   scoringHasResults:
@@ -186,13 +186,26 @@ function manageTournaments(role: PanelRole): Permission {
     : never(PERMISSION_REASONS.tournamentsAdminOnly);
 }
 
-/** A finished tournament is not edited here (issue 30 adds that). */
+/**
+ * A limit on the whole tournament, which no edit gets past, with its
+ * reason; `undefined` when there is none. A screen shows it once, at the
+ * top, instead of one disabled button per row (the button rule). Today only
+ * a finished tournament (issue 30 adds editing it).
+ */
+export function tournamentLock(
+  tournament: TournamentFacts
+): string | undefined {
+  return tournament.status === "finished"
+    ? PERMISSION_REASONS.finished
+    : undefined;
+}
+
+/** No edit applies to a tournament with a lock (`tournamentLock`). */
 function notFinished(tournament: TournamentFacts | undefined): Permission {
   // Fail closed: an action on a tournament without its facts is refused.
   if (!tournament) return notNow(PERMISSION_REASONS.unknownTournament);
-  return tournament.status === "finished"
-    ? notNow(PERMISSION_REASONS.finished)
-    : ALLOWED;
+  const lock = tournamentLock(tournament);
+  return lock ? notNow(lock) : ALLOWED;
 }
 
 /**

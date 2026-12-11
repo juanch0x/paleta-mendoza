@@ -4,7 +4,7 @@ import { DEFAULT_TOURNAMENT_SCORING } from "../db/schema";
 import { FEDERATION_SCORING_RULE, parseSets } from "./parse-sets";
 import {
   DEFAULT_SCORING,
-  describeScoring,
+  scoringSummary,
   isValidScoring,
   MAX_BEST_OF,
   parseStoredScoring,
@@ -60,13 +60,15 @@ describe("the scoring shapes", () => {
     ).toBe(false);
   });
 
-  it("describes a scoring in plain words", () => {
-    expect(describeScoring(DEFAULT_SCORING)).toBe(
-      "Mejor de 3 sets, a 12, 12 y 7 tantos"
-    );
-    expect(describeScoring({ bestOf: 1, targets: [15] })).toBe(
-      "1 set, a 15 tantos"
-    );
+  it("summarizes a scoring as its sets and the target of each set", () => {
+    expect(scoringSummary(DEFAULT_SCORING)).toEqual({
+      sets: "Mejor de 3",
+      targets: "12 · 12 · 7",
+    });
+    expect(scoringSummary({ bestOf: 1, targets: [15] })).toEqual({
+      sets: "1 set",
+      targets: "15",
+    });
   });
 
   it("fills the form with one field per set, empty after the last", () => {

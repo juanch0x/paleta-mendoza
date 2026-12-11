@@ -7,7 +7,9 @@ import LogoutButton from "./LogoutButton.astro";
 
 // Page shell for every admin screen: the site header and footer, a large
 // base font for phones, an optional "back" link above the title, and the
-// "Cerrar sesión" button (left out on the login pages).
+// "Cerrar sesión" button (left out on the login pages). A page that needs
+// more than a plain title (a badge, a line under it) fills the `heading`
+// slot with its own `<h1>`; `title` still names the browser tab.
 
 export interface Props {
   /** Page heading, also used in the browser tab title. */
@@ -40,9 +42,17 @@ const { title, backHref, backLabel = "Volver", logout = true } = Astro.props;
         </a>
       )
     }
-    <h1 class:list={["text-3xl font-semibold", backHref ? "mt-2" : "mt-8"]}>
-      {title}
-    </h1>
+    {
+      Astro.slots.has("heading") ? (
+        <div class:list={[backHref ? "mt-2" : "mt-8"]}>
+          <slot name="heading" />
+        </div>
+      ) : (
+        <h1 class:list={["text-3xl font-semibold", backHref ? "mt-2" : "mt-8"]}>
+          {title}
+        </h1>
+      )
+    }
     <slot />
     {logout && <LogoutButton class="border-muted mt-12 border-t-2 pt-6" />}
   </main>

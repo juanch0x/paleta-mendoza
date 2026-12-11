@@ -14,7 +14,7 @@ describe("the admin's tournament list", () => {
     );
     expect(TOURNAMENT_STATUS_LABELS).toEqual({
       draft: "Borrador",
-      in_progress: "En juego",
+      in_progress: "En curso",
       finished: "Terminado",
     });
   });

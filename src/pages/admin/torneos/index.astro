@@ -2,6 +2,7 @@
 import AdminLayout from "@/components/admin/AdminLayout.astro";
 import Alert from "@/components/admin/Alert.astro";
 import Button from "@/components/admin/Button.astro";
+import StatusBadge from "@/components/admin/tournaments/StatusBadge.astro";
 import { tournamentRoute } from "@/server/admin/tournament-route";
 import {
   NEW_TOURNAMENT_PATH,
@@ -60,21 +61,11 @@ const view = result.view;
                   <p class="text-foreground/75 text-base break-words">
                     {tournament.clubName}
                   </p>
-                  <p class="mt-1 text-base">
-                    <span class="sr-only">Estado: </span>
-                    <span
-                      class:list={[
-                        "inline-block rounded-md border-2 px-2 font-semibold",
-                        tournament.status === "in_progress"
-                          ? "border-success-border bg-success-subtle text-success"
-                          : tournament.status === "draft"
-                            ? "border-warning-border bg-warning-subtle text-warning"
-                            : "border-border bg-muted/60",
-                      ]}
-                    >
-                      {tournament.statusLabel}
-                    </span>
-                  </p>
+                  <StatusBadge
+                    status={tournament.status}
+                    label={tournament.statusLabel}
+                    class="mt-1"
+                  />
                 </div>
                 <Button
                   variant="secondary"

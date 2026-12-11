@@ -172,14 +172,16 @@ export function scoringFormValues(scoring: TournamentScoring): {
   };
 }
 
-/** The scoring in plain words: "Mejor de 3 sets, a 12, 12 y 7 tantos". */
-export function describeScoring(scoring: TournamentScoring): string {
-  const sets =
-    scoring.bestOf === 1 ? "1 set" : `Mejor de ${scoring.bestOf} sets`;
-  const targets = scoring.targets.map(String);
-  const list =
-    targets.length > 1
-      ? `${targets.slice(0, -1).join(", ")} y ${targets[targets.length - 1]}`
-      : targets.join("");
-  return `${sets}, a ${list} tantos`;
+/**
+ * The scoring as a screen row shows it: the sets ("Mejor de 3", or "1 set")
+ * and the target of each set ("12 · 12 · 7").
+ */
+export function scoringSummary(scoring: TournamentScoring): {
+  sets: string;
+  targets: string;
+} {
+  return {
+    sets: scoring.bestOf === 1 ? "1 set" : `Mejor de ${scoring.bestOf}`,
+    targets: scoring.targets.join(" · "),
+  };
 }

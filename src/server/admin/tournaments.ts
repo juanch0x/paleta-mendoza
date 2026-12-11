@@ -4,7 +4,7 @@ import {
 } from "../../domain/tournament-admin";
 import {
   DEFAULT_SCORING,
-  describeScoring,
+  scoringSummary,
   MAX_BEST_OF,
   scoringFormValues,
   validateScoring,
@@ -29,8 +29,10 @@ import {
   type PanelAction,
   type PanelRole,
   type Permission,
+  tournamentLock,
 } from "../access/permissions";
 import type { SignedInUser } from "../auth/session";
+import { rowEdit, type EditableRowModel } from "./editable-row";
 
 // Request handling for the tournament pages of the panel
 // (src/pages/admin/torneos/). Every handler first asks the permission helper
@@ -307,13 +309,28 @@ export type TournamentActions = {
   editScoring: ButtonState;
 };
 
+/**
+ * What the tournament screen draws: the header (status badge, public
+ * address) and the editable rows, with the refined button rule
+ * (./editable-row.ts): a whole-tournament lock is one notice and no
+ * "Editar"; a row limit disables that row's "Editar" with its reason.
+ */
+export type TournamentScreen = {
+  name: string;
+  status: TournamentAdminRecord["status"];
+  statusLabel: string;
+  publicPath: string;
+  /** The address is not public yet (a draft). */
+  draft: boolean;
+  /** A limit on the whole tournament, shown once at the top. */
+  lockNotice?: string;
+  rows: EditableRowModel[];
+};
+
 export type TournamentView =
   | {
       tournament: TournamentAdminRecord;
-      statusLabel: string;
-      /** The scoring in plain words, or `undefined` when unreadable. */
-      scoringText: string | undefined;
-      actions: TournamentActions;
+      screen: TournamentScreen;
       /** The confirmation after a create or a save, if any. */
       notice?: "created" | "details" | "scoring";
     }
@@ -337,6 +354,47 @@ function actionsFor(
     editScoring: buttonState(
       permissionFor(panel, { type: "edit-tournament-scoring" }, tournament)
     ),
+  };
+}
+
+/** The tournament screen's view model. Pure: the record and its actions. */
+export function tournamentScreen(
+  tournament: TournamentAdminRecord,
+  actions: TournamentActions
+): TournamentScreen {
+  const lockNotice = tournamentLock(tournament);
+  const locked = lockNotice !== undefined;
+  const summary = tournament.scoring && scoringSummary(tournament.scoring);
+  return {
+    name: tournament.name,
+    status: tournament.status,
+    statusLabel: TOURNAMENT_STATUS_LABELS[tournament.status],
+    publicPath: publicTournamentPath(tournament.slug),
+    draft: tournament.status === "draft",
+    ...(lockNotice && { lockNotice }),
+    rows: [
+      {
+        label: "Club",
+        value: tournament.clubName,
+        editName: "nombre y club",
+        edit: rowEdit(
+          actions.editDetails,
+          editTournamentDetailsPath(tournament.slug),
+          locked
+        ),
+      },
+      {
+        label: "Puntuación",
+        value: summary?.sets ?? TOURNAMENT_FAILURES.scoringUnreadable,
+        ...(summary && { detail: summary.targets }),
+        editName: "puntuación",
+        edit: rowEdit(
+          actions.editScoring,
+          editTournamentScoringPath(tournament.slug),
+          locked
+        ),
+      },
+    ],
   };
 }
 
@@ -383,9 +441,7 @@ export async function tournamentPage(
     status: 200,
     view: {
       tournament,
-      statusLabel: TOURNAMENT_STATUS_LABELS[tournament.status],
-      scoringText: tournament.scoring && describeScoring(tournament.scoring),
-      actions: actionsFor(panel, tournament),
+      screen: tournamentScreen(tournament, actionsFor(panel, tournament)),
       notice: notice && NOTICES[notice],
     },
   };

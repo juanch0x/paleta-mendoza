@@ -2,12 +2,10 @@
 import AdminLayout from "@/components/admin/AdminLayout.astro";
 import Alert from "@/components/admin/Alert.astro";
 import Button from "@/components/admin/Button.astro";
-import ActionLink from "@/components/admin/tournaments/ActionLink.astro";
+import EditableRow from "@/components/admin/EditableRow.astro";
+import StatusBadge from "@/components/admin/tournaments/StatusBadge.astro";
 import { tournamentRoute } from "@/server/admin/tournament-route";
 import {
-  editTournamentDetailsPath,
-  editTournamentScoringPath,
-  publicTournamentPath,
   TOURNAMENT_FAILURES,
   TOURNAMENTS_PATH,
   tournamentPage,
@@ -16,9 +14,11 @@ import {
 
 // A tournament's screen. Rendered on demand behind src/middleware.ts; the
 // handler asks the permission helper who may see it (only the admin until
-// issue 26) and how each action is drawn (the button rule). Only reads: the
-// edits are on their own pages. Issues 22 to 26 add the pairs, the matches
-// and the "Acciones del torneo" block below.
+// issue 26) and builds the view model (`tournamentScreen`): the name with a
+// status badge and the public address, then one row per editable fact, by
+// the refined button rule (src/server/admin/editable-row.ts). Only reads:
+// the edits are on their own pages. Issues 22 to 26 add the pairs, the
+// matches and the "Acciones del torneo" block below.
 export const prerender = false;
 
 const slug = Astro.params.slug ?? "";
@@ -62,10 +62,30 @@ const NOTICE_TITLES = {
     </AdminLayout>
   ) : (
     <AdminLayout
-      title={result.view.tournament.name}
+      title={result.view.screen.name}
       backHref={TOURNAMENTS_PATH}
       backLabel="Torneos"
     >
+      <Fragment slot="heading">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h1 class="text-3xl font-semibold break-words">
+            {result.view.screen.name}
+          </h1>
+          <StatusBadge
+            status={result.view.screen.status}
+            label={result.view.screen.statusLabel}
+          />
+        </div>
+        <p class="text-foreground/75 mt-1 text-base break-all">
+          {result.view.screen.publicPath}
+        </p>
+        {result.view.screen.draft && (
+          <p class="text-foreground/75 text-base">
+            La página se ve en el sitio cuando el torneo empieza.
+          </p>
+        )}
+      </Fragment>
+
       {result.view.notice && (
         <Alert
           tone="success"
@@ -74,55 +94,22 @@ const NOTICE_TITLES = {
         />
       )}
 
-      <section aria-labelledby="datos-titulo" class="mt-6">
-        <h2 id="datos-titulo" class="text-2xl font-semibold">
-          Datos del torneo
-        </h2>
-        <dl class="mt-4 space-y-3">
-          <div>
-            <dt class="font-semibold">Club</dt>
-            <dd class="break-words">{result.view.tournament.clubName}</dd>
-          </div>
-          <div>
-            <dt class="font-semibold">Estado</dt>
-            <dd>{result.view.statusLabel}</dd>
-          </div>
-          <div>
-            <dt class="font-semibold">Dirección</dt>
-            <dd class="break-words">
-              {publicTournamentPath(result.view.tournament.slug)}
-            </dd>
-            {result.view.tournament.status === "draft" && (
-              <dd class="text-foreground/75 text-base">
-                La página se ve en el sitio cuando el torneo empieza.
-              </dd>
-            )}
-          </div>
-        </dl>
-        <ActionLink
-          state={result.view.actions.editDetails}
-          href={editTournamentDetailsPath(result.view.tournament.slug)}
-          class="mt-4 block"
-        >
-          Editar nombre y club
-        </ActionLink>
-      </section>
+      {result.view.screen.lockNotice && (
+        <Alert
+          tone="warning"
+          title={result.view.screen.lockNotice}
+          class="mt-6"
+        />
+      )}
 
-      <section aria-labelledby="puntuacion-titulo" class="mt-10">
-        <h2 id="puntuacion-titulo" class="text-2xl font-semibold">
-          Puntuación
-        </h2>
-        <p class="mt-4">
-          {result.view.scoringText ?? TOURNAMENT_FAILURES.scoringUnreadable}
-        </p>
-        <ActionLink
-          state={result.view.actions.editScoring}
-          href={editTournamentScoringPath(result.view.tournament.slug)}
-          class="mt-4 block"
-        >
-          Cambiar puntuación
-        </ActionLink>
-      </section>
+      <ul
+        class="border-border divide-border mt-6 divide-y-2 rounded-lg border-2"
+        aria-label="Datos del torneo"
+      >
+        {result.view.screen.rows.map(row => (
+          <EditableRow row={row} />
+        ))}
+      </ul>
 
       {/* Issues 22 (pairs), 23 (matches) and 25-26 ("Acciones del torneo") go here. */}
     </AdminLayout>

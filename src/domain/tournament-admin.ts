@@ -7,7 +7,7 @@ export type TournamentStatus = "draft" | "in_progress" | "finished";
 /** The status in plain words, as the admin reads it. */
 export const TOURNAMENT_STATUS_LABELS: Record<TournamentStatus, string> = {
   draft: "Borrador",
-  in_progress: "En juego",
+  in_progress: "En curso",
   finished: "Terminado",
 };
 
