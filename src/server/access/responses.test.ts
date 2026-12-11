@@ -34,9 +34,24 @@ describe("refuseAdminRequest", () => {
     await expect(api.json()).resolves.toEqual({ error: "No tenés acceso" });
   });
 
+  it("answers an operator on an admin-only section with a 403 that links back to the panel", async () => {
+    const page = refuseAdminRequest({ status: "admin-only" }, false);
+    const api = refuseAdminRequest({ status: "admin-only" }, true);
+
+    expect(page.status).toBe(403);
+    const html = await page.text();
+    expect(html).toContain("Esta sección es solo para el administrador.");
+    expect(html).toContain('href="/admin"');
+    expect(api.status).toBe(403);
+    await expect(api.json()).resolves.toEqual({
+      error: "No tenés acceso a esta sección",
+    });
+  });
+
   it.each([
     "unauthenticated",
     "forbidden",
+    "admin-only",
     "misconfigured",
     "cross-site",
     "error",

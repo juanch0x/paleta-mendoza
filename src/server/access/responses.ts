@@ -5,11 +5,13 @@ import type { AdminAccess } from "./admin-guard";
 // plain); API routes get JSON. Nothing here is ever cached.
 
 /**
- * Why an admin request was refused: the guard's own outcomes, plus a
- * cross-site write (CSRF) and an unexpected error while checking access.
+ * Why an admin request was refused: the guard's own outcomes, plus an
+ * operator on a section only the admin may open, a cross-site write (CSRF)
+ * and an unexpected error while checking access.
  */
 export type Refusal =
   | Exclude<AdminAccess, { status: "admin" } | { status: "operator" }>
+  | { status: "admin-only" }
   | { status: "cross-site" }
   | { status: "error" };
 
@@ -35,6 +37,10 @@ const MESSAGES: Record<Refusal["status"], { title: string; body: string }> = {
   forbidden: {
     title: "No tenés acceso",
     body: "Tu cuenta no puede usar el panel de administración.",
+  },
+  "admin-only": {
+    title: "No tenés acceso a esta sección",
+    body: "Esta sección es solo para el administrador.",
   },
   misconfigured: {
     title: "El panel no está disponible",
@@ -62,10 +68,18 @@ function escapeHtml(value: string): string {
 const STATUS: Record<Refusal["status"], number> = {
   unauthenticated: 401,
   forbidden: 403,
+  "admin-only": 403,
   "cross-site": 403,
   // Fail closed: the login is not set up, or checking it failed.
   misconfigured: 503,
   error: 503,
+};
+
+/** Where a refusal page sends the user next, when not to the home page. */
+const BACK_LINKS: Partial<Record<Refusal["status"], string>> = {
+  unauthenticated: '<a href="/ingresar">Ingresar</a>',
+  // An operator is signed in and may still use the rest of the panel.
+  "admin-only": '<a href="/admin">Volver al panel</a>',
 };
 
 /** The refusal for an admin page or API route. */
@@ -95,7 +109,7 @@ a{color:#1d4ed8}
 <main>
 <h1>${escapeHtml(title)}</h1>
 <p>${escapeHtml(body)}</p>
-<p>${status === 401 ? '<a href="/ingresar">Ingresar</a>' : '<a href="/">Volver al inicio</a>'}</p>
+<p>${BACK_LINKS[refusal.status] ?? '<a href="/">Volver al inicio</a>'}</p>
 </main>
 </body>
 </html>`;

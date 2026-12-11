@@ -1,4 +1,4 @@
-import { adminRouteKind } from "../access/admin-guard";
+import { adminRouteKind, panelRouteAccess } from "../access/admin-guard";
 
 // The login's paths and return-URL rules. Kept apart from ./pages.ts (which
 // loads Better Auth) so the middleware and the admin layout can use them
@@ -7,8 +7,6 @@ import { adminRouteKind } from "../access/admin-guard";
 export const SIGN_IN_PATH = "/ingresar";
 export const SIGN_OUT_PATH = "/cerrar-sesion";
 export const ADMIN_HOME_PATH = "/admin";
-/** An operator's own page (issue 19); the guard's prefix is in admin-guard. */
-export const OPERATOR_HOME_PATH = "/operador";
 /** The query parameter that carries the admin page asked for before login. */
 export const RETURN_PARAM = "volver";
 /** Set on /ingresar after a password was set. */
@@ -36,6 +34,22 @@ export function safeReturnPath(value: string | null | undefined): string {
     return ADMIN_HOME_PATH;
   }
   return `${url.pathname}${url.search}`;
+}
+
+/**
+ * Where a user lands after signing in: the page they asked for
+ * (`returnPath`, already checked by `safeReturnPath`) when their role may
+ * open it, `/admin` otherwise. An operator who asked for an admin-only page
+ * lands on `/admin` instead of a refusal.
+ */
+export function landingPathFor(
+  role: string | null | undefined,
+  returnPath: string
+): string {
+  const { pathname } = new URL(returnPath, "https://paleta.invalid");
+  return panelRouteAccess({ role: role ?? null }, [pathname]).allowed
+    ? returnPath
+    : ADMIN_HOME_PATH;
 }
 
 /** The login URL that comes back to `path` (an admin page) afterwards. */

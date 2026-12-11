@@ -143,25 +143,31 @@ describe("signInPage", () => {
     );
   });
 
-  it("signs an operator in and lands on /operador, even when an admin page was asked for", async () => {
-    const email = freshEmail();
-    await createAccountWithPassword(testAuth, {
-      email,
-      password: "caballo azul",
-      role: "user",
-    });
+  it.each([
+    ["no page was asked for", undefined],
+    ["an admin-only page was asked for", "/admin/clubes"],
+  ])(
+    "signs an operator in and lands on /admin when %s",
+    async (_case, volver) => {
+      const email = freshEmail();
+      await createAccountWithPassword(testAuth, {
+        email,
+        password: "caballo azul",
+        role: "user",
+      });
 
-    const result = await submitLogin({
-      email,
-      password: "caballo azul",
-      volver: "/admin/clubes",
-    });
+      const result = await submitLogin({
+        email,
+        password: "caballo azul",
+        ...(volver ? { volver } : {}),
+      });
 
-    expect(result.kind === "redirect" && result.location).toBe("/operador");
-    if (result.kind !== "redirect") return;
-    const lookup = await sessionOf(cookieHeader(result.headers));
-    expect(lookup.status === "signed-in" && lookup.user.email).toBe(email);
-  });
+      expect(result.kind === "redirect" && result.location).toBe("/admin");
+      if (result.kind !== "redirect") return;
+      const lookup = await sessionOf(cookieHeader(result.headers));
+      expect(lookup.status === "signed-in" && lookup.user.email).toBe(email);
+    }
+  );
 
   it("tells a deactivated operator their account is deactivated, only after the right password", async () => {
     const email = freshEmail();
