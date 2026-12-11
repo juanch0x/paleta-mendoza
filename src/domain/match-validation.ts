@@ -70,8 +70,17 @@ export type MatchState = {
   pairs: readonly { id: number; categoryId: string }[];
   /** Every match of the tournament: its id and number. */
   matches: readonly { id: number; number: number }[];
-  /** The match being edited, when editing (it is among `matches`). */
-  editing?: { id: number; hasResult: boolean };
+  /**
+   * The match being edited, when editing (it is among `matches`): with a
+   * result, its category and sides as stored, which must stay as they are.
+   */
+  editing?: {
+    id: number;
+    hasResult: boolean;
+    categoryId: string;
+    sideA: number | null;
+    sideB: number | null;
+  };
 };
 
 /** The stage that needs a zone. */
@@ -100,8 +109,8 @@ export const MATCH_MESSAGES = {
   sideWrongCategory: (category: string) =>
     `Esa pareja no es de ${category}. Elegí una pareja de ${category} o «A definir».`,
   sameSides: "Elegí dos parejas distintas.",
-  sideNeededForResult:
-    "Este partido ya tiene resultado, así que las dos parejas tienen que quedar elegidas.",
+  sidesLocked:
+    "Este partido ya tiene resultado, así que las parejas no se cambian. Borrá el resultado primero.",
   noteTooLong: `La nota puede tener hasta ${MATCH_NOTE_MAX_LENGTH} letras.`,
 } as const;
 
@@ -139,8 +148,10 @@ function readSide(raw: string): number | null {
  * category and stage; a zone of one letter or digit, required for `grupo`;
  * a whole number above 0 that no other match of the tournament has; a real
  * date and time; each side "a definir" or a pair of the match's category in
- * this tournament; two different sides; both sides set while the match has
- * a result; a note of at most {@link MATCH_NOTE_MAX_LENGTH} characters.
+ * this tournament; two different sides; a note of at most
+ * {@link MATCH_NOTE_MAX_LENGTH} characters. While the match has a result,
+ * its category and both sides stay exactly as stored: the sets are stored
+ * from side A's view, so even swapping A and B would flip the winner.
  */
 export function checkMatch(
   form: MatchFormInput,
@@ -192,13 +203,17 @@ export function checkMatch(
   else if (!isRealTime(time)) fail("time", MATCH_MESSAGES.timeInvalid);
 
   const sides = { sideA: readSide(form.sideA), sideB: readSide(form.sideB) };
+  const { editing } = state;
+  if (editing?.hasResult) {
+    if (categoryId !== editing.categoryId)
+      fail("categoryId", MATCH_MESSAGES.sidesLocked);
+    for (const field of ["sideA", "sideB"] as const)
+      if (sides[field] !== editing[field])
+        fail(field, MATCH_MESSAGES.sidesLocked);
+  }
   for (const field of ["sideA", "sideB"] as const) {
     const id = sides[field];
-    if (id === null) {
-      if (state.editing?.hasResult)
-        fail(field, MATCH_MESSAGES.sideNeededForResult);
-      continue;
-    }
+    if (id === null) continue;
     const pair = state.pairs.find(p => p.id === id);
     if (!pair) fail(field, MATCH_MESSAGES.sideUnknown);
     else if (category && pair.categoryId !== category.id)

@@ -30,6 +30,13 @@ const MONTHS = [
 ] as const;
 
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * The years a match date may have. Anything else is a typing mistake, and
+ * it keeps `Date.UTC` away from years 0 to 99, which it maps to 1900-1999.
+ */
+const MIN_YEAR = 2000;
+const MAX_YEAR = 2099;
 const TIME = /^(\d{2}):(\d{2})$/;
 
 /** The parts of a real calendar date `YYYY-MM-DD`, or `undefined`. */
@@ -39,6 +46,7 @@ function dateParts(
   const match = DAY.exec(day);
   if (!match) return undefined;
   const [year, month, date] = match.slice(1).map(Number);
+  if (year < MIN_YEAR || year > MAX_YEAR) return undefined;
   const utc = new Date(Date.UTC(year, month - 1, date));
   if (
     utc.getUTCFullYear() !== year ||
@@ -49,7 +57,7 @@ function dateParts(
   return { year, month, date };
 }
 
-/** Whether `day` is a real date written `YYYY-MM-DD`. */
+/** Whether `day` is a real date written `YYYY-MM-DD`, in 2000 to 2099. */
 export const isRealDay = (day: string) => dateParts(day) !== undefined;
 
 /** Whether `time` is a real time of day written `HH:MM` (00:00 to 23:59). */

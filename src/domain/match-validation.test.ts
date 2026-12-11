@@ -137,6 +137,34 @@ describe("checkMatch", () => {
     );
   });
 
+  it("accepts 00:00 and 23:59, and refuses 24:00 and a time with seconds", () => {
+    expect(checkMatch(form({ time: "00:00" }), state()).ok).toBe(true);
+    expect(checkMatch(form({ time: "23:59" }), state()).ok).toBe(true);
+    for (const time of ["24:00", "18:30:00"]) {
+      expect(errorsOf(checkMatch(form({ time }), state()))).toEqual([
+        { field: "time", message: MATCH_MESSAGES.timeInvalid },
+      ]);
+    }
+  });
+
+  it("refuses dates in other shapes or out of range", () => {
+    for (const date of ["5-2-2027", "5/2/27", "0050-02-13", "10000-02-13"]) {
+      expect(errorsOf(checkMatch(form({ date }), state()))).toEqual([
+        { field: "date", message: MATCH_MESSAGES.dateInvalid },
+      ]);
+    }
+  });
+
+  it("keeps a zone on a stage other than grupo", () => {
+    expect(
+      checkMatch(form({ stageId: "semifinal", zone: "b" }), state())
+    ).toMatchObject({ ok: true, value: { zone: "B" } });
+  });
+
+  it("accepts a note of exactly 200 characters", () => {
+    expect(checkMatch(form({ note: "x".repeat(200) }), state()).ok).toBe(true);
+  });
+
   it("refuses a used number and suggests the next free one", () => {
     expect(errorsOf(checkMatch(form({ number: "4" }), state()))).toEqual([
       { field: "number", message: MATCH_MESSAGES.numberTaken(4, 5) },
@@ -147,7 +175,15 @@ describe("checkMatch", () => {
     expect(
       checkMatch(
         form({ number: "4" }),
-        state({ editing: { id: 2, hasResult: false } })
+        state({
+          editing: {
+            id: 2,
+            hasResult: false,
+            categoryId: "tercera",
+            sideA: null,
+            sideB: null,
+          },
+        })
       ).ok
     ).toBe(true);
   });
@@ -163,24 +199,57 @@ describe("checkMatch", () => {
     ]);
   });
 
-  it("keeps both sides set on a match with a result", () => {
-    const editing = { id: 2, hasResult: true };
-    expect(
-      errorsOf(
-        checkMatch(
-          form({ number: "4", sideA: "10", sideB: "" }),
-          state({ editing })
-        )
-      )
-    ).toEqual([
-      { field: "sideB", message: MATCH_MESSAGES.sideNeededForResult },
-    ]);
-    expect(
+  describe("a match with a result", () => {
+    const editing = {
+      id: 2,
+      hasResult: true,
+      categoryId: "tercera",
+      sideA: 10,
+      sideB: 11,
+    };
+    const edited = (overrides: Partial<MatchFormInput>) =>
       checkMatch(
-        form({ number: "4", sideA: "11", sideB: "10" }),
+        form({ number: "4", sideA: "10", sideB: "11", ...overrides }),
         state({ editing })
-      ).ok
-    ).toBe(true);
+      );
+
+    it("accepts the same sides, with other edits", () => {
+      expect(edited({ time: "21:00", note: "Cancha 3" }).ok).toBe(true);
+    });
+
+    it("refuses swapping the sides, which would flip the winner", () => {
+      expect(errorsOf(edited({ sideA: "11", sideB: "10" }))).toEqual([
+        { field: "sideA", message: MATCH_MESSAGES.sidesLocked },
+        { field: "sideB", message: MATCH_MESSAGES.sidesLocked },
+      ]);
+    });
+
+    it("refuses replacing or emptying a side", () => {
+      expect(errorsOf(edited({ sideB: "" }))).toEqual([
+        { field: "sideB", message: MATCH_MESSAGES.sidesLocked },
+      ]);
+      expect(
+        errorsOf(
+          checkMatch(
+            form({ number: "4", sideA: "10", sideB: "12" }),
+            state({
+              editing,
+              pairs: [...state().pairs, { id: 12, categoryId: "tercera" }],
+            })
+          )
+        )
+      ).toEqual([{ field: "sideB", message: MATCH_MESSAGES.sidesLocked }]);
+    });
+
+    it("refuses a category change", () => {
+      expect(
+        errorsOf(edited({ categoryId: "cuarta" })).map(e => e.field)
+      ).toEqual(["categoryId", "sideA", "sideB"]);
+      expect(errorsOf(edited({ categoryId: "cuarta" }))[0]).toEqual({
+        field: "categoryId",
+        message: MATCH_MESSAGES.sidesLocked,
+      });
+    });
   });
 
   it("refuses an unknown category or stage and a note that is too long", () => {
@@ -252,6 +321,17 @@ describe("match schedule", () => {
     expect(isRealTime("00:00")).toBe(true);
     expect(isRealTime("23:59")).toBe(true);
     expect(isRealTime("23:60")).toBe(false);
+    expect(isRealTime("24:00")).toBe(false);
+    expect(isRealTime("18:30:00")).toBe(false);
+  });
+
+  it("keeps match dates in 2000 to 2099", () => {
+    expect(isRealDay("2000-01-01")).toBe(true);
+    expect(isRealDay("2099-12-31")).toBe(true);
+    expect(isRealDay("0050-02-13")).toBe(false);
+    expect(isRealDay("1999-12-31")).toBe(false);
+    expect(isRealDay("2100-01-01")).toBe(false);
+    expect(isRealDay("10000-01-01")).toBe(false);
   });
 
   it("splits a stored scheduled_at into its day and time", () => {
