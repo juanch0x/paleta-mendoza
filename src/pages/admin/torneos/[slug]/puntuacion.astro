@@ -1,0 +1,127 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import ErrorSummary from "@/components/admin/ErrorSummary.astro";
+import ScoringFields from "@/components/admin/tournaments/ScoringFields.astro";
+import type { TournamentField } from "@/domain/tournament-validation";
+import { refuseAdminRequest } from "@/server/access/responses";
+import {
+  clubAdminRepository,
+  tournamentAdminRepository,
+} from "@/server/admin/database";
+import {
+  editTournamentScoringPage,
+  editTournamentScoringPath,
+  TOURNAMENT_FAILURES,
+  TOURNAMENTS_PATH,
+  tournamentPath,
+} from "@/server/admin/tournaments";
+
+// The scoring of a tournament. Rendered on demand behind src/middleware.ts
+// (session, role, and the same-origin rule for POST). The handler asks the
+// permission helper first: only the admin (until issue 26), only in draft
+// and, until issue 25, only while the tournament has no results; the write
+// checks the same in the database. Only POST writes, then goes back to the
+// tournament's screen.
+export const prerender = false;
+
+const slug = Astro.params.slug ?? "";
+const result = await editTournamentScoringPage({
+  panel: Astro.locals.panel,
+  request: Astro.request,
+  slug,
+  tournaments: await tournamentAdminRepository(),
+  clubs: await clubAdminRepository(),
+});
+if (result.kind === "forbidden") {
+  return refuseAdminRequest({ status: "admin-only" }, false);
+}
+if (result.kind === "redirect") return Astro.redirect(result.location, 303);
+Astro.response.status = result.kind === "not-found" ? 404 : result.status;
+
+const fieldIds: Partial<Record<TournamentField, string>> = {
+  bestOf: "field-bestOf",
+  targets: "field-targets",
+};
+const view = result.kind === "render" ? result.view : undefined;
+const errors = view && "errors" in view ? view.errors : [];
+const back =
+  view && "tournament" in view ? tournamentPath(slug) : TOURNAMENTS_PATH;
+---
+
+<AdminLayout
+  title={result.kind === "not-found"
+    ? "No encontramos ese torneo"
+    : "Cambiar puntuación"}
+  backHref={back}
+  backLabel={back === TOURNAMENTS_PATH ? "Torneos" : "Volver al torneo"}
+>
+  {
+    !view ? (
+      <p class="mt-6">
+        No hay ningún torneo con el slug «{slug}». Volvé a la lista y elegilo
+        desde ahí.
+      </p>
+    ) : !("tournament" in view) ? (
+      <Alert
+        tone="danger"
+        id="load-failure"
+        title="No se pudo cargar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{TOURNAMENT_FAILURES.load}</p>
+        <Button href={editTournamentScoringPath(slug)} class="mt-3">
+          Volver a intentar
+        </Button>
+      </Alert>
+    ) : "refused" in view ? (
+      <Alert
+        tone="warning"
+        id="refused"
+        title="No se puede cambiar la puntuación"
+        autofocus
+        class="mt-6"
+      >
+        <p>{view.refused}</p>
+        <Button href={tournamentPath(slug)} class="mt-3">
+          Volver al torneo
+        </Button>
+      </Alert>
+    ) : (
+      <>
+        <p class="mt-4 break-words">Torneo: {view.tournament.name}</p>
+        {view.failure && (
+          <Alert
+            tone="danger"
+            id="save-failure"
+            title="No se guardó"
+            autofocus
+            class="mt-6"
+          >
+            <p>{TOURNAMENT_FAILURES[view.failure]}</p>
+          </Alert>
+        )}
+
+        <ErrorSummary
+          errors={errors.map(error => ({
+            fieldId: fieldIds[error.field] ?? "field-targets",
+            message: error.message,
+          }))}
+        />
+
+        <form method="post" data-astro-reload novalidate class="mt-2">
+          <ScoringFields values={view.values} errors={errors} />
+
+          <div class="mt-8 flex flex-col gap-3 sm:flex-row">
+            <Button type="submit">Guardar puntuación</Button>
+            <Button variant="secondary" href={tournamentPath(slug)}>
+              Cancelar
+            </Button>
+          </div>
+        </form>
+      </>
+    )
+  }
+</AdminLayout>

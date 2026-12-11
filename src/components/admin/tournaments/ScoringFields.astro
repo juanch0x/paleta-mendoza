@@ -1,0 +1,125 @@
+---
+import { MAX_BEST_OF } from "@/domain/tournament-scoring";
+import type { TournamentFieldError } from "@/domain/tournament-validation";
+import { targetFieldName } from "@/server/admin/tournaments";
+
+// The scoring inputs of a tournament form: "Mejor de" (a select) and one
+// number field per set, as many as the most sets a match may have. Sets
+// left empty at the end are not part of the scoring. Plain HTML, so it works
+// without JavaScript; the server validates.
+
+export interface Props {
+  values: { bestOf: string; targets: readonly string[] };
+  errors: readonly TournamentFieldError[];
+}
+
+const { values, errors } = Astro.props;
+const bestOfError = errors.find(error => error.field === "bestOf")?.message;
+const targetErrors = errors
+  .filter(error => error.field === "targets")
+  .map(error => error.message);
+const bestOfOptions = Array.from({ length: MAX_BEST_OF }, (_, i) => i + 1);
+---
+
+<div class="mt-6">
+  <label for="field-bestOf" class="block text-lg font-semibold">
+    Mejor de
+  </label>
+  <p id="field-bestOf-hint" class="text-foreground/75 mt-1 text-base">
+    A cuántos sets se juega cada partido. La federación juega a 3.
+  </p>
+  {
+    bestOfError && (
+      <p
+        id="field-bestOf-error"
+        class="text-danger mt-1 text-base font-semibold"
+      >
+        {bestOfError}
+      </p>
+    )
+  }
+  <select
+    id="field-bestOf"
+    name="bestOf"
+    aria-invalid={bestOfError ? "true" : undefined}
+    aria-describedby={bestOfError
+      ? "field-bestOf-error field-bestOf-hint"
+      : "field-bestOf-hint"}
+    class:list={[
+      "bg-background text-foreground mt-2 block min-h-12 w-full rounded-lg border-2 px-4 py-2 text-lg sm:w-48",
+      bestOfError ? "border-danger-border" : "border-foreground/40",
+    ]}
+  >
+    {
+      bestOfOptions.map(count => (
+        <option
+          value={String(count)}
+          selected={values.bestOf === String(count)}
+        >
+          {count === 1 ? "1 set" : `${count} sets`}
+        </option>
+      ))
+    }
+    {
+      values.bestOf && !bestOfOptions.map(String).includes(values.bestOf) && (
+        <option value={values.bestOf} selected>
+          {values.bestOf}
+        </option>
+      )
+    }
+  </select>
+</div>
+
+<fieldset
+  id="field-targets"
+  tabindex="-1"
+  class="mt-6"
+  aria-describedby={targetErrors.length
+    ? "field-targets-error field-targets-hint"
+    : "field-targets-hint"}
+>
+  <legend class="text-lg font-semibold">Tantos de cada set</legend>
+  <p id="field-targets-hint" class="text-foreground/75 mt-1 text-base">
+    Los tantos que hay que hacer para ganar cada set. Completá uno por set y
+    dejá vacíos los que sobran. La federación juega 12, 12 y 7.
+  </p>
+  {
+    targetErrors.length > 0 && (
+      <div id="field-targets-error">
+        {targetErrors.map(message => (
+          <p class="text-danger mt-1 text-base font-semibold">{message}</p>
+        ))}
+      </div>
+    )
+  }
+  <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-5">
+    {
+      Array.from({ length: MAX_BEST_OF }, (_, index) => (
+        <div>
+          <label
+            for={`field-${targetFieldName(index)}`}
+            class="block text-base font-semibold"
+          >
+            Set {index + 1}
+          </label>
+          <input
+            id={`field-${targetFieldName(index)}`}
+            name={targetFieldName(index)}
+            type="text"
+            inputmode="numeric"
+            autocomplete="off"
+            maxlength={3}
+            value={values.targets[index] ?? ""}
+            aria-invalid={targetErrors.length ? "true" : undefined}
+            class:list={[
+              "bg-background text-foreground mt-1 block min-h-12 w-full rounded-lg border-2 px-4 py-2 text-lg",
+              targetErrors.length
+                ? "border-danger-border"
+                : "border-foreground/40",
+            ]}
+          />
+        </div>
+      ))
+    }
+  </div>
+</fieldset>

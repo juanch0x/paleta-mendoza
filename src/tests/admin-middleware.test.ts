@@ -141,6 +141,18 @@ const adminOnlyPages = Object.keys(
   return [routePattern.replace(/\[[^\]]+\]/g, "x"), routePattern] as const;
 });
 
+// Every Torneos page, the same way. The middleware lets both roles in; each
+// page refuses what the permission helper refuses (admin-tournament-routes).
+const tournamentPages = Object.keys(
+  import.meta.glob("../pages/admin/torneos/**/*.astro")
+).map(file => {
+  const routePattern = file
+    .replace("../pages", "")
+    .replace(/\.astro$/, "")
+    .replace(/\/index$/, "");
+  return [routePattern.replace(/\[[^\]]+\]/g, "x"), routePattern] as const;
+});
+
 describe("admin middleware", () => {
   it("passes public routes through untouched", async () => {
     const { response, next } = await call({ url: `${ORIGIN}/torneos` });
@@ -285,6 +297,64 @@ describe("admin middleware", () => {
         const { response, next } = await call({
           url: `${ORIGIN}${path}`,
           routePattern: "/admin/[...path]",
+          cookie: operatorCookie,
+        });
+
+        expect(next).not.toHaveBeenCalled();
+        expect(response.status).toBe(403);
+      }
+    );
+
+    it("finds every Torneos page to check", () => {
+      expect(tournamentPages.map(([, routePattern]) => routePattern)).toEqual(
+        expect.arrayContaining([
+          "/admin/torneos",
+          "/admin/torneos/nuevo",
+          "/admin/torneos/[slug]",
+          "/admin/torneos/[slug]/editar",
+          "/admin/torneos/[slug]/puntuacion",
+        ])
+      );
+    });
+
+    describe.each(tournamentPages)(
+      "on the Torneos page %s",
+      (path, routePattern) => {
+        it.each([
+          ["the route pattern and the raw path", routePattern, path],
+          ["the raw path only (unmatched route)", "/404", path.toUpperCase()],
+        ])(
+          "is let through to the page, which decides, by %s",
+          async (_, pattern, url) => {
+            const { response, next, locals } = await call({
+              url: `${ORIGIN}${url}`,
+              routePattern: pattern,
+              cookie: operatorCookie,
+              method: "POST",
+              headers: { "Sec-Fetch-Site": "same-origin" },
+            });
+
+            expect(next).toHaveBeenCalledOnce();
+            expect(response.status).toBe(200);
+            expect(locals.panel?.role).toBe("operator");
+            expect(locals.admin).toBeUndefined();
+          }
+        );
+      }
+    );
+
+    it.each([
+      "/admin/torneos/x%2F..%2Fclubes",
+      "/admin/torneos/%2e%2e%2Fclubes",
+      "/admin/torneos/x%2F..%2F..%2Fadmin%2Foperadores/editar",
+    ])(
+      "gets a 403 on %s, a Torneos route with a dot segment once decoded",
+      async path => {
+        const { response, next } = await call({
+          url: `${ORIGIN}${path}`,
+          routePattern: path.endsWith("/editar")
+            ? "/admin/torneos/[slug]/editar"
+            : "/admin/torneos/[slug]",
           cookie: operatorCookie,
         });
 

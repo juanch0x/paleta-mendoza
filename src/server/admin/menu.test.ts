@@ -3,15 +3,16 @@ import { describe, expect, it } from "vitest";
 import { panelHome, panelMenu } from "./menu";
 
 describe("panelMenu", () => {
-  it("gives the admin Clubes, Jugadores and Operadores", () => {
+  it("gives the admin Clubes, Jugadores, Operadores and Torneos", () => {
     expect(panelMenu({ id: "u1", role: "admin" })).toEqual([
       { section: "clubs", label: "Clubes", href: "/admin/clubes" },
       { section: "players", label: "Jugadores", href: "/admin/jugadores" },
       { section: "operators", label: "Operadores", href: "/admin/operadores" },
+      { section: "tournaments", label: "Torneos", href: "/admin/torneos" },
     ]);
   });
 
-  it("gives an operator none of the admin-only sections", () => {
+  it("gives an operator no entry: not even Torneos until issue 26", () => {
     expect(panelMenu({ id: "u2", role: "user" })).toEqual([]);
   });
 
@@ -35,6 +36,7 @@ describe("panelHome (what /admin shows)", () => {
       "Clubes",
       "Jugadores",
       "Operadores",
+      "Torneos",
     ]);
     expect(home.tournaments).toBeNull();
   });

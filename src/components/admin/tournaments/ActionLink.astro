@@ -1,0 +1,40 @@
+---
+import Button from "@/components/admin/Button.astro";
+import type { ButtonState } from "@/server/access/permissions";
+
+// A tournament action that navigates to its form, drawn by the button rule
+// (src/server/access/permissions.ts): not rendered when the role can never
+// do it; rendered disabled, with the reason next to it, when it does not
+// apply now; a link otherwise. The page the link opens checks again.
+
+export interface Props {
+  state: ButtonState;
+  href: string;
+  class?: string;
+}
+
+const { state, href, class: className } = Astro.props;
+const reasonId = `reason-${href.replace(/[^a-z0-9]+/gi, "-")}`;
+---
+
+{
+  state.state === "enabled" ? (
+    <Button variant="secondary" href={href} class={className}>
+      <slot />
+    </Button>
+  ) : state.state === "disabled" ? (
+    <div class={className}>
+      <span
+        role="link"
+        aria-disabled="true"
+        aria-describedby={reasonId}
+        class="border-foreground/40 text-foreground/60 inline-flex min-h-12 w-full cursor-not-allowed items-center justify-center gap-2 rounded-lg border-2 border-dashed px-6 py-2 text-lg font-semibold sm:w-auto"
+      >
+        <slot />
+      </span>
+      <p id={reasonId} class="text-foreground/75 mt-2 text-base">
+        {state.reason}
+      </p>
+    </div>
+  ) : null
+}

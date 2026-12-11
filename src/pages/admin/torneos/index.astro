@@ -1,0 +1,103 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import { refuseAdminRequest } from "@/server/access/responses";
+import {
+  clubAdminRepository,
+  tournamentAdminRepository,
+} from "@/server/admin/database";
+import {
+  NEW_TOURNAMENT_PATH,
+  TOURNAMENT_FAILURES,
+  TOURNAMENTS_PATH,
+  tournamentListPage,
+  tournamentPath,
+} from "@/server/admin/tournaments";
+
+// Rendered on demand behind src/middleware.ts, which lets the admin and the
+// operators into the Torneos section. The handler asks the permission
+// helper who may see the list (only the admin until issue 26). Only reads.
+export const prerender = false;
+
+const result = await tournamentListPage({
+  panel: Astro.locals.panel,
+  request: Astro.request,
+  tournaments: await tournamentAdminRepository(),
+  clubs: await clubAdminRepository(),
+});
+if (result.kind === "forbidden") {
+  return refuseAdminRequest({ status: "admin-only" }, false);
+}
+if (result.kind !== "render") return new Response(null, { status: 500 });
+Astro.response.status = result.status;
+const view = result.view;
+---
+
+<AdminLayout title="Torneos" backHref="/admin" backLabel="Administración">
+  {
+    "failure" in view ? (
+      <Alert
+        tone="danger"
+        id="load-failure"
+        title="No se pudo cargar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{TOURNAMENT_FAILURES.load}</p>
+        <Button href={TOURNAMENTS_PATH} class="mt-3">
+          Volver a intentar
+        </Button>
+      </Alert>
+    ) : (
+      <>
+        {view.canCreate && (
+          <Button href={NEW_TOURNAMENT_PATH} class="mt-6 w-full sm:w-auto">
+            <span aria-hidden="true">+</span> Crear un torneo
+          </Button>
+        )}
+
+        {view.tournaments.length === 0 ? (
+          <p class="mt-6">Todavía no hay torneos cargados.</p>
+        ) : (
+          <ul class="mt-6 space-y-3" aria-label="Torneos">
+            {view.tournaments.map(tournament => (
+              <li class="border-border flex flex-col gap-3 rounded-lg border-2 p-4 sm:flex-row sm:items-center">
+                <div class="min-w-0 flex-1">
+                  <p class="text-xl font-semibold break-words">
+                    {tournament.name}
+                  </p>
+                  <p class="text-foreground/75 text-base break-words">
+                    {tournament.clubName}
+                  </p>
+                  <p class="mt-1 text-base">
+                    <span class="sr-only">Estado: </span>
+                    <span
+                      class:list={[
+                        "inline-block rounded-md border-2 px-2 font-semibold",
+                        tournament.status === "in_progress"
+                          ? "border-success-border bg-success-subtle text-success"
+                          : tournament.status === "draft"
+                            ? "border-warning-border bg-warning-subtle text-warning"
+                            : "border-border bg-muted/60",
+                      ]}
+                    >
+                      {tournament.statusLabel}
+                    </span>
+                  </p>
+                </div>
+                <Button
+                  variant="secondary"
+                  href={tournamentPath(tournament.slug)}
+                  class="w-full sm:w-auto"
+                >
+                  Abrir<span class="sr-only"> {tournament.name}</span>
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </>
+    )
+  }
+</AdminLayout>

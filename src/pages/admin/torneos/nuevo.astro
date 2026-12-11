@@ -1,0 +1,134 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import ErrorSummary from "@/components/admin/ErrorSummary.astro";
+import SelectField from "@/components/admin/SelectField.astro";
+import TextField from "@/components/admin/TextField.astro";
+import ScoringFields from "@/components/admin/tournaments/ScoringFields.astro";
+import {
+  TOURNAMENT_NAME_MAX_LENGTH,
+  type TournamentField,
+} from "@/domain/tournament-validation";
+import { refuseAdminRequest } from "@/server/access/responses";
+import {
+  clubAdminRepository,
+  tournamentAdminRepository,
+} from "@/server/admin/database";
+import {
+  NEW_TOURNAMENT_PATH,
+  newTournamentPage,
+  TOURNAMENT_FAILURES,
+  TOURNAMENTS_PATH,
+} from "@/server/admin/tournaments";
+
+// Rendered on demand behind src/middleware.ts (session, role, and the
+// same-origin rule for POST). The handler asks the permission helper who may
+// create a tournament (only the admin until issue 26). GET shows the form;
+// only POST writes, then goes to the new draft's screen (POST, redirect, GET).
+export const prerender = false;
+
+const result = await newTournamentPage({
+  panel: Astro.locals.panel,
+  request: Astro.request,
+  tournaments: await tournamentAdminRepository(),
+  clubs: await clubAdminRepository(),
+});
+if (result.kind === "forbidden") {
+  return refuseAdminRequest({ status: "admin-only" }, false);
+}
+if (result.kind === "redirect") return Astro.redirect(result.location, 303);
+if (result.kind !== "render") return new Response(null, { status: 500 });
+Astro.response.status = result.status;
+const { values, errors, clubs, failure } = result.view;
+
+const fieldIds: Record<TournamentField, string> = {
+  name: "field-name",
+  clubId: "field-clubId",
+  bestOf: "field-bestOf",
+  targets: "field-targets",
+};
+const errorFor = (field: TournamentField) =>
+  errors.find(error => error.field === field)?.message;
+---
+
+<AdminLayout
+  title="Crear un torneo"
+  backHref={TOURNAMENTS_PATH}
+  backLabel="Torneos"
+>
+  {
+    failure === "load" ? (
+      <Alert
+        tone="danger"
+        id="load-failure"
+        title="No se pudo cargar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{TOURNAMENT_FAILURES.load}</p>
+        <Button href={NEW_TOURNAMENT_PATH} class="mt-3">
+          Volver a intentar
+        </Button>
+      </Alert>
+    ) : (
+      <>
+        {failure === "save" && (
+          <Alert
+            tone="danger"
+            id="save-failure"
+            title="No se guardó"
+            autofocus
+            class="mt-6"
+          >
+            <p>{TOURNAMENT_FAILURES.save}</p>
+          </Alert>
+        )}
+
+        <p class="mt-4">
+          El torneo se crea en borrador: no se ve en el sitio hasta que empiece.
+        </p>
+
+        <ErrorSummary
+          errors={errors.map(error => ({
+            fieldId: fieldIds[error.field],
+            message: error.message,
+          }))}
+        />
+
+        <form method="post" data-astro-reload novalidate class="mt-2">
+          <TextField
+            name="name"
+            label="Nombre"
+            value={values.name}
+            hint="Como se va a ver en el sitio. Por ejemplo: Clausura · Villa Emilia 2027."
+            error={errorFor("name")}
+            required
+            maxlength={TOURNAMENT_NAME_MAX_LENGTH}
+            autocapitalize="sentences"
+          />
+
+          <SelectField
+            id="field-clubId"
+            name="clubId"
+            label="Club"
+            options={clubs}
+            value={values.clubId}
+            placeholder="Elegí el club"
+            hint="El club donde se juega el torneo."
+            error={errorFor("clubId")}
+          />
+
+          <ScoringFields values={values} errors={errors} />
+
+          <div class="mt-8 flex flex-col gap-3 sm:flex-row">
+            <Button type="submit">Crear torneo</Button>
+            <Button variant="secondary" href={TOURNAMENTS_PATH}>
+              Cancelar
+            </Button>
+          </div>
+        </form>
+      </>
+    )
+  }
+</AdminLayout>

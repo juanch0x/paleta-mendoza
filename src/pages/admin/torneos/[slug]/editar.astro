@@ -1,0 +1,151 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import ErrorSummary from "@/components/admin/ErrorSummary.astro";
+import SelectField from "@/components/admin/SelectField.astro";
+import TextField from "@/components/admin/TextField.astro";
+import {
+  TOURNAMENT_NAME_MAX_LENGTH,
+  type TournamentField,
+} from "@/domain/tournament-validation";
+import { refuseAdminRequest } from "@/server/access/responses";
+import {
+  clubAdminRepository,
+  tournamentAdminRepository,
+} from "@/server/admin/database";
+import {
+  editTournamentDetailsPage,
+  editTournamentDetailsPath,
+  TOURNAMENT_FAILURES,
+  TOURNAMENTS_PATH,
+  tournamentPath,
+} from "@/server/admin/tournaments";
+
+// The name and club of a tournament. Rendered on demand behind
+// src/middleware.ts (session, role, and the same-origin rule for POST). The
+// handler asks the permission helper first (only the admin until issue 26,
+// and never a finished tournament). Only POST writes, then goes back to the
+// tournament's screen. The slug comes from the URL and never changes.
+export const prerender = false;
+
+const slug = Astro.params.slug ?? "";
+const result = await editTournamentDetailsPage({
+  panel: Astro.locals.panel,
+  request: Astro.request,
+  slug,
+  tournaments: await tournamentAdminRepository(),
+  clubs: await clubAdminRepository(),
+});
+if (result.kind === "forbidden") {
+  return refuseAdminRequest({ status: "admin-only" }, false);
+}
+if (result.kind === "redirect") return Astro.redirect(result.location, 303);
+Astro.response.status = result.kind === "not-found" ? 404 : result.status;
+
+const fieldIds: Partial<Record<TournamentField, string>> = {
+  name: "field-name",
+  clubId: "field-clubId",
+};
+const view = result.kind === "render" ? result.view : undefined;
+const errors = view && "errors" in view ? view.errors : [];
+const errorFor = (field: TournamentField) =>
+  errors.find(error => error.field === field)?.message;
+const back =
+  view && "tournament" in view ? tournamentPath(slug) : TOURNAMENTS_PATH;
+---
+
+<AdminLayout
+  title={result.kind === "not-found"
+    ? "No encontramos ese torneo"
+    : "Editar nombre y club"}
+  backHref={back}
+  backLabel={back === TOURNAMENTS_PATH ? "Torneos" : "Volver al torneo"}
+>
+  {
+    !view ? (
+      <p class="mt-6">
+        No hay ningún torneo con el slug «{slug}». Volvé a la lista y elegilo
+        desde ahí.
+      </p>
+    ) : !("tournament" in view) ? (
+      <Alert
+        tone="danger"
+        id="load-failure"
+        title="No se pudo cargar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{TOURNAMENT_FAILURES.load}</p>
+        <Button href={editTournamentDetailsPath(slug)} class="mt-3">
+          Volver a intentar
+        </Button>
+      </Alert>
+    ) : "refused" in view ? (
+      <Alert
+        tone="warning"
+        id="refused"
+        title="No se puede editar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{view.refused}</p>
+        <Button href={tournamentPath(slug)} class="mt-3">
+          Volver al torneo
+        </Button>
+      </Alert>
+    ) : (
+      <>
+        <p class="mt-4 break-words">Torneo: {view.tournament.name}</p>
+        {view.failure && (
+          <Alert
+            tone="danger"
+            id="save-failure"
+            title="No se guardó"
+            autofocus
+            class="mt-6"
+          >
+            <p>{TOURNAMENT_FAILURES[view.failure]}</p>
+          </Alert>
+        )}
+
+        <ErrorSummary
+          errors={errors.map(error => ({
+            fieldId: fieldIds[error.field] ?? "field-name",
+            message: error.message,
+          }))}
+        />
+
+        <form method="post" data-astro-reload novalidate class="mt-2">
+          <TextField
+            name="name"
+            label="Nombre"
+            value={view.values.name}
+            hint="Cambiar el nombre no cambia la dirección de la página del torneo."
+            error={errorFor("name")}
+            required
+            maxlength={TOURNAMENT_NAME_MAX_LENGTH}
+            autocapitalize="sentences"
+          />
+
+          <SelectField
+            id="field-clubId"
+            name="clubId"
+            label="Club"
+            options={view.clubs}
+            value={view.values.clubId}
+            placeholder="Elegí el club"
+            error={errorFor("clubId")}
+          />
+
+          <div class="mt-8 flex flex-col gap-3 sm:flex-row">
+            <Button type="submit">Guardar cambios</Button>
+            <Button variant="secondary" href={tournamentPath(slug)}>
+              Cancelar
+            </Button>
+          </div>
+        </form>
+      </>
+    )
+  }
+</AdminLayout>
