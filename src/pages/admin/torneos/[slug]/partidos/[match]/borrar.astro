@@ -6,6 +6,7 @@ import {
   deleteMatchPage,
   MATCH_FAILURES,
   matchesPath,
+  SEEN_FIELDS,
 } from "@/server/admin/tournament-matches";
 import { tournamentRoute } from "@/server/admin/tournament-route";
 
@@ -98,7 +99,21 @@ const back =
           El partido se borra del torneo y no se puede deshacer.
         </p>
         <form method="post" data-astro-reload class="mt-6">
-          <input type="hidden" name="version" value={String(view.version)} />
+          <input
+            type="hidden"
+            name={SEEN_FIELDS.version}
+            value={String(view.seen.version)}
+          />
+          <input
+            type="hidden"
+            name={SEEN_FIELDS.updatedAt}
+            value={view.seen.updatedAt}
+          />
+          <input
+            type="hidden"
+            name={SEEN_FIELDS.number}
+            value={String(view.seen.number)}
+          />
           <div class="flex flex-col gap-3 sm:flex-row">
             <Button type="submit">Sí, borrar el partido</Button>
             <Button variant="secondary" href={view.cancel}>

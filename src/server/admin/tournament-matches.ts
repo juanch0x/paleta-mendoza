@@ -9,6 +9,7 @@ import {
   checkMatch,
   GROUP_STAGE,
   MATCH_FIELDS,
+  MATCH_MESSAGES,
   nextMatchNumber,
   type MatchField,
   type MatchFieldError,
@@ -18,6 +19,7 @@ import {
 import type {
   Category,
   MatchAdminEntry,
+  MatchGuard,
   MatchPairOption,
   MatchStage,
   TournamentAdminRecord,
@@ -515,8 +517,8 @@ export type MatchPageView =
       tournament: TournamentAdminRecord;
       /** The edited match, when editing. */
       matchId?: number;
-      /** The version the form was opened on, posted back (edit only). */
-      version?: number;
+      /** What the form was opened on, posted back (edit only). */
+      seen?: MatchSeen;
       categories: Option[];
       categoryId: string;
       categoryName: string;
@@ -527,8 +529,20 @@ export type MatchPageView =
       values: MatchFormInput;
       errors: MatchFieldError[];
       failure?: keyof typeof MATCH_FAILURES;
-      /** The result, when the match has one: its sides must stay set. */
+      /** The result, when the match has one. */
       result?: string;
+      /**
+       * Set when the match has a result: its category and sides are shown
+       * fixed, with the reason under them (the button rule), and posted as
+       * stored.
+       */
+      locked?: {
+        reason: string;
+        categoryId: string;
+        categoryName: string;
+        sideA: Option;
+        sideB: Option;
+      };
       delete?: RowEdit;
       /** The matches page with the filters the user came from. */
       back: string;
@@ -603,8 +617,50 @@ const stateOf = (data: MatchData, editing?: MatchAdminEntry): MatchState => ({
   pairs: data.pairs,
   matches: data.matches,
   ...(editing && {
-    editing: { id: editing.id, hasResult: editing.sets !== null },
+    editing: {
+      id: editing.id,
+      hasResult: editing.sets !== null,
+      categoryId: editing.categoryId,
+      sideA: editing.sideA?.pairId ?? null,
+      sideB: editing.sideB?.pairId ?? null,
+    },
   }),
+});
+
+/**
+ * What an edit or delete form saw of its match, posted back in hidden
+ * fields: the write holds only while the match still has all three
+ * (`MatchGuard`). `updatedAt` is empty for an imported match.
+ */
+export type MatchSeen = { version: number; updatedAt: string; number: number };
+
+/** The hidden fields that carry {@link MatchSeen}. */
+export const SEEN_FIELDS = {
+  version: "seenVersion",
+  updatedAt: "seenUpdatedAt",
+  number: "seenNumber",
+} as const;
+
+const seenOf = (match: MatchAdminEntry): MatchSeen => ({
+  version: match.version,
+  updatedAt: match.updatedAt ?? "",
+  number: match.number,
+});
+
+const sameSeen = (seen: MatchSeen | undefined, match: MatchAdminEntry) => {
+  const now = seenOf(match);
+  return (
+    seen !== undefined &&
+    seen.version === now.version &&
+    seen.updatedAt === now.updatedAt &&
+    seen.number === now.number
+  );
+};
+
+const guardOf = (seen: MatchSeen): MatchGuard => ({
+  expectedVersion: seen.version,
+  expectedUpdatedAt: seen.updatedAt || null,
+  expectedNumber: seen.number,
 });
 
 const stageOptions = (stages: readonly MatchStage[]): Option[] =>
@@ -643,15 +699,24 @@ export function sideOptions(
 
 const readMatchPost = async (
   request: Request
-): Promise<{ values: MatchFormInput; version: number | undefined }> => {
+): Promise<{ values: MatchFormInput; seen: MatchSeen | undefined }> => {
   const field = await readForm(request);
   const values = Object.fromEntries(
     MATCH_FIELDS.map(name => [name, field(name)])
   ) as MatchFormInput;
-  const version = field("version");
+  const version = field(SEEN_FIELDS.version);
+  const number = field(SEEN_FIELDS.number);
+  const whole = /^[0-9]{1,9}$/;
   return {
     values,
-    version: /^[0-9]{1,9}$/.test(version) ? Number(version) : undefined,
+    seen:
+      whole.test(version) && whole.test(number)
+        ? {
+            version: Number(version),
+            updatedAt: field(SEEN_FIELDS.updatedAt),
+            number: Number(number),
+          }
+        : undefined,
   };
 };
 
@@ -817,9 +882,11 @@ const formValuesOf = (match: MatchAdminEntry): MatchFormInput => ({
 
 /**
  * A match's form: every field, with the sides from the pairs of its
- * category. A side can be filled or changed; with a result, both stay set.
- * The form carries the version it was opened on: a save after someone else
- * changed the match (or loaded its result) writes nothing. On an edit the
+ * category. A side can be filled or changed while the match has no
+ * result; with one, the category and both sides are fixed. The form carries
+ * what it saw of the match (`MatchSeen`): a save after someone else changed
+ * it (or loaded its result), or after its id went to a new match, writes
+ * nothing. On an edit the
  * delete link sits at the bottom, disabled with its reason when the match
  * has a result.
  */
@@ -848,7 +915,23 @@ export async function editMatchPage(
   const deleteState = buttonState(
     permissionFor(panel, { type: "delete-match" }, tournament, { hasResult })
   );
-  const version = posted ? (posted.version ?? -1) : match.version;
+  const seen = posted ? posted.seen : seenOf(match);
+  const stored = formValuesOf(match);
+  const pairOption = (side: MatchAdminEntry["sideA"]): Option =>
+    side
+      ? { value: String(side.pairId), label: side.name }
+      : { value: "", label: A_DEFINIR };
+  const locked = hasResult
+    ? {
+        reason: MATCH_MESSAGES.sidesLocked,
+        categoryId: stored.categoryId,
+        categoryName:
+          data.categories.find(c => c.id === match.categoryId)?.name ??
+          match.categoryId,
+        sideA: pairOption(match.sideA),
+        sideB: pairOption(match.sideB),
+      }
+    : undefined;
 
   const render = (
     status: number,
@@ -862,7 +945,7 @@ export async function editMatchPage(
       mode: "edit",
       tournament,
       matchId: match.id,
-      version,
+      ...(seen && { seen }),
       categories: data.categories.map(c => ({ value: c.id, label: c.name })),
       categoryId: category?.id ?? match.categoryId,
       categoryName: category?.name ?? match.categoryId,
@@ -877,6 +960,7 @@ export async function editMatchPage(
       errors,
       failure,
       ...(match.sets && { result: resultText(match.sets) }),
+      ...(locked && { locked }),
       delete: rowEdit(
         deleteState,
         deleteMatchPath(slug, match.id, filters),
@@ -888,7 +972,9 @@ export async function editMatchPage(
   if (!post) return render(200, []);
 
   // Someone changed the match since this form was opened: write nothing.
-  if (posted?.version !== match.version) return render(409, [], "changed");
+  // Someone changed the match since this form was opened, or the id now
+  // belongs to another match (a deleted newest id is reused): write nothing.
+  if (!sameSeen(posted?.seen, match)) return render(409, [], "changed");
 
   const check = checkMatch(values, stateOf(data, match));
   if (!check.ok) return render(422, check.errors);
@@ -898,7 +984,7 @@ export async function editMatchPage(
     outcome = await options.matches.update({
       tournamentSlug: slug,
       id: match.id,
-      expectedVersion: match.version,
+      ...guardOf(seenOf(match)),
       ...check.value,
       updatedBy: panel?.user.id ?? "",
     });
@@ -928,7 +1014,7 @@ export type DeleteMatchView =
   | {
       tournament: TournamentAdminRecord;
       match: MatchRowModel;
-      version: number;
+      seen: MatchSeen;
       /** Back to the match's form, with the filters. */
       cancel: string;
       failure?: "notDeleted" | "deleteFailed";
@@ -1002,7 +1088,7 @@ export async function deleteMatchPage(
     view: {
       tournament,
       match: row,
-      version: match.version,
+      seen: seenOf(match),
       cancel: editMatchPath(slug, match.id, filters),
       failure,
     },
@@ -1010,12 +1096,13 @@ export async function deleteMatchPage(
   if (!isPost(request)) return render(200);
 
   const posted = await readMatchPost(request);
+  if (!sameSeen(posted.seen, match)) return render(409, "notDeleted");
   let outcome: "deleted" | "not-deletable";
   try {
     outcome = await options.matches.delete({
       tournamentSlug: slug,
       id: match.id,
-      expectedVersion: posted.version ?? -1,
+      ...guardOf(seenOf(match)),
     });
   } catch (error) {
     logFailure(log, "delete match", error);

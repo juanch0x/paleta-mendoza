@@ -81,6 +81,7 @@ describe("D1 MatchAdminRepository", () => {
         [12, 10],
       ],
       version: 5,
+      updatedAt: null,
     });
     expect(list[2]).toMatchObject({ sideA: null, sideB: null, sets: null });
   });
@@ -159,6 +160,8 @@ describe("D1 MatchAdminRepository", () => {
         ...write({ number: 3, sideA: 10, sideB: 20, updatedBy: "u9" }),
         id: 12,
         expectedVersion: 0,
+        expectedUpdatedAt: null,
+        expectedNumber: 3,
       })
     ).resolves.toBe("updated");
     expect(await matchRow(12)).toMatchObject({
@@ -175,6 +178,8 @@ describe("D1 MatchAdminRepository", () => {
         ...write({ number: 2 }),
         id: 10,
         expectedVersion: 2,
+        expectedUpdatedAt: null,
+        expectedNumber: 2,
       })
     ).resolves.toBe("not-editable");
     expect(await matchRow(10)).toMatchObject({
@@ -183,12 +188,53 @@ describe("D1 MatchAdminRepository", () => {
     });
   });
 
+  it("writes nothing from a stale form when a deleted match's id was reused by a new one", async () => {
+    // A match created (version 1) and deleted as the newest; the next
+    // insert reuses its id, also at version 1.
+    const first = await repository().create(write({ number: 8 }));
+    const id = (first as { created: number }).created;
+    await proxy.env.DB.prepare(
+      "UPDATE matches SET updated_at = '2026-12-11T10:00:00Z' WHERE id = ?"
+    )
+      .bind(id)
+      .run();
+    const seen = {
+      expectedVersion: 1,
+      expectedUpdatedAt: "2026-12-11T10:00:00Z",
+      expectedNumber: 8,
+    };
+    await expect(
+      repository().delete({ tournamentSlug: "borrador", id, ...seen })
+    ).resolves.toBe("deleted");
+    const second = await repository().create(write({ number: 9 }));
+    expect(second).toEqual({ created: id });
+    expect(await matchRow(id)).toMatchObject({ version: 1, number: 9 });
+
+    await expect(
+      repository().update({ ...write({ number: 8 }), id, ...seen })
+    ).resolves.toBe("not-editable");
+    await expect(
+      repository().update({
+        ...write({ number: 8 }),
+        id,
+        ...seen,
+        expectedNumber: 9,
+      })
+    ).resolves.toBe("not-editable");
+    await expect(
+      repository().delete({ tournamentSlug: "borrador", id, ...seen })
+    ).resolves.toBe("not-deletable");
+    expect(await matchRow(id)).toMatchObject({ version: 1, number: 9 });
+  });
+
   it("refuses to empty a side of a match with a result", async () => {
     await expect(
       repository().update({
         ...write({ stageId: "grupo", zone: "A", number: 1, sideA: 10 }),
         id: 11,
         expectedVersion: 5,
+        expectedUpdatedAt: null,
+        expectedNumber: 1,
       })
     ).resolves.toBe("conflict");
   });
@@ -199,6 +245,8 @@ describe("D1 MatchAdminRepository", () => {
         tournamentSlug: "borrador",
         id: 11,
         expectedVersion: 5,
+        expectedUpdatedAt: null,
+        expectedNumber: 1,
       })
     ).resolves.toBe("not-deletable");
     expect(await matchRow(11)).not.toBeNull();
@@ -208,6 +256,8 @@ describe("D1 MatchAdminRepository", () => {
         tournamentSlug: "borrador",
         id: 12,
         expectedVersion: 1,
+        expectedUpdatedAt: null,
+        expectedNumber: 3,
       })
     ).resolves.toBe("not-deletable");
     await expect(
@@ -215,6 +265,8 @@ describe("D1 MatchAdminRepository", () => {
         tournamentSlug: "viejo",
         id: 40,
         expectedVersion: 0,
+        expectedUpdatedAt: null,
+        expectedNumber: 1,
       })
     ).resolves.toBe("not-deletable");
     await expect(
@@ -222,6 +274,8 @@ describe("D1 MatchAdminRepository", () => {
         tournamentSlug: "borrador",
         id: 12,
         expectedVersion: 0,
+        expectedUpdatedAt: null,
+        expectedNumber: 3,
       })
     ).resolves.toBe("deleted");
     expect(await matchRow(12)).toBeNull();

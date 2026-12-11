@@ -63,6 +63,7 @@ import type {
   ClubRepository,
   FinishedTournamentRepository,
   MatchAdminRepository,
+  MatchGuard,
   PairAdminRepository,
   PlayerAdminRepository,
   PlayerRepository,
@@ -462,7 +463,7 @@ export function createD1PairAdminRepository(
  * its filters and its list from it); the summary reads one row of counts.
  * A write puts its rule in the statement itself (the tournament exists and
  * is not finished; on an update or a delete, the match is in that
- * tournament and still has the version the user saw; a delete only while
+ * tournament and still has the version, `updated_at` and number the form saw; a delete only while
  * it has no result), sets `updated_by` and `updated_at` and bumps
  * `version` (a new match starts at 1). The constraints (the unique number,
  * the composite foreign keys to `pairs`, the CHECKs) turn a race into
@@ -475,6 +476,10 @@ export function createD1MatchAdminRepository(
   const editableTournament = (slug: string) =>
     sql`(SELECT id FROM tournaments WHERE slug = ${slug} AND status <> 'finished')`;
   const now = sql`strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`;
+  // Still the match the form saw (types.ts, `MatchGuard`). `IS`, since an
+  // imported match has no `updated_at`.
+  const guard = (match: MatchGuard) =>
+    sql`version = ${match.expectedVersion} AND updated_at IS ${match.expectedUpdatedAt} AND number = ${match.expectedNumber}`;
 
   /** Runs a guarded write: its returned rows, or `conflict` on a constraint. */
   async function write<T>(statement: SQL): Promise<T[] | "conflict"> {
@@ -496,6 +501,7 @@ export function createD1MatchAdminRepository(
     note: string | null;
     sets: string | null;
     version: number;
+    updatedAt: string | null;
     sideAId: number | null;
     sideAName: string | null;
     sideBId: number | null;
@@ -510,6 +516,7 @@ export function createD1MatchAdminRepository(
         SELECT m.id AS id, m.number AS number, m.category_id AS categoryId,
           m.stage_id AS stageId, m.zone AS zone, m.scheduled_at AS scheduledAt,
           m.note AS note, m.sets AS sets, m.version AS version,
+          m.updated_at AS updatedAt,
           m.side_a_pair_id AS sideAId, a1.name || ' / ' || a2.name AS sideAName,
           m.side_b_pair_id AS sideBId, b1.name || ' / ' || b2.name AS sideBName
         FROM matches AS m
@@ -540,6 +547,7 @@ export function createD1MatchAdminRepository(
                 ([a, b]): [number, number] => [Number(a), Number(b)]
               ),
         version: row.version,
+        updatedAt: row.updatedAt,
       }));
     },
     async counts(tournamentSlug) {
@@ -608,7 +616,7 @@ export function createD1MatchAdminRepository(
           updated_at = ${now}
         WHERE id = ${match.id}
           AND tournament_id = ${editableTournament(match.tournamentSlug)}
-          AND version = ${match.expectedVersion}
+          AND ${guard(match)}
         RETURNING id`);
       if (rows === "conflict") return "conflict";
       return rows.length ? "updated" : "not-editable";
@@ -618,7 +626,7 @@ export function createD1MatchAdminRepository(
         DELETE FROM matches
         WHERE id = ${match.id}
           AND tournament_id = ${editableTournament(match.tournamentSlug)}
-          AND version = ${match.expectedVersion}
+          AND ${guard(match)}
           AND sets IS NULL
         RETURNING id`);
       return rows.length ? "deleted" : "not-deletable";

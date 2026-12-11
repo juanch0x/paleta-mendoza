@@ -127,6 +127,13 @@ function formOf(result: PageResult<MatchPageView>) {
   return result.view;
 }
 
+/** The hidden fields of what a form saw of its match. */
+const seenFields = (version: number, number: number, updatedAt = "") => ({
+  seenVersion: String(version),
+  seenUpdatedAt: updatedAt,
+  seenNumber: String(number),
+});
+
 const matchFields = (overrides: Record<string, string> = {}) => ({
   categoryId: "tercera",
   stageId: "grupo",
@@ -584,7 +591,7 @@ describe("editMatchPage", () => {
       sideB: "",
       note: "",
     });
-    expect(view.version).toBe(1);
+    expect(view.seen).toEqual({ version: 1, updatedAt: "", number: 1 });
     expect(view.delete).toEqual({
       kind: "link",
       href: "/admin/torneos/t/partidos/1/borrar?dia=2027-02-13",
@@ -601,7 +608,7 @@ describe("editMatchPage", () => {
           ...matchFields({ zone: "A", number: "1", time: "20:00" }),
           sideA: "10",
           sideB: "11",
-          version: "1",
+          ...seenFields(1, 1),
         }),
         "1"
       )
@@ -630,7 +637,7 @@ describe("editMatchPage", () => {
           ...matchFields({ zone: "A", number: "1" }),
           date: "2027-02-14",
           time: "09:00",
-          version: "1",
+          ...seenFields(1, 1),
         }),
         "1"
       )
@@ -648,7 +655,7 @@ describe("editMatchPage", () => {
 
     const result = await editMatchPage(
       options(
-        post(PATH, { ...matchFields({ number: "1" }), version: "0" }),
+        post(PATH, { ...matchFields({ number: "1" }), ...seenFields(0, 1) }),
         "1"
       )
     );
@@ -658,33 +665,106 @@ describe("editMatchPage", () => {
     expect(writes(store.calls)).toEqual([]);
   });
 
-  it("keeps both sides set on a match with a result, and disables its delete with the reason", async () => {
-    const { store, options } = setup();
+  describe("a match with a result", () => {
     const path = "/admin/torneos/t/partidos/2";
+    const saving = (overrides: Record<string, string>) =>
+      post(path, {
+        ...matchFields({ zone: "A", number: "2", time: "18:30" }),
+        sideA: "10",
+        sideB: "11",
+        ...seenFields(1, 2),
+        ...overrides,
+      });
 
-    const view = formOf(await editMatchPage(options(get(path), "2")));
-    expect(view.result).toBe("12-8, 12-10");
-    expect(view.delete).toEqual({
-      kind: "disabled",
-      reason: PERMISSION_REASONS.matchHasResult,
+    it("shows its category and sides fixed with the reason, and its delete disabled", async () => {
+      const { options } = setup();
+
+      const view = formOf(await editMatchPage(options(get(path), "2")));
+
+      expect(view.result).toBe("12-8, 12-10");
+      expect(view.locked).toEqual({
+        reason: MATCH_MESSAGES.sidesLocked,
+        categoryId: "tercera",
+        categoryName: "Tercera",
+        sideA: { value: "10", label: "Ana Díaz / Beto Paz" },
+        sideB: { value: "11", label: "Caro Sosa / Dani Gil" },
+      });
+      expect(view.delete).toEqual({
+        kind: "disabled",
+        reason: PERMISSION_REASONS.matchHasResult,
+      });
     });
 
-    const result = await editMatchPage(
-      options(
-        post(path, {
-          ...matchFields({ zone: "A", number: "2", time: "18:30" }),
-          sideA: "10",
-          sideB: "",
-          version: "1",
-        }),
-        "2"
-      )
+    it("saves other edits with the same sides", async () => {
+      const { store, options } = setup();
+
+      const result = await editMatchPage(
+        options(saving({ time: "21:00", note: "Cancha 3" }), "2")
+      );
+
+      expect(result).toMatchObject({ kind: "redirect" });
+      expect(store.rows[1]).toMatchObject({
+        scheduledAt: "2027-02-13T21:00",
+        note: "Cancha 3",
+        sideA: ANA_BETO,
+        sideB: CARO_DANI,
+      });
+    });
+
+    it.each([
+      ["swapped sides", { sideA: "11", sideB: "10" }, ["sideA", "sideB"]],
+      ["a replaced side", { sideB: "" }, ["sideB"]],
+      ["a category change", { categoryId: "cuarta" }, ["categoryId"]],
+    ] as const)(
+      "refuses %s with the reason, and writes nothing",
+      async (_name, overrides, fields) => {
+        const { store, options } = setup();
+
+        const result = await editMatchPage(options(saving(overrides), "2"));
+
+        expect(result).toMatchObject({ kind: "render", status: 422 });
+        const errors = formOf(result).errors;
+        for (const field of fields)
+          expect(errors).toContainEqual({
+            field,
+            message: MATCH_MESSAGES.sidesLocked,
+          });
+        expect(writes(store.calls)).toEqual([]);
+        expect(store.rows[1]).toMatchObject({
+          categoryId: "tercera",
+          sideA: ANA_BETO,
+          sideB: CARO_DANI,
+        });
+      }
     );
-    expect(result).toMatchObject({ kind: "render", status: 422 });
-    expect(formOf(result).errors).toEqual([
-      { field: "sideB", message: MATCH_MESSAGES.sideNeededForResult },
+  });
+
+  it("writes nothing from a form left open on a match whose id now belongs to a new one", async () => {
+    // The form saw match 4 (number 4); it was deleted and its id reused by
+    // a new match, also at version 1, with another number and time.
+    const { store, options } = setup([
+      ...FIXTURE,
+      storedMatch(4, { number: 9, updatedAt: "2026-12-11T11:00:00Z" }),
     ]);
+
+    for (const seen of [
+      { ...seenFields(1, 4), seenUpdatedAt: "2026-12-11T10:00:00Z" },
+      { ...seenFields(1, 9), seenUpdatedAt: "2026-12-11T10:00:00Z" },
+    ]) {
+      const result = await editMatchPage(
+        options(
+          post("/admin/torneos/t/partidos/4", {
+            ...matchFields({ number: "4" }),
+            ...seen,
+          }),
+          "4"
+        )
+      );
+      expect(result).toMatchObject({ kind: "render", status: 409 });
+      expect(formOf(result).failure).toBe("changed");
+    }
     expect(writes(store.calls)).toEqual([]);
+    expect(MATCH_FAILURES.changed).toContain("No se guardó nada");
   });
 
   it("answers 404 for an unknown or malformed match id", async () => {
@@ -707,14 +787,14 @@ describe("deleteMatchPage", () => {
       kind: "render",
       status: 200,
       view: {
-        version: 1,
+        seen: { version: 1, updatedAt: "", number: 1 },
         cancel: "/admin/torneos/t/partidos/1?estado=sin-resultado",
       },
     });
     expect(writes(store.calls)).toEqual([]);
 
     const result = await deleteMatchPage(
-      options(post(path, { version: "1" }), "1")
+      options(post(path, seenFields(1, 1)), "1")
     );
     expect(result).toEqual({
       kind: "redirect",
@@ -728,7 +808,7 @@ describe("deleteMatchPage", () => {
     const { store, options } = setup();
     const path = "/admin/torneos/t/partidos/2/borrar";
 
-    for (const request of [get(path), post(path, { version: "1" })]) {
+    for (const request of [get(path), post(path, seenFields(1, 2))]) {
       const result = await deleteMatchPage(options(request, "2"));
       expect(result).toMatchObject({
         kind: "render",
@@ -744,7 +824,7 @@ describe("deleteMatchPage", () => {
     const { store, options } = setup();
 
     const result = await deleteMatchPage(
-      options(post("/admin/torneos/t/partidos/1/borrar", { version: "0" }), "1")
+      options(post("/admin/torneos/t/partidos/1/borrar", seenFields(0, 1)), "1")
     );
 
     expect(result).toMatchObject({
@@ -763,7 +843,7 @@ describe("deleteMatchPage", () => {
     );
 
     const result = await deleteMatchPage(
-      options(post("/admin/torneos/t/partidos/1/borrar", { version: "1" }), "1")
+      options(post("/admin/torneos/t/partidos/1/borrar", seenFields(1, 1)), "1")
     );
 
     expect(result).toMatchObject({

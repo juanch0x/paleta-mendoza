@@ -385,6 +385,20 @@ export type MatchAdminEntry = {
   sets: [number, number][] | null;
   /** Bumped by every write; the result form's conflict check (issue 24). */
   version: number;
+  /** When the panel last wrote it (UTC ISO), or `null` (imported). */
+  updatedAt: string | null;
+};
+
+/**
+ * What a form saw of the match it writes: a write holds only while the
+ * match still has all three. The version alone is not enough: the id of a
+ * deleted newest match is reused by the next insert (no AUTOINCREMENT),
+ * which starts at version 1 again.
+ */
+export type MatchGuard = {
+  expectedVersion: number;
+  expectedUpdatedAt: string | null;
+  expectedNumber: number;
 };
 
 /** A match stage, in tournament order. */
@@ -430,14 +444,12 @@ export interface MatchAdminRepository {
   create(
     match: MatchWrite
   ): Promise<{ created: number } | "conflict" | "not-editable">;
-  /** Changes the match `id` while it still has `expectedVersion`. */
+  /** Changes the match `id` while it still is what the form saw. */
   update(
-    match: MatchWrite & { id: number; expectedVersion: number }
+    match: MatchWrite & { id: number } & MatchGuard
   ): Promise<"updated" | "conflict" | "not-editable">;
-  /** Deletes the match `id` while it has no result and `expectedVersion`. */
-  delete(match: {
-    tournamentSlug: string;
-    id: number;
-    expectedVersion: number;
-  }): Promise<"deleted" | "not-deletable">;
+  /** Deletes the match `id` while it has no result and is what the form saw. */
+  delete(
+    match: { tournamentSlug: string; id: number } & MatchGuard
+  ): Promise<"deleted" | "not-deletable">;
 }

@@ -1,6 +1,7 @@
 import type {
   MatchAdminEntry,
   MatchAdminRepository,
+  MatchGuard,
   MatchPairOption,
   MatchStage,
 } from "../data/repositories/types";
@@ -48,6 +49,13 @@ export function fakeMatches(
     state.meanwhile = undefined;
     return answer;
   };
+  let clock = 0;
+  /** A new `updated_at` for every write, as the real store's clock. */
+  const now = () => `2026-12-11T10:00:${String(clock++).padStart(2, "0")}Z`;
+  const holds = (row: MatchAdminEntry, guard: MatchGuard) =>
+    row.version === guard.expectedVersion &&
+    row.updatedAt === guard.expectedUpdatedAt &&
+    row.number === guard.expectedNumber;
   const side = (id: number | null) =>
     id === null
       ? null
@@ -90,6 +98,7 @@ export function fakeMatches(
         sideB: side(match.sideB),
         sets: null,
         version: 1,
+        updatedAt: now(),
       });
       written.push({ id, updatedBy: match.updatedBy });
       return { created: id };
@@ -101,7 +110,7 @@ export function fakeMatches(
       const answer = forced();
       if (answer) return answer;
       const row = rows.find(r => r.id === match.id);
-      if (!row || row.version !== match.expectedVersion) return "not-editable";
+      if (!row || !holds(row, match)) return "not-editable";
       Object.assign(row, {
         number: match.number,
         categoryId: match.categoryId,
@@ -112,6 +121,7 @@ export function fakeMatches(
         sideA: side(match.sideA),
         sideB: side(match.sideB),
         version: row.version + 1,
+        updatedAt: now(),
       });
       written.push({ id: row.id, updatedBy: match.updatedBy });
       return "updated";
@@ -121,10 +131,7 @@ export function fakeMatches(
         `delete ${match.tournamentSlug} ${match.id} at ${match.expectedVersion}`
       );
       const index = rows.findIndex(
-        r =>
-          r.id === match.id &&
-          r.version === match.expectedVersion &&
-          r.sets === null
+        r => r.id === match.id && holds(r, match) && r.sets === null
       );
       if (index < 0) return "not-deletable";
       rows.splice(index, 1);
@@ -150,5 +157,6 @@ export const storedMatch = (
   sideB: null,
   sets: null,
   version: 1,
+  updatedAt: null,
   ...overrides,
 });

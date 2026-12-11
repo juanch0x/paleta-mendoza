@@ -11,6 +11,7 @@ import {
 import {
   MATCH_FAILURES,
   MATCH_FIELD_IDS,
+  SEEN_FIELDS,
   type MatchPageView,
 } from "@/server/admin/tournament-matches";
 
@@ -23,8 +24,10 @@ import {
 // 13/2/2027 and 9:30. A side is a select of the category's pairs, with
 // "A definir" first. On a new match the category was chosen before (the
 // filter or the first step); on an edit it is a select, and the sides
-// follow it after a save. Without JavaScript; the server checks everything
-// again and keeps what was typed.
+// follow it after a save. A match with a result keeps its category and
+// sides: they are shown fixed with the reason under them (the button rule
+// for a limit on part of the record). Without JavaScript; the server checks
+// everything again and keeps what was typed.
 
 export interface Props {
   view: Extract<MatchPageView, { step: "form" }>;
@@ -34,6 +37,7 @@ const { view } = Astro.props;
 const errorFor = (field: MatchField) =>
   view.errors.find(error => error.field === field)?.message;
 const disabledDeleteReason = "delete-reason";
+const lockedReason = "locked-reason";
 ---
 
 {
@@ -59,12 +63,57 @@ const disabledDeleteReason = "delete-reason";
 
 <form method="post" data-astro-reload novalidate class="mt-2">
   {
-    view.version !== undefined && (
-      <input type="hidden" name="version" value={String(view.version)} />
+    view.seen && (
+      <>
+        <input
+          type="hidden"
+          name={SEEN_FIELDS.version}
+          value={String(view.seen.version)}
+        />
+        <input
+          type="hidden"
+          name={SEEN_FIELDS.updatedAt}
+          value={view.seen.updatedAt}
+        />
+        <input
+          type="hidden"
+          name={SEEN_FIELDS.number}
+          value={String(view.seen.number)}
+        />
+      </>
     )
   }
   {
-    view.mode === "new" ? (
+    view.locked ? (
+      <div class="mt-6">
+        <input type="hidden" name="categoryId" value={view.locked.categoryId} />
+        <input type="hidden" name="sideA" value={view.locked.sideA.value} />
+        <input type="hidden" name="sideB" value={view.locked.sideB.value} />
+        <dl
+          id={MATCH_FIELD_IDS.categoryId}
+          tabindex="-1"
+          aria-describedby={lockedReason}
+          class="space-y-2"
+        >
+          <div>
+            <dt class="text-lg font-semibold">Categoría</dt>
+            <dd class="text-xl">{view.locked.categoryName}</dd>
+          </div>
+          <div id={MATCH_FIELD_IDS.sideA} tabindex="-1">
+            <dt class="text-lg font-semibold">Pareja 1</dt>
+            <dd class="text-xl break-words">{view.locked.sideA.label}</dd>
+          </div>
+          <div id={MATCH_FIELD_IDS.sideB} tabindex="-1">
+            <dt class="text-lg font-semibold">Pareja 2</dt>
+            <dd class="text-xl break-words">{view.locked.sideB.label}</dd>
+          </div>
+        </dl>
+        <p id={lockedReason} class="text-foreground/75 mt-2 text-base">
+          {view.result && <>Resultado: {view.result}. </>}
+          {view.locked.reason}
+        </p>
+      </div>
+    ) : view.mode === "new" ? (
       <div class="mt-6">
         <input type="hidden" name="categoryId" value={view.categoryId} />
         <p class="text-lg font-semibold" id="category-label">
@@ -158,30 +207,28 @@ const disabledDeleteReason = "delete-reason";
   />
 
   {
-    view.result && (
-      <p class="mt-6 text-lg">
-        Este partido ya tiene resultado ({view.result}): las dos parejas tienen
-        que quedar elegidas.
-      </p>
+    !view.locked && (
+      <>
+        <SelectField
+          id={MATCH_FIELD_IDS.sideA}
+          name="sideA"
+          label="Pareja 1"
+          options={view.sides}
+          value={view.values.sideA}
+          hint="Si todavía no se sabe, dejá «A definir»."
+          error={errorFor("sideA")}
+        />
+        <SelectField
+          id={MATCH_FIELD_IDS.sideB}
+          name="sideB"
+          label="Pareja 2"
+          options={view.sides}
+          value={view.values.sideB}
+          error={errorFor("sideB")}
+        />
+      </>
     )
   }
-  <SelectField
-    id={MATCH_FIELD_IDS.sideA}
-    name="sideA"
-    label="Pareja 1"
-    options={view.sides}
-    value={view.values.sideA}
-    hint="Si todavía no se sabe, dejá «A definir»."
-    error={errorFor("sideA")}
-  />
-  <SelectField
-    id={MATCH_FIELD_IDS.sideB}
-    name="sideB"
-    label="Pareja 2"
-    options={view.sides}
-    value={view.values.sideB}
-    error={errorFor("sideB")}
-  />
 
   <TextField
     id={MATCH_FIELD_IDS.note}
