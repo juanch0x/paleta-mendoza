@@ -8,6 +8,7 @@ import type {
   ClubAdminRepository,
   PlayerAdminRepository,
 } from "../../data/repositories/types";
+import { operatorAccounts, type OperatorAccounts } from "./operator-accounts";
 
 /**
  * The Worker's `DB` binding. Imported lazily, as in src/middleware.ts:
@@ -16,6 +17,19 @@ import type {
 async function database(): Promise<D1Database> {
   const { env } = await import("cloudflare:workers");
   return (env as { DB: D1Database }).DB;
+}
+
+/**
+ * The operator accounts as the admin who sent `request` may manage them, on
+ * the request's origin; `undefined` while the login is not configured.
+ * Better Auth is loaded only here, when an operators page needs it.
+ */
+export async function operatorAccountsFor(
+  request: Request
+): Promise<OperatorAccounts | undefined> {
+  const { authForRequest } = await import("../auth/worker");
+  const service = await authForRequest(new URL(request.url));
+  return service && operatorAccounts(service, request.headers);
 }
 
 /** The clubs repository on the Worker's `DB` binding. */

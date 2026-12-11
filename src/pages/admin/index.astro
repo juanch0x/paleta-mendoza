@@ -6,6 +6,7 @@ import { SITE } from "@/config";
 import Button from "@/components/admin/Button.astro";
 import LogoutButton from "@/components/admin/LogoutButton.astro";
 import { CLUBS_PATH } from "@/server/admin/clubs";
+import { OPERATORS_PATH } from "@/server/admin/operators";
 import { PLAYERS_PATH } from "@/server/admin/players";
 
 // Rendered on demand: src/middleware.ts reads the Better Auth session and
@@ -44,6 +45,11 @@ if (!admin) {
       </li>
       <li>
         <Button href={PLAYERS_PATH} class="w-full sm:w-auto">Jugadores</Button>
+      </li>
+      <li>
+        <Button href={OPERATORS_PATH} class="w-full sm:w-auto"
+          >Operadores</Button
+        >
       </li>
     </ul>
 
