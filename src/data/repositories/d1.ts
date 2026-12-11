@@ -24,6 +24,7 @@ import {
   playerCategories,
   playerPositions,
   players,
+  stages,
   tournaments,
 } from "../../db/schema.js";
 import { faseOfStageId } from "../../db/stages.js";
@@ -61,6 +62,7 @@ import type {
   ClubAdminRepository,
   ClubRepository,
   FinishedTournamentRepository,
+  MatchAdminRepository,
   PairAdminRepository,
   PlayerAdminRepository,
   PlayerRepository,
@@ -449,6 +451,177 @@ export function createD1PairAdminRepository(
         RETURNING id`);
       if (rows === "conflict") return "conflict";
       return rows.length ? "updated" : "not-editable";
+    },
+  };
+}
+
+/**
+ * The matches of a federation tournament as the admin reads and writes them
+ * in the D1 `matches` table, with each side's pair named from the registry
+ * ("Ana Díaz / Beto Paz"). The list is one query (the matches page builds
+ * its filters and its list from it); the summary reads one row of counts.
+ * A write puts its rule in the statement itself (the tournament exists and
+ * is not finished; on an update or a delete, the match is in that
+ * tournament and still has the version the user saw; a delete only while
+ * it has no result), sets `updated_by` and `updated_at` and bumps
+ * `version` (a new match starts at 1). The constraints (the unique number,
+ * the composite foreign keys to `pairs`, the CHECKs) turn a race into
+ * `"conflict"`.
+ */
+export function createD1MatchAdminRepository(
+  database: D1Database
+): MatchAdminRepository {
+  const db = drizzle(database);
+  const editableTournament = (slug: string) =>
+    sql`(SELECT id FROM tournaments WHERE slug = ${slug} AND status <> 'finished')`;
+  const now = sql`strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`;
+
+  /** Runs a guarded write: its returned rows, or `conflict` on a constraint. */
+  async function write<T>(statement: SQL): Promise<T[] | "conflict"> {
+    try {
+      return await db.all<T>(statement);
+    } catch (error) {
+      if (isConstraintError(error)) return "conflict";
+      throw error;
+    }
+  }
+
+  type ListRow = {
+    id: number;
+    number: number;
+    categoryId: string;
+    stageId: string;
+    zone: string | null;
+    scheduledAt: string | null;
+    note: string | null;
+    sets: string | null;
+    version: number;
+    sideAId: number | null;
+    sideAName: string | null;
+    sideBId: number | null;
+    sideBName: string | null;
+  };
+  const side = (id: number | null, name: string | null) =>
+    id === null ? null : { pairId: id, name: name ?? "" };
+
+  return {
+    async list(tournamentSlug) {
+      const rows = await db.all<ListRow>(sql`
+        SELECT m.id AS id, m.number AS number, m.category_id AS categoryId,
+          m.stage_id AS stageId, m.zone AS zone, m.scheduled_at AS scheduledAt,
+          m.note AS note, m.sets AS sets, m.version AS version,
+          m.side_a_pair_id AS sideAId, a1.name || ' / ' || a2.name AS sideAName,
+          m.side_b_pair_id AS sideBId, b1.name || ' / ' || b2.name AS sideBName
+        FROM matches AS m
+        JOIN tournaments AS t ON t.id = m.tournament_id
+        LEFT JOIN pairs AS pa ON pa.id = m.side_a_pair_id
+        LEFT JOIN players AS a1 ON a1.id = pa.player_1_id
+        LEFT JOIN players AS a2 ON a2.id = pa.player_2_id
+        LEFT JOIN pairs AS pb ON pb.id = m.side_b_pair_id
+        LEFT JOIN players AS b1 ON b1.id = pb.player_1_id
+        LEFT JOIN players AS b2 ON b2.id = pb.player_2_id
+        WHERE t.slug = ${tournamentSlug}
+        ORDER BY m.scheduled_at IS NULL, m.scheduled_at, m.number`);
+      return rows.map(row => ({
+        id: row.id,
+        number: row.number,
+        categoryId: row.categoryId,
+        stageId: row.stageId,
+        zone: row.zone,
+        scheduledAt: row.scheduledAt,
+        note: row.note,
+        sideA: side(row.sideAId, row.sideAName),
+        sideB: side(row.sideBId, row.sideBName),
+        // Scores stored as text ("6") are read as numbers, as elsewhere.
+        sets:
+          row.sets === null
+            ? null
+            : (JSON.parse(row.sets) as [unknown, unknown][]).map(
+                ([a, b]): [number, number] => [Number(a), Number(b)]
+              ),
+        version: row.version,
+      }));
+    },
+    async counts(tournamentSlug) {
+      const [row] = await db.all<{ total: number; withoutResult: number }>(sql`
+        SELECT count(*) AS total,
+          coalesce(sum(CASE WHEN m.sets IS NULL THEN 1 ELSE 0 END), 0) AS withoutResult
+        FROM matches AS m
+        JOIN tournaments AS t ON t.id = m.tournament_id
+        WHERE t.slug = ${tournamentSlug}`);
+      return {
+        total: Number(row?.total ?? 0),
+        withoutResult: Number(row?.withoutResult ?? 0),
+      };
+    },
+    async stages() {
+      return db
+        .select({
+          id: stages.id,
+          name: stages.name,
+          sortOrder: stages.sortOrder,
+        })
+        .from(stages)
+        .orderBy(asc(stages.sortOrder));
+    },
+    async pairOptions(tournamentSlug) {
+      const rows = await db.all<{
+        id: number;
+        categoryId: string;
+        name: string;
+      }>(sql`
+        SELECT p.id AS id, p.category_id AS categoryId,
+          p1.name || ' / ' || p2.name AS name
+        FROM pairs AS p
+        JOIN tournaments AS t ON t.id = p.tournament_id
+        JOIN players AS p1 ON p1.id = p.player_1_id
+        JOIN players AS p2 ON p2.id = p.player_2_id
+        WHERE t.slug = ${tournamentSlug}`);
+      return rows.sort((a, b) => a.name.localeCompare(b.name, "es"));
+    },
+    async create(match) {
+      const rows = await write<{ id: number }>(sql`
+        INSERT INTO matches (tournament_id, category_id, stage_id, number, zone,
+          scheduled_at, note, side_a_pair_id, side_b_pair_id, version,
+          updated_by, updated_at)
+        SELECT t.id, ${match.categoryId}, ${match.stageId}, ${match.number},
+          ${match.zone}, ${match.scheduledAt}, ${match.note}, ${match.sideA},
+          ${match.sideB}, 1, ${match.updatedBy}, ${now}
+        FROM ${editableTournament(match.tournamentSlug)} AS t
+        RETURNING id`);
+      if (rows === "conflict") return "conflict";
+      return rows.length ? { created: rows[0].id } : "not-editable";
+    },
+    async update(match) {
+      const rows = await write(sql`
+        UPDATE matches SET
+          category_id = ${match.categoryId},
+          stage_id = ${match.stageId},
+          number = ${match.number},
+          zone = ${match.zone},
+          scheduled_at = ${match.scheduledAt},
+          note = ${match.note},
+          side_a_pair_id = ${match.sideA},
+          side_b_pair_id = ${match.sideB},
+          version = version + 1,
+          updated_by = ${match.updatedBy},
+          updated_at = ${now}
+        WHERE id = ${match.id}
+          AND tournament_id = ${editableTournament(match.tournamentSlug)}
+          AND version = ${match.expectedVersion}
+        RETURNING id`);
+      if (rows === "conflict") return "conflict";
+      return rows.length ? "updated" : "not-editable";
+    },
+    async delete(match) {
+      const rows = await db.all(sql`
+        DELETE FROM matches
+        WHERE id = ${match.id}
+          AND tournament_id = ${editableTournament(match.tournamentSlug)}
+          AND version = ${match.expectedVersion}
+          AND sets IS NULL
+        RETURNING id`);
+      return rows.length ? "deleted" : "not-deletable";
     },
   };
 }
