@@ -2,7 +2,7 @@
 
 **What to build:** A "Torneos" section in `/admin` where the admin lists tournaments, creates a draft, and edits its name, club and scoring. It is the tournament screen that issues 22 to 27 fill. Admin only for now; issue 26 opens it to assigned operators. Decisions: spec "Decisions for the live federation tournament" (owner, 2026-12-11).
 
-- **List** (`/admin/torneos`): every tournament with name, club and status in plain words ("Borrador", "En juego", "Terminado"), drafts and the one in progress first. The admin sees all of them.
+- **List** (`/admin/torneos`): every tournament with name, club and status in plain words ("Borrador", "En curso", "Terminado"), drafts and the one in progress first. The admin sees all of them.
 - **Create** (`/admin/torneos/nuevo`): fields "Nombre", "Club" (active clubs) and the scoring. The new tournament is `draft`. The scoring defaults to the federation one (`DEFAULT_TOURNAMENT_SCORING` in `src/db/schema.ts`: `{"bestOf":3,"targets":[12,12,7]}`). The slug is derived from the name with the shared `src/domain/slug.ts`; a name whose slug already exists is refused next to the field.
 - **Tournament screen** (`/admin/torneos/<slug>`): name, club, status and scoring, with "Editar" for name and club. The scoring is editable only in `draft`; issue 25 adds the warning that a scoring change deletes loaded results, so until then a scoring change is only allowed when the tournament has no results. The screen has room for the pairs (22), matches (23) and the "Acciones del torneo" block (25, 26).
 - **Scoring input:** best of N sets and the target of each set, validated as a pure function (input → errors) against what `parseSets` (`src/domain/parse-sets.ts`) accepts: the number of targets equals best of, every target is a positive integer. Stored as the JSON the schema uses (`bestOf`, `targets`); map it to the domain `ScoringRule` (`mejorDe`, `tantos`) in one place.
@@ -62,3 +62,9 @@
   - **Scoring:** a stored `bestOf` above 5, which the form cannot show, is not valid.
   - **Copy:** the screen shows "Dirección" (the public path `/torneos/<slug>/`) instead of "Slug", and the 404 says "No encontramos ese torneo.".
   - Acceptance items added to issues 24 ("has results" re-check) and 26 (assignment with the opening, user id, split view action).
+- 2026-12-11, tournament screen redesign (after the owner checked PR #52 on a phone; the old layout was a data list and loose full-width disabled buttons, each repeating its reason):
+  - **Header:** the name with a colored status badge (`StatusBadge`, also on the list), the public path small and muted under it, and the small draft note.
+  - **Rows:** "Club" and "Puntuación" ("Mejor de 3" with "12 · 12 · 7" under it) are rows with a pencil and the word "Editar" on the right, to the details and scoring forms. `EditableRow.astro` draws a row; `rowEdit` (pure, tested) decides link, disabled or nothing; `tournamentScreen` builds the screen's view model.
+  - **Refined button rule** (spec, "Button rule"): a finished tournament gets one notice at the top, "Este torneo terminó. Por ahora no se puede editar.", and no "Editar" at all; a limit on one row (scoring in progress or with results) shows that row's "Editar" disabled with the reason under it. `tournamentLock` in the permission helper is the one source of the whole-tournament limit.
+  - **Label:** the in-progress status is "En curso" (was "En juego"), the word the public site already uses.
+  - `ActionLink.astro` is gone; `describeScoring` is replaced by `scoringSummary`.
