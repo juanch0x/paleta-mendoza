@@ -21,6 +21,10 @@
 - [ ] The admin edits name and club; the slug does not change
 - [ ] The scoring cannot be changed outside `draft` (UI disabled with the reason, and the handler refuses)
 - [ ] An operator gets 403 on every page and endpoint of this issue until 26 opens them
+- [ ] A test requests every `/admin/torneos/**` page and every `/api/admin/torneos/**` mutation as an operator, found from `src/pages` like the issue 20 middleware test, so a handler that forgets to call `can` fails a test
+- [ ] The real Torneos routes are tested in both spellings the guard sees (route pattern and raw path), and `/admin/torneos/<x>%2F..%2Fclubes` is refused
+- [ ] `PermissionContext` (`src/server/access/permissions.ts`) is widened for the tournament actions, and carries the user id that the assignment check of issue 26 needs
+- [ ] The new tournament pages read `Astro.locals.panel` and call `can`; `Astro.locals.admin` is not used in them, and a later issue retires it once no page reads it
 - [ ] Finished (imported) tournaments appear in the list and cannot be edited here
 - [ ] Checked by hand on `astro dev` against local D1, on a phone-sized screen
 
