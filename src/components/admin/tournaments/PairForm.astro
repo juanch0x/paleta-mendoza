@@ -59,11 +59,27 @@ const listId = "players-list";
     view.mode === "new" || view.categoryLocked ? (
       <div class="mt-6">
         <input type="hidden" name="categoryId" value={view.values.categoryId} />
-        <p class="text-lg font-semibold" id={PAIR_FIELD_IDS.categoryId}>
+        <p class="text-lg font-semibold" id="category-label">
           Categoría
         </p>
         <div class="flex items-center gap-3">
-          <p class="flex-1 text-xl">{view.categoryName}</p>
+          {/* The error summary links here, so it takes focus. */}
+          <p
+            id={PAIR_FIELD_IDS.categoryId}
+            tabindex="-1"
+            aria-labelledby="category-label category-value"
+            aria-describedby={
+              [
+                view.categoryLocked && "category-reason",
+                errorFor("categoryId") && "category-error",
+              ]
+                .filter(Boolean)
+                .join(" ") || undefined
+            }
+            class="flex-1 text-xl"
+          >
+            <span id="category-value">{view.categoryName}</span>
+          </p>
           {view.mode === "new" && (
             <a
               href={newPairPath(slug)}
@@ -74,10 +90,15 @@ const listId = "players-list";
           )}
         </div>
         {view.categoryLocked && (
-          <p class="text-foreground/75 mt-1 text-base">{view.categoryLocked}</p>
+          <p id="category-reason" class="text-foreground/75 mt-1 text-base">
+            {view.categoryLocked}
+          </p>
         )}
         {errorFor("categoryId") && (
-          <p class="text-danger mt-1 text-base font-semibold">
+          <p
+            id="category-error"
+            class="text-danger mt-1 text-base font-semibold"
+          >
             {errorFor("categoryId")}
           </p>
         )}
