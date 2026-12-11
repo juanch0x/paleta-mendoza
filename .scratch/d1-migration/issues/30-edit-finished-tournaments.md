@@ -1,0 +1,34 @@
+# 30: Edit finished tournaments
+
+**What to build:** The admin corrects a finished tournament (pairs, matches, results) through the phase 4 screens, without reopening it. Each save re-runs the finish checks and is refused if they would fail. Replaces the hand corrections in D1 noted in the spec's "Out of scope for the legacy tournaments tramo". Decisions: spec "Decisions for the live federation tournament" and the ADR ("edit a finished tournament" is the admin's); placed after phase 4 and before cutover (owner, 2026-12-11).
+
+- **Admin only.** Operators never see finished tournaments (issue 26). The tournament stays `finished`.
+- **Reuse the screens** of issues 22 to 24 for a finished tournament: edit pairs, edit matches (date, time, sides), correct results. A match with a result is still never deleted.
+- **Every save re-runs the finish checks** (`findFinishProblems` in `src/domain/tournament-finish.ts`) on the tournament as it would be after the change. If they fail, refuse the save, list the problems, and write nothing.
+- **Stats need no recompute:** player profiles, annual tables and stats are aggregated in SQL per request, so they show the correction on the next read.
+- The scoring of a finished tournament cannot be changed (it would wipe results).
+
+**Who:** an agent. No migration. No production step.
+
+**Blocked by:** phase 4 complete (issues 20 to 29 and the dress rehearsal)
+
+**Status:** ready-for-agent
+
+- [ ] The admin corrects a result of a finished tournament and the public page, the player profiles and the annual tables show it on the next load
+- [ ] A save that would leave a match without a result or a category without a final is refused with the problems listed, and nothing is written
+- [ ] Clearing a result of a finished tournament is refused (it would fail the finish checks)
+- [ ] The scoring of a finished tournament cannot be changed
+- [ ] An operator gets 403 on every finished-tournament page and endpoint
+- [ ] The tournament stays `finished` after every edit
+- [ ] Checked by hand on `astro dev` against local D1, on a phone-sized screen
+
+**Out of scope:**
+
+- Reopening a finished tournament (moving it back to `in_progress` or `draft`).
+- Storing or recomputing stats aggregates.
+
+**Notes and constraints:**
+
+- **Production database.** Agents never run remote commands against the D1 databases. Test on local D1 and the preview database.
+- **Atomicity.** The check and the write must not race: check against the state read in the same request and write conditionally (`version`), since D1 has no interactive transactions.
+- **PRs** target `feat/d1`; the body starts with "## Why this way" then "## Scenarios covered". Vitest runs with `--exclude '.claude/**'`.

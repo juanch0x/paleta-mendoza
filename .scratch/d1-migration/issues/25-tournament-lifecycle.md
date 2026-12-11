@@ -1,0 +1,41 @@
+# 25: Tournament lifecycle
+
+**What to build:** The admin starts, finishes and sends back to draft a tournament, each with a confirmation, from the "Acciones del torneo" block on the tournament screen. A tournament in progress becomes public; a draft is not. Changing the scoring in draft deletes loaded results behind a very prominent warning. Decisions: spec "Decisions for the live federation tournament", "Lifecycle" and "Public" (owner, 2026-12-11).
+
+- **"Acciones del torneo" block** (admin only, its own block so hiding it leaves no hole, issue 20 button rule). Each action has a confirmation step that says what will happen.
+- **Start** (`draft` → `in_progress`): needs at least one pair and one match; otherwise the button is disabled with the reason ("Falta cargar parejas" / "Falta cargar partidos"). Locks the scoring. If another tournament is in progress, refuse with "Ya hay un torneo en juego: <nombre>. Terminalo o pasalo a borrador antes de empezar este." The partial unique index `tournaments_single_in_progress` already enforces one; map its rejection to the same message (the check and the write can race).
+- **Finish** (`in_progress` → `finished`): runs the finish checks (`findFinishProblems` in `src/domain/tournament-finish.ts`: every match has a result, a final per category). On failure, list each problem in plain words and do not finish. On success, clear `delay_minutes`, `notice` and `notice_updated_at` in the same write.
+- **Back to draft** (`in_progress` → `draft`): the tournament stops being public (its page and `/api/torneos/<slug>.json` answer 404, and the header dot goes off once issue 28 lands). Loaded results are kept. Assigned operators (issue 26) keep the draft scope.
+- **No reopening** of a finished tournament: no action leaves `finished` in phase 4 (issue 30 edits finished tournaments without reopening them).
+- **Scoring change in draft deletes every loaded result** of the tournament (sets cleared, matches back to scheduled, `version` bumped). Before saving, a very prominent warning with the count: "Cambiar la puntuación borra los <N> resultados cargados de este torneo. No se puede deshacer." and a confirmation the admin must tick or type. With no results, no warning. This replaces the issue 21 guard that allowed a scoring change only without results.
+- **Public reads of the tournament in progress:** today the tournament page, `/torneos` and `/api/torneos/<slug>.json` serve only `finished` (`src/data/repositories/d1.ts`, `src/server/public/tournament-api.ts`). Make them serve `in_progress` too, and keep `draft` a 404. Stats, player profiles and annual tables keep reading only finished tournaments (unchanged).
+- Add the lifecycle actions to the permission helper: admin only, never an operator.
+
+**Who:** an agent. No migration. No production step.
+
+**Blocked by:** 24
+
+**Status:** ready-for-agent
+
+- [ ] Start is disabled with its reason on a draft with no pairs or no matches, and a direct POST is refused
+- [ ] Starting a draft makes its page and `/api/torneos/<slug>.json` public, and the scoring can no longer be changed
+- [ ] Starting while another tournament is in progress is refused with the message naming it, also when two starts race (index rejection mapped)
+- [ ] Finishing with a match without a result or a category without a final lists the problems and leaves the tournament in progress
+- [ ] Finishing a complete tournament sets `finished` and clears delay and notice
+- [ ] Back to draft makes the page and endpoint answer 404 and keeps every result
+- [ ] No action moves a finished tournament to another status
+- [ ] Changing the scoring of a draft with results shows the warning with the count; confirming deletes all its results; a direct POST without the confirmation is refused
+- [ ] An operator never sees the "Acciones del torneo" block and gets 403 on every lifecycle endpoint
+- [ ] Checked by hand on `astro dev` against local D1, on a phone-sized screen
+
+**Out of scope:**
+
+- Reopening or editing a finished tournament (30).
+- Delay and notice (27), polling and the live dot (28).
+- The Sheets-based `/torneo` pages (phase 6).
+
+**Notes and constraints:**
+
+- **Production database.** Agents never run remote commands against the D1 databases. Test on local D1 and the preview database.
+- **Portability.** Each transition is one conditional update (`WHERE status = <expected>`), so a stale screen cannot apply it twice; D1 specifics stay in the adapter.
+- **PRs** target `feat/d1`; the body starts with "## Why this way" then "## Scenarios covered". Vitest runs with `--exclude '.claude/**'`.

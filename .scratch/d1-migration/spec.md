@@ -32,8 +32,8 @@ Each phase ends with the old source and the D1 source producing the same output 
 1. **Clubs**: Worker setup, D1 and Drizzle, the `clubs` table, the admin login (planned as Cloudflare Access; shipped as interim Basic Auth, replaced by Better Auth in issue 18), and the first admin screen. Broken into issues below.
 2. **Players**: `categories`, `players`, `player_categories`, `player_positions`; import the player JSON files (merge `erik-castro` into `eric-castro` first), move the player pages to on-demand rendering, delete the JSON files, and add the players admin. Broken into issues below.
 3. **Legacy tournaments**: `stages`, `tournaments`, `pairs`, `matches`; import the archived tournaments as `finished`, move the tournament pages and stats to D1 on demand, and delete the archive JSON. Broken into issues below.
-4. **Live federation tournament**: operator panel, tournament lifecycle (`draft` → `in_progress` → `finished`), live score, and the header live dot derived from `in_progress`.
-   - Before it, **accounts and login** (issues 18 and 19): Better Auth, the admin login and operator accounts. **4a** then assigns operators to tournaments (many-to-many, from the tournament side).
+4. **Live federation tournament**: one `/admin` panel for the admin and assigned operators, tournaments, pairs and matches in the admin, final results per set, the tournament lifecycle (`draft` → `in_progress` → `finished`, and back to draft), `tournament_operators`, delay and notice, public polling, and the header live dot derived from `in_progress`. Per-point live score is v2. Broken into issues below (20 to 29; 30 follows the phase).
+   - Before it, **accounts and login** (issues 18 and 19): Better Auth, the admin login and operator accounts. Issue 26 then assigns operators to tournaments (many-to-many, from the tournament side).
 5. **Unofficial tournaments (Eventos)**: the `unofficial_*` tables, `/eventos` index page, and import of Núcleo GYE.
 6. **Sheets code removal**: delete `csv.ts`, the `sheet` source and `freeze` once everything is imported and passes parity.
 
@@ -86,7 +86,7 @@ Order: 13 → 14, then 15 and 16 in parallel, then 17. Production steps (the 13 
 ## Out of scope for the legacy tournaments tramo
 
 - The live tournament: lifecycle actions (start, finish), `tournament_operators`, the operator panel, live score, delay and notice, and the header live dot (phase 4). The columns and indexes they need (`status`, the one-`in_progress` index, `version`, `delay_minutes`, `notice`) are created in issue 13 so phase 4 needs no table rebuild.
-- An admin screen for finished tournaments. The ADR gives "edit a finished tournament" to the admin but does not place it in this phase, and phase 4 builds the pair and match screens it would reuse. Until then, a correction to a finished tournament is made by hand in D1 by the owner, after a backup (as with old category rows, issue 12).
+- An admin screen for finished tournaments. The ADR gives "edit a finished tournament" to the admin; it is issue 30, after phase 4 and before cutover, reusing the phase 4 screens. Until then, a correction to a finished tournament is made by hand in D1 by the owner, after a backup (as with old category rows, issue 12).
 - `/torneo`, `/torneo/agenda`, `/torneo/export` and the Sheets source of the active tournament (phases 4 and 6).
 - Unofficial tournaments and Núcleo GYE (phase 5).
 - Renaming the domain stage value `semi` to `semifinal` (the read model maps it until the Sheets parsing is gone, phase 6).
@@ -129,9 +129,63 @@ Owner, 2026-12-10 (ADR "Auth" and "Accounts and roles"):
 
 ## Out of scope for the accounts and login tramo
 
-- Assigning operators to tournaments (phase 4a). Until then an operator sees "Todavía no tenés torneos asignados".
+- Assigning operators to tournaments (phase 4, issue 26). Until then an operator sees "Todavía no tenés torneos asignados".
 - Anything an operator does in a tournament (phase 4).
 - Email, two-factor login, social login and self-service password reset.
+
+## Issues for the live federation tournament (phase 4)
+
+20. [20 One panel for admin and operator](issues/20-one-panel-for-admin-and-operator.md)
+21. [21 Tournaments in the admin](issues/21-tournaments-admin.md)
+22. [22 Pairs in a tournament](issues/22-pairs-admin.md)
+23. [23 Matches in a tournament](issues/23-matches-admin.md)
+24. [24 Result entry](issues/24-result-entry.md)
+25. [25 Tournament lifecycle](issues/25-tournament-lifecycle.md)
+26. [26 Assign operators to tournaments and operator permissions](issues/26-tournament-operators.md)
+27. [27 Delay and notice](issues/27-delay-and-notice.md)
+28. [28 Public polling and the header live dot from the database](issues/28-public-polling-and-live-dot.md)
+29. [29 Measure rows read by the tournament endpoint](issues/29-measure-tournament-endpoint-reads.md)
+30. [30 Edit finished tournaments](issues/30-edit-finished-tournaments.md) (after phase 4, before cutover)
+
+Order: 20 → 21 → 22 → 23 → 24 → 25, then 26, 27 and 28 in parallel, then 29 after 28. 30 starts when the phase is complete. The phase closes with a **dress rehearsal**: the real operator replays an archived tournament through these screens on the preview database (ADR "Rollout"). It is not an issue.
+
+Every issue: agents never run remote commands against the D1 databases; the owner applies remote migrations after a backup into `.wrangler/backups/`. Free tier first, and D1 specifics stay in adapters so the data layer stays portable. PRs target `feat/d1`, and their bodies start with "## Why this way" then "## Scenarios covered". Vitest runs with `--exclude '.claude/**'`.
+
+## Decisions for the live federation tournament
+
+Owner, 2026-12-11:
+
+- **One panel.** Operators use the same `/admin` panel as the admin; there is no separate operator UI, and `/operador` redirects to `/admin`. The menu depends on the role: an operator sees only "Torneos", listing only the tournaments assigned to them in `draft` or `in_progress` (never `finished`). Clubes, Jugadores and Operadores are hidden for operators and blocked on the server. Every page and endpoint re-checks permission: hiding is not security.
+- **Button rule.** An action the role can never do is hidden. An action the role can do but that does not apply right now is shown disabled with the reason next to it (for example "Ya tiene resultado"). Admin-only actions sit in their own block, "Acciones del torneo", so hiding it leaves no hole in the layout.
+- **Assignment.** A new table `tournament_operators(tournament_id, user_id)`, composite primary key, no `expires_at`: access already ends through the tournament status and through deactivating the user. Many-to-many. The admin assigns and removes operators on the tournament screen, choosing among active operators.
+- **Operator scope by status.**
+  - `draft`: the whole fixture of an assigned tournament: create and edit that tournament's pairs, create and edit matches, dates and times, assign pairs to "a definir" sides, load results, delete matches without a result.
+  - `in_progress`: the same without pair edits (the admin may, as an exception), plus delay and notice.
+  - `finished`: no access.
+  - Never: start, finish, back to draft, change scoring, assign operators, create players. Only the owner creates players (an approval flow may come later); the player selector says "¿No está? Pedile al administrador que lo cargue".
+- **The admin can do everything,** in any tournament, through the same screens.
+- **A match with a result is never deleted,** by anyone, in any state. Its result can be corrected or cleared; clearing returns it to scheduled.
+- **Results (v1): final results only.** Per-set number inputs, the third set shown only when needed, validated with the `parse-sets` rules and the tournament's scoring; the API refuses incomplete sets. No W.O. button: a walkover is entered as the maximum score (for example 12-0 12-0) and counts as played; substitutions go in `note`. `matches.version` gives optimistic concurrency: on a conflict the screen shows the current result with a message and overwrites nothing. `updated_by` records the user.
+- **Loading many results** (for example from a paper sheet): the tournament screen lists matches by category and date with "Cargar resultado" on each; after saving, it returns to the list at the next match without a result.
+- **Lifecycle, admin only, each with a confirmation.**
+  - Start (`draft` → `in_progress`): needs at least one pair and one match, locks the scoring, and is refused with a clear message if another tournament is in progress (the partial unique index already enforces one).
+  - Finish: runs the finish checks (every match has a result, a final per category); on failure it lists the problems and does not finish. Clears delay and notice.
+  - Back to draft (`in_progress` → `draft`): the tournament stops being public (its page answers 404, the header dot goes off). Loaded results are kept, and assigned operators keep the draft scope.
+  - Changing the scoring (only in `draft`) deletes every loaded result of that tournament, behind a very prominent warning.
+  - No reopening of a finished tournament in phase 4.
+- **Delay and notice,** for the admin and the operator, only while `in_progress`. Delay in minutes (0 or empty is none), shown publicly as "Los partidos vienen con ~20 min de demora". Notice: short free text shown with its update time (`notice_updated_at`), with a button to clear it. Both are cleared on finish and not shown in draft.
+- **Public.** Drafts are not public (404). The page of the tournament in progress re-fetches `/api/torneos/<slug>.json` every 120 seconds, paused while the tab is hidden. The header live dot comes from a small endpoint fetched once per page load (no polling), derived from a federation tournament being `in_progress`; it replaces `PUBLIC_TOURNAMENT_ACTIVE` and its redeploy.
+- **Reads before caching.** Before production, measure the rows read per tournament-endpoint request (D1 Free: 5M rows a day, account-wide, shared with production) and only then decide on caching. No caching up front.
+- **Live score is v2.** Per-point entry (+1 / −1) comes later. The schema stays as designed (partial sets, `version`), so v2 needs no migration.
+
+## Out of scope for the live federation tournament
+
+- Per-point live score (v2).
+- Reopening or editing a finished tournament (issue 30, after the phase).
+- Operators creating players, and a player approval flow.
+- A W.O. button or a walkover flag.
+- Caching the tournament endpoint or the live dot before issue 29 measures.
+- Unofficial tournaments (phase 5) and removing the Sheets code and `/torneo` (phase 6).
 
 ## Out of scope for the clubs tramo
 
