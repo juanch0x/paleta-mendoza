@@ -510,6 +510,132 @@ describe("editPairPage", () => {
       });
     }
   );
+
+  it.each(["GET", "POST"])(
+    "refuses a pair of a finished tournament on %s with the reason, reading no pairs",
+    async method => {
+      const { store, options } = setup(
+        [storedPair(1, "ana-diaz", "beto-paz")],
+        tournament({ status: "finished" })
+      );
+      const request =
+        method === "POST"
+          ? post(EDIT, pairFields("Ana Díaz", "Eva Ruiz"))
+          : get(EDIT);
+
+      await expect(editPairPage(options(request, "1"))).resolves.toMatchObject({
+        kind: "render",
+        status: 409,
+        view: { refused: PERMISSION_REASONS.finished },
+      });
+      expect(store.calls).toEqual([]);
+    }
+  );
+
+  it.each([
+    [
+      "the same two players as another pair in reverse order",
+      pairFields("Dani Gil", "Caro Sosa"),
+      { field: "player1", message: PAIR_MESSAGES.pairTaken("Tercera") },
+    ],
+    [
+      "a player already in another pair of the category",
+      pairFields("Ana Díaz", "Caro Sosa"),
+      {
+        field: "player2",
+        message: PAIR_MESSAGES.playerTaken("Caro Sosa", "Tercera"),
+      },
+    ],
+  ])(
+    "refuses %s while editing, keeping what was typed, and writes nothing",
+    async (_, fields, error) => {
+      const { store, options } = setup([
+        storedPair(1, "ana-diaz", "beto-paz"),
+        storedPair(2, "caro-sosa", "dani-gil"),
+      ]);
+
+      const result = await editPairPage(options(post(EDIT, fields), "1"));
+
+      expect(result).toMatchObject({ kind: "render", status: 422 });
+      expect(formOf(result).errors).toEqual([error]);
+      expect(formOf(result).values).toEqual(fields);
+      expect(writes(store.calls)).toEqual([]);
+    }
+  );
+
+  it("shows a store refusal as the same plain message, reading only the pairs again", async () => {
+    const { store, options } = setup([storedPair(1, "ana-diaz", "beto-paz")]);
+    // Someone paired Eva in Tercera between the check and the write.
+    store.state.answer = "conflict";
+    store.state.meanwhile = storedPair(9, "eva-ruiz", "caro-sosa");
+
+    const result = await editPairPage(
+      options(post(EDIT, pairFields("Ana Díaz", "Eva Ruiz")), "1")
+    );
+
+    expect(result).toMatchObject({ kind: "render", status: 409 });
+    expect(formOf(result).errors).toEqual([
+      {
+        field: "player2",
+        message: PAIR_MESSAGES.playerTaken("Eva Ruiz", "Tercera"),
+      },
+    ]);
+    expect(formOf(result).failure).toBeUndefined();
+    // One read of each for the page, then only the pairs again.
+    expect(store.calls.filter(call => !/^update/.test(call))).toEqual([
+      "list t",
+      "players",
+      "categories",
+      "list t",
+    ]);
+  });
+
+  it("shows the plain conflict message when the checks find nothing", async () => {
+    const { store, options } = setup([storedPair(1, "ana-diaz", "beto-paz")]);
+    store.state.answer = "conflict";
+
+    const result = await editPairPage(
+      options(post(EDIT, pairFields("Ana Díaz", "Eva Ruiz")), "1")
+    );
+
+    expect(result).toMatchObject({ kind: "render", status: 409 });
+    expect(formOf(result).failure).toBe("conflict");
+  });
+
+  it("says the pair or tournament changed when the guarded write finds nothing", async () => {
+    const { store, options } = setup([storedPair(1, "ana-diaz", "beto-paz")]);
+    store.state.answer = "not-editable";
+
+    const result = await editPairPage(
+      options(post(EDIT, pairFields("Ana Díaz", "Eva Ruiz")), "1")
+    );
+
+    expect(result).toMatchObject({ kind: "render", status: 409 });
+    expect(formOf(result).failure).toBe("changed");
+  });
+
+  it("keeps the form and answers 503 when the write fails, logging no details", async () => {
+    const { store, options, logs } = setup([
+      storedPair(1, "ana-diaz", "beto-paz"),
+    ]);
+    const fields = pairFields("Ana Díaz", "Eva Ruiz");
+    const request = options(post(EDIT, fields), "1");
+
+    const result = await editPairPage({
+      ...request,
+      pairs: {
+        ...store.repository,
+        update: async () => {
+          throw new Error("D1_ERROR: network connection lost");
+        },
+      },
+    });
+
+    expect(result).toMatchObject({ kind: "render", status: 503 });
+    expect(formOf(result).failure).toBe("save");
+    expect(formOf(result).values).toEqual(fields);
+    expect(logs.join()).not.toContain("network");
+  });
 });
 
 describe("the pair pages as an operator (until issue 26)", () => {

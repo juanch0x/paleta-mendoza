@@ -308,21 +308,25 @@ const readPairForm = async (request: Request): Promise<PairFormValues> => {
 
 /**
  * The plain messages for a write the store refused: the same checks run
- * again on what is stored now (someone saved a pair in between), or the
- * generic conflict message when they find nothing.
+ * again against the tournament's pairs as stored now (someone saved a pair
+ * in between), or none, and the page shows the generic conflict message.
+ * The registry and the categories already read for this request are
+ * reused; only the pairs are read again, and only on this rare path,
+ * since the request's copy is what passed the checks.
  */
 async function conflictErrors(
   options: TournamentPageOptions,
   tournament: TournamentAdminRecord,
+  data: PairData,
   values: PairFormValues,
   editingId?: number
 ): Promise<PairFieldError[]> {
   try {
-    const data = await loadPairData(options, tournament.slug);
-    const editing = data.pairs.find(pair => pair.id === editingId);
+    const pairs = await options.pairs.list(tournament.slug);
+    const editing = pairs.find(pair => pair.id === editingId);
     const check = checkPair(
       values,
-      stateOf(data, editing && existingOf(editing))
+      stateOf({ ...data, pairs }, editing && existingOf(editing))
     );
     return check.ok ? [] : check.errors;
   } catch {
@@ -410,7 +414,7 @@ export async function newPairPage(
   }
   if (outcome === "not-editable") return render(409, [], "changed");
   if (outcome === "conflict") {
-    const errors = await conflictErrors(options, tournament, values);
+    const errors = await conflictErrors(options, tournament, data, values);
     return render(409, errors, errors.length ? undefined : "conflict");
   }
   return {
@@ -490,7 +494,13 @@ export async function editPairPage(
   }
   if (outcome === "not-editable") return render(409, [], "changed");
   if (outcome === "conflict") {
-    const errors = await conflictErrors(options, tournament, values, pair.id);
+    const errors = await conflictErrors(
+      options,
+      tournament,
+      data,
+      values,
+      pair.id
+    );
     return render(409, errors, errors.length ? undefined : "conflict");
   }
   return {
