@@ -97,7 +97,14 @@ export function can(
       return SECTION_ROLES[action.section].includes(role)
         ? ALLOWED
         : never(PERMISSION_REASONS.adminOnly);
+    default:
+      return assertNever(action.type);
   }
+}
+
+/** Fails to compile when a `PanelAction` type has no case in `can`. */
+function assertNever(value: never): never {
+  throw new Error(`Unknown panel action: ${String(value)}`);
 }
 
 /**
