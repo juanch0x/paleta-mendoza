@@ -19,6 +19,9 @@ export type RowEdit =
 
 /** One editable fact of a screen. */
 export type EditableRowModel = {
+  /** Unique on the screen; the row's reason is tied to it. Defaults to the label. */
+  id?: string;
+  /** Shown above (or beside) the value; empty for none, as in a list of pairs. */
   label: string;
   value: string;
   /** A second line under the value, such as the targets of each set. */

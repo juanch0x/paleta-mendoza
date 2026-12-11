@@ -20,6 +20,8 @@ export interface Props {
   id?: string;
   type?: "text" | "date" | "email";
   inputmode?: "text" | "numeric" | "email";
+  /** The id of a `<datalist>` whose options the browser suggests. */
+  list?: string;
 }
 
 const {
@@ -36,6 +38,7 @@ const {
   autocapitalize,
   type = "text",
   inputmode,
+  list,
 } = Astro.props;
 
 const id = Astro.props.id ?? `field-${name}`;
@@ -69,6 +72,7 @@ const describedBy = [errorId, hintId].filter(Boolean).join(" ") || undefined;
     name={readonly ? undefined : name}
     type={type}
     inputmode={inputmode}
+    list={list}
     value={value}
     required={required && !readonly}
     readonly={readonly}
