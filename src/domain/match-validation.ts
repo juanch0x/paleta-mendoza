@@ -101,7 +101,7 @@ export const MATCH_MESSAGES = {
   stageRequired: "Elegí la etapa del partido.",
   stageUnknown: "Esa etapa no está en la lista. Elegí una de la lista.",
   groupWithoutZones: (category: string) =>
-    `Las parejas de ${category} no tienen zona, así que no hay partidos de grupo. Cargá la zona en las parejas o elegí otra etapa.`,
+    `Las parejas de ${category} no tienen zona. Si juegan en un solo grupo, poneles la zona A en Parejas; si no, elegí otra etapa.`,
   zoneRequired: "Elegí la zona del partido.",
   zoneUnknown: (category: string) =>
     `Esa zona no tiene parejas de ${category}. Elegí una de la lista.`,

@@ -34,6 +34,7 @@ import {
   type ButtonState,
 } from "../access/permissions";
 import { rowEdit, type RowEdit } from "./editable-row";
+import { tournamentCategoryPath } from "./tournament-pairs";
 import {
   defaultLog,
   isPost,
@@ -651,6 +652,11 @@ export type MatchPageView =
       zones: Option[];
       /** Whether the zone field shows (a category with zones, a group or no stage yet). */
       showZone: boolean;
+      /**
+       * A group match in a category whose pairs have no zones: the link to
+       * that category's pairs, to give them a zone (A for a single group).
+       */
+      zonesHref?: { href: string; categoryName: string };
       sides: Option[];
       catalog: MatchCatalog;
       values: MatchFormInput;
@@ -984,16 +990,32 @@ async function conflictErrors(
 
 /** The parts of the form view that follow what is typed. */
 function formParts(
+  tournament: TournamentAdminRecord,
   data: MatchData,
   values: MatchFormInput
 ): Pick<
   Extract<MatchPageView, { step: "form" }>,
-  "categories" | "stages" | "zones" | "showZone" | "sides" | "catalog"
+  | "categories"
+  | "stages"
+  | "zones"
+  | "showZone"
+  | "zonesHref"
+  | "sides"
+  | "catalog"
 > {
   const categoryId = values.categoryId.trim();
   const stageId = values.stageId.trim();
   const zones = zonesOf(data.pairs, categoryId);
+  const category = data.categories.find(c => c.id === categoryId);
   return {
+    ...(category &&
+      stageId === GROUP_STAGE &&
+      zones.length === 0 && {
+        zonesHref: {
+          href: tournamentCategoryPath(tournament.slug, category.id),
+          categoryName: category.name,
+        },
+      }),
     categories: data.categories.map(c => ({ value: c.id, label: c.name })),
     stages: stageOptions(data.stages),
     zones: zones.map(zone => ({ value: zone, label: zoneLabel(zone) })),
@@ -1061,7 +1083,7 @@ export async function newMatchPage(
       step: "form",
       mode: "new",
       tournament,
-      ...formParts(data, values),
+      ...formParts(tournament, data, values),
       values,
       ...(dayFromFilter && { dayFromFilter }),
       errors,
@@ -1201,7 +1223,7 @@ export async function editMatchPage(
       matchId: match.id,
       number: match.number,
       ...(seen && { seen }),
-      ...formParts(data, values),
+      ...formParts(tournament, data, values),
       values,
       errors,
       failure,

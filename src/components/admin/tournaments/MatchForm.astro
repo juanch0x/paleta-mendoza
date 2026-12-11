@@ -200,6 +200,16 @@ const saveLabel = view.confirmRepeat
     placeholder="Elegí la etapa"
     error={errorFor("stageId")}
   />
+  {
+    view.zonesHref && (
+      <a
+        href={view.zonesHref.href}
+        class="text-accent mt-2 inline-flex min-h-11 items-center text-lg font-semibold underline underline-offset-4"
+      >
+        Ir a las parejas de {view.zonesHref.categoryName}
+      </a>
+    )
+  }
 
   <div data-match-zone hidden={!view.showZone}>
     <SelectField

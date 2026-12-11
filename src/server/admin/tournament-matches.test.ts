@@ -631,6 +631,40 @@ describe("newMatchPage", () => {
     }
   );
 
+  it("links a group match in a category without zones to that category's pairs", async () => {
+    const { options } = setup();
+
+    const view = formOf(
+      await newMatchPage(
+        options(post(NEW, matchFields({ categoryId: "cuarta", zone: "" })))
+      )
+    );
+
+    expect(view.errors).toEqual([
+      {
+        field: "stageId",
+        message:
+          "Las parejas de Cuarta no tienen zona. Si juegan en un solo grupo, poneles la zona A en Parejas; si no, elegí otra etapa.",
+      },
+    ]);
+    expect(view.zonesHref).toEqual({
+      href: "/admin/torneos/t/cuarta",
+      categoryName: "Cuarta",
+    });
+    expect(
+      formOf(
+        await newMatchPage(
+          options(
+            post(NEW, {
+              ...matchFields(),
+              [REFRESH_FIELD]: REFRESH_VALUE,
+            })
+          )
+        )
+      ).zonesHref
+    ).toBeUndefined();
+  });
+
   it("accepts today, at any hour, in Mendoza", async () => {
     const { options } = setup();
 
