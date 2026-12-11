@@ -61,11 +61,11 @@ export function isLoginRoute(pathname: string): boolean {
 }
 
 /**
- * The operator's old page (issue 19), `LEGACY_OPERATOR_PATH` in
- * ../auth/paths. Since issue 20 it only redirects to /admin; it stays because
- * operators may have it saved.
+ * The operator's old page (issue 19). Since issue 20 it only redirects to
+ * /admin; it stays because operators may have it saved. The only place that
+ * knows this path.
  */
-const OPERATOR_PREFIX = "/operador";
+export const LEGACY_OPERATOR_PATH = "/operador";
 
 /**
  * Whether a path is the operator's old page. It sends a signed-in user to
@@ -73,7 +73,7 @@ const OPERATOR_PREFIX = "/operador";
  * and the same-origin check for writes.
  */
 export function isOperatorRoute(pathname: string): boolean {
-  return isUnder(normalizePath(pathname), OPERATOR_PREFIX);
+  return isUnder(normalizePath(pathname), LEGACY_OPERATOR_PATH);
 }
 
 /**

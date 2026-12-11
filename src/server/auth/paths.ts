@@ -7,11 +7,6 @@ import { adminRouteKind, panelRouteAccess } from "../access/admin-guard";
 export const SIGN_IN_PATH = "/ingresar";
 export const SIGN_OUT_PATH = "/cerrar-sesion";
 export const ADMIN_HOME_PATH = "/admin";
-/**
- * The operator's old page (issue 19). Since issue 20 operators use /admin and
- * this URL only redirects there; the guard's prefix is in admin-guard.
- */
-export const LEGACY_OPERATOR_PATH = "/operador";
 /** The query parameter that carries the admin page asked for before login. */
 export const RETURN_PARAM = "volver";
 /** Set on /ingresar after a password was set. */

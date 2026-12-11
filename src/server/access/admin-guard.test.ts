@@ -6,6 +6,7 @@ import {
   adminRouteKind,
   isLoginRoute,
   isOperatorRoute,
+  LEGACY_OPERATOR_PATH,
   panelRouteAccess,
   panelSectionOf,
 } from "./admin-guard";
@@ -63,8 +64,12 @@ describe("isLoginRoute", () => {
 });
 
 describe("isOperatorRoute", () => {
+  it("guards the URL operators may have saved", () => {
+    expect(LEGACY_OPERATOR_PATH).toBe("/operador");
+  });
+
   it.each([
-    "/operador",
+    LEGACY_OPERATOR_PATH,
     "/operador/",
     "/Operador",
     "//operador",
@@ -196,6 +201,18 @@ describe("panelRouteAccess", () => {
     ["/api/admin/[...path]", "/api/admin/operators"],
   ])("refuses an operator on %s", (...paths) => {
     expect(panelRouteAccess(operator, paths)).toEqual(refused);
+  });
+
+  it.each([
+    "/admin/otra-cosa",
+    "/admin/otra-cosa/nuevo",
+    "/admin/torneosx",
+    "/api/admin/otra-cosa",
+    "/api/admin/tournaments",
+    "/api/admin",
+  ])("fails closed on %s: an unknown first segment is admin only", path => {
+    expect(panelRouteAccess(admin, [path])).toEqual({ allowed: true });
+    expect(panelRouteAccess(operator, [path])).toEqual(refused);
   });
 
   it("refuses an operator when any spelling of the route is admin only", () => {
