@@ -311,3 +311,49 @@ export function selectablePlayers<T extends PairPlayer>(
   );
   return players.filter(player => !taken.has(player.slug));
 }
+
+/**
+ * Whether saving `input` over a pair needs the user to confirm first, and
+ * for how many results (owner, 2026-12-11): changing who plays in a pair
+ * whose matches already have results moves those results to the new
+ * players, so it is written only once the user confirmed that very count.
+ * Returns the count to confirm, or `undefined` when the save may go ahead:
+ * the players stay the same two (in either order), the pair has no match
+ * with a result, or `confirmed` is the current count. A count that changed
+ * since the warning (a result loaded meanwhile) asks again.
+ */
+export function playersChangeToConfirm(
+  pair: { player1: string; player2: string; resultCount: number },
+  input: Pick<PairInput, "player1" | "player2">,
+  confirmed: number | undefined
+): number | undefined {
+  if (!playersChange(pair, input) || pair.resultCount === 0) return undefined;
+  return confirmed === pair.resultCount ? undefined : pair.resultCount;
+}
+
+/** Whether `input` puts different players in the pair (order aside). */
+export function playersChange(
+  pair: Pick<PairInput, "player1" | "player2">,
+  input: Pick<PairInput, "player1" | "player2">
+): boolean {
+  return !sameTwo(
+    { ...pair, categoryId: "", zone: null },
+    {
+      ...input,
+      categoryId: "",
+      zone: null,
+    }
+  );
+}
+
+/** The posted confirmation count: a whole number, or `undefined`. */
+export function readConfirmedCount(raw: string): number | undefined {
+  const text = raw.trim();
+  return /^[0-9]{1,6}$/.test(text) ? Number(text) : undefined;
+}
+
+/** The warning before changing the players of a pair with results. */
+export const resultsMoveWarning = (count: number) =>
+  count === 1
+    ? "Esta pareja ya jugó 1 partido con resultado. Ese resultado va a quedar a nombre de los jugadores nuevos."
+    : `Esta pareja ya jugó ${count} partidos con resultado. Esos resultados van a quedar a nombre de los jugadores nuevos.`;

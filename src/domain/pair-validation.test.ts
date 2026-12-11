@@ -7,7 +7,10 @@ import {
   pairName,
   pairProblems,
   playerLabels,
+  playersChangeToConfirm,
+  readConfirmedCount,
   resolvePlayer,
+  resultsMoveWarning,
   selectablePlayers,
   type ExistingPair,
   type PairState,
@@ -323,5 +326,66 @@ describe("small helpers", () => {
     ["3", "3"],
   ])("cleans the zone %j to %j", (raw, zone) => {
     expect(cleanZone(raw)).toBe(zone);
+  });
+});
+
+describe("playersChangeToConfirm (new players for a pair with results)", () => {
+  const withResults = (resultCount: number) => ({
+    player1: "ana-diaz",
+    player2: "beto-paz",
+    resultCount,
+  });
+  const newPlayers = { player1: "ana-diaz", player2: "eva-ruiz" };
+
+  it("needs no confirmation when the pair has no match with a result", () => {
+    expect(
+      playersChangeToConfirm(withResults(0), newPlayers, undefined)
+    ).toBeUndefined();
+  });
+
+  it("asks to confirm the result count when the players change", () => {
+    expect(playersChangeToConfirm(withResults(3), newPlayers, undefined)).toBe(
+      3
+    );
+  });
+
+  it("lets the save go ahead once that count is confirmed", () => {
+    expect(
+      playersChangeToConfirm(withResults(3), newPlayers, 3)
+    ).toBeUndefined();
+  });
+
+  it("asks again with the new count when a result was loaded since the warning", () => {
+    expect(playersChangeToConfirm(withResults(4), newPlayers, 3)).toBe(4);
+  });
+
+  it("needs no confirmation when the same two players stay, in either order", () => {
+    expect(
+      playersChangeToConfirm(
+        withResults(3),
+        { player1: "beto-paz", player2: "ana-diaz" },
+        undefined
+      )
+    ).toBeUndefined();
+  });
+
+  it.each([
+    ["3", 3],
+    [" 0 ", 0],
+    ["", undefined],
+    ["-1", undefined],
+    ["2.5", undefined],
+    ["tres", undefined],
+  ])("reads the posted count %j as %j", (raw, count) => {
+    expect(readConfirmedCount(raw)).toBe(count);
+  });
+
+  it("words the warning with the count", () => {
+    expect(resultsMoveWarning(3)).toBe(
+      "Esta pareja ya jugó 3 partidos con resultado. Esos resultados van a quedar a nombre de los jugadores nuevos."
+    );
+    expect(resultsMoveWarning(1)).toBe(
+      "Esta pareja ya jugó 1 partido con resultado. Ese resultado va a quedar a nombre de los jugadores nuevos."
+    );
   });
 });
