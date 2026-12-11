@@ -167,93 +167,132 @@ block in `wrangler.jsonc`, which binds `DB` to the `paleta-mendoza-preview`
 database. `npx wrangler versions upload` ignores that block and would bind the
 top-level production `DB` to every branch build.
 
-### Admin login (HTTP Basic Auth, interim)
+### Admin login (Better Auth)
 
-On the `feat/d1` Worker, `/admin/*` and `/api/admin/*` render on demand behind
-HTTP Basic Auth. The browser asks for a user name and a password: the user
-name is your admin email and the password is the shared Worker secret
-`ADMIN_PASSWORD`. `src/middleware.ts` checks both on every admin request, on
-every hostname, and then looks the email up in the D1 `admins` table. This is
-temporary: Cloudflare Access is deferred because Zero Trust asks for a payment
-card even on the Free plan. The guard reads identity through a resolver
-(`src/server/access/basic-auth.ts`), so a Google or Access login can replace
-it later without touching the `admins` check.
+On the `feat/d1` Worker, `/admin/*` and `/api/admin/*` render on demand
+behind a Better Auth login with email and password
+(`docs/adr/0001-replace-sheets-with-d1.md`, "Auth"). The admin signs in at
+`/ingresar` and signs out with the "Cerrar sesión" button on every admin
+page (a `POST` form to `/cerrar-sesion`). `src/middleware.ts` reads the
+session on every admin request, on every hostname, and lets in only a user
+whose role (the Better Auth admin plugin's `role`) is `admin`. The auth
+tables (`user`, `account`, `session`, `verification`, `rate_limit`) live in
+D1; the code is in `src/server/auth/`.
 
-| Request                                         | Answer                               |
-| ----------------------------------------------- | ------------------------------------ |
-| No credentials, wrong password or unknown email | 401 with a `WWW-Authenticate` prompt |
-| Right password and an email in `admins`         | The admin page                       |
-| `ADMIN_PASSWORD` unset or shorter than 24 chars | 503 (fail closed)                    |
+| Request                                  | Answer                                    |
+| ---------------------------------------- | ----------------------------------------- |
+| Admin page without a session             | 303 to `/ingresar` (and back after login) |
+| `/api/admin/*` without a session         | JSON 401                                  |
+| A session whose user is not `admin`      | 403 (pages and `/api/admin/*`)            |
+| A session whose user is `admin`          | The admin page                            |
+| `BETTER_AUTH_SECRET` unset or < 32 chars | 503 on every admin route (fail closed)    |
 
-A wrong password and an email that is not an admin get the same 401, so the
-answer never says which part was wrong. Basic Auth sends the password on every
-request, so always open the admin with an `https://` URL.
+- **Sign-up is disabled.** Nobody can create an account by themselves; the
+  admin account is created only by `pnpm auth:admin` (below).
+- **Passwords:** at least 8 characters, no complexity rules. A wrong
+  password and an unknown email get the same message. Hashes are PBKDF2
+  (SHA-256, WebCrypto) instead of Better Auth's default scrypt, which is too
+  CPU-heavy for the Workers Free plan, at 10,000 iterations (the NIST floor;
+  see the ADR's accepted risks). Each hash stores its iteration count, so
+  the count can change without breaking old hashes.
+- **Better Auth loads lazily:** only the admin and login routes import it,
+  so public pages never pay for it on a cold isolate
+  (`src/tests/auth-chunk-build.test.ts` checks the build).
+- **Sessions** last 30 days and slide with use. There is no cookie cache:
+  signing out, a password set through a link, or a ban ends the session at
+  once.
+- **Rate limit:** 5 sign-in attempts per minute per IP (`cf-connecting-ip`),
+  counted in D1 so every Worker isolate shares the count. The sixth attempt
+  gets "Hiciste muchos intentos".
+- **Set-password links** (`/crear-contrasena?token=…`) work once, for 72
+  hours, and end the user's other sessions. There is no email provider: the
+  links are copied and sent by WhatsApp. A link is a live credential; never
+  paste one in a commit, a log or an issue. The database keeps only a hash
+  of each token.
+- **`/api/auth/*`** answers only `POST /api/auth/sign-in/email`; every other
+  path is a 404 that never reaches Better Auth or D1
+  (`src/server/auth/http-api.ts`).
 
-Every admin response, admitted or refused, is sent with `Cache-Control:
-no-store`, `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors
-'none'`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
-If checking access fails unexpectedly (for example D1 is unreachable), the
-answer is a 503 and the admin page or endpoint never runs.
+Every admin and login response (`/ingresar`, `/crear-contrasena`,
+`/cerrar-sesion`, `/api/auth/*`), admitted or refused, is sent with
+`Cache-Control: no-store`, `X-Robots-Tag: noindex`, `X-Frame-Options: DENY`,
+`Content-Security-Policy: frame-ancestors 'none'`, `X-Content-Type-Options:
+nosniff` and `Referrer-Policy: no-referrer`. If checking the session fails
+unexpectedly (for example D1 is unreachable), the answer is a 503 and the
+admin page or endpoint never runs.
 
-**CSRF.** The browser re-sends Basic Auth credentials on its own, so another
-site could make an admin's browser send a request to `/api/admin`. The
-middleware refuses any admin request other than `GET`, `HEAD` or `OPTIONS`
+**CSRF.** The browser sends the session cookie on its own, so another site
+could make an admin's browser send a request to `/api/admin`. The middleware
+refuses any admin or login request other than `GET`, `HEAD` or `OPTIONS`
 with a 403 unless `Sec-Fetch-Site` is `same-origin` (or, when a browser does
 not send that header, `Origin` is this site's origin). That check runs before
-the login. Because reads are not checked, **admin pages and endpoints must
-never change data on `GET`** (or `HEAD`/`OPTIONS`); use `POST`, `PUT`, `PATCH`
-or `DELETE` for anything that writes.
+the session is read. Because reads are not checked, **admin pages and
+endpoints must never change data on `GET`** (or `HEAD`/`OPTIONS`); use
+`POST`, `PUT`, `PATCH` or `DELETE` for anything that writes.
 
-**The password must be random and at least 24 characters.** The Worker
-treats anything shorter as unset and answers 503, but it cannot check that
-the value is random. There is no rate limiting on login attempts yet
-(deferred to the Better Auth login), so the password's length and randomness
-are the only protection against guessing.
-Generate one with:
-
-```sh
-openssl rand -base64 24   # 32 characters
-```
-
-Wrangler prompts for the value, so it never lands in your shell history:
+**`BETTER_AUTH_SECRET`** signs the session cookie. It must be random and at
+least 32 characters; the Worker treats anything shorter as unset and answers 503. Only the owner sets it, in their own terminal. Generate one with
+`openssl rand -base64 32`; Wrangler prompts for the value, so it never lands
+in your shell history:
 
 ```sh
 # Production Worker
-npx wrangler secret put ADMIN_PASSWORD
+npx wrangler secret put BETTER_AUTH_SECRET
 
 # Worker Previews: they do not inherit production secrets. The base config is
 # copied into each Preview when it is created.
-npx wrangler preview base-config secret put ADMIN_PASSWORD
+npx wrangler preview base-config secret put BETTER_AUTH_SECRET
 
 # Previews that already exist keep their old secrets; set it on each one
 # (--name defaults to the current git branch).
-npx wrangler preview secret put ADMIN_PASSWORD --name <preview-name>
+npx wrangler preview secret put BETTER_AUTH_SECRET --name <preview-name>
 ```
 
 A Preview without the secret answers 503 on every admin path. See
 [Previews: Secrets](https://developers.cloudflare.com/workers/previews/configuration/#secrets).
+Never add `BETTER_AUTH_SECRET` to `vars` in `wrangler.jsonc`; a test fails if
+you do.
 
-Add an admin (the email is never committed; it goes in an environment
-variable and the generated SQL lands in the gitignored `.wrangler/seed/`):
+**The admin account** is created or recovered only by a script the owner
+runs in their own terminal. It prints one set-password link (72 hours, one
+use) on the target's public origin, and never prints, accepts or stores a
+password:
 
 ```sh
-ADMIN_EMAIL=someone@example.com pnpm db:admin:local    # local D1
-ADMIN_EMAIL=someone@example.com pnpm db:admin:preview  # paleta-mendoza-preview
-# Production: generate the SQL, then run it against paleta-mendoza
-ADMIN_EMAIL=someone@example.com pnpm db:admin:sql
-npx wrangler d1 execute paleta-mendoza --remote --file .wrangler/seed/admin.sql
+pnpm auth:admin -- --target local --email someone@example.com [--name "Nombre"]
+pnpm auth:admin -- --target preview --email someone@example.com --origin https://<preview>.workers.dev
+pnpm auth:admin -- --target production --email someone@example.com
 ```
 
-Local development reads secrets from `.dev.vars` (gitignored). Either test the
-real login with `ADMIN_PASSWORD=<24+ random characters>`, or skip it with
-`ADMIN_DEV_BYPASS_EMAIL=<an admin email>`; in both cases add that email with
-`pnpm db:admin:local`. The bypass only works in the Vite dev server
-(`import.meta.env.DEV`, which `astro build` sets to `false`) and only for
-`localhost`, `127.0.0.1` or `[::1]`, so a deployed Worker ignores it.
-`src/tests/admin-dev-bypass-build.test.ts` checks the built Worker in
-`dist/server` for that (CI runs it after `pnpm build`; locally it skips when
-there is no build). Never add `ADMIN_DEV_BYPASS_EMAIL` or `ADMIN_PASSWORD` to
-`wrangler.jsonc`; a test fails if you do.
+A new email gets an account with role `admin` and a random password nobody
+knows; an existing email gets role `admin`, a new random password, all its
+sessions ended and its older links cancelled. Either way, open the printed
+link, choose a password and sign in at `/ingresar`.
+
+The script reaches D1 through Wrangler's `getPlatformProxy` and runs the same
+code as the Worker (`createAuth`, the PBKDF2 hasher, Better Auth's API):
+`--target local` uses the local D1 of `astro dev` (`.wrangler/state/v3`);
+`--target preview` and `--target production` bind `paleta-mendoza-preview` or
+`paleta-mendoza` remotely with your Wrangler login (a throwaway config with
+`remote: true` under the gitignored `.wrangler/tmp/`) and ask you to type the
+target name first. `--origin` is required for `preview`, because every
+Preview shares the preview database; it defaults to `http://localhost:4321`
+for `local` and the `workers.dev` URL for `production`. It needs no secret:
+it never signs a session cookie.
+
+**Local development** reads secrets from `.dev.vars` (gitignored): put
+`BETTER_AUTH_SECRET=<32+ random characters>` there, run
+`pnpm db:migrate:local`, then
+`pnpm auth:admin -- --target local --email <you>` and sign in for real at
+`http://localhost:4321/ingresar`. There is no dev bypass.
+
+**Auth schema.** The auth tables in `src/db/schema.ts` are generated by the
+Better Auth CLI: `pnpm auth:schema` writes `.wrangler/tmp/auth-schema.ts`
+from `scripts/better-auth-schema.config.ts`; copy the tables into
+`src/db/schema.ts` (keeping `onDelete: "restrict"`), then `pnpm db:generate`
+and review the migration. Never run the CLI's `migrate` or
+`drizzle-kit push`: migrations reach D1 only through
+`wrangler d1 migrations apply`.
 
 **Clubs admin (`/admin/clubes`).** Lists, creates and edits clubs in D1
 (there is no delete). The forms are plain HTML posted to the page itself, so
@@ -263,9 +302,9 @@ request handling in `src/server/admin/clubs.ts`. The logo is chosen from the
 files already in `public/images/clubs/`, listed in `src/data/club-logos.ts`:
 a new logo still needs a commit that adds the file and lists it. Public pages
 still read `src/data/clubs.ts`, so admin edits do not show on the public site
-yet. To try it locally: `pnpm db:migrate:local`, `pnpm db:seed:local`,
-`ADMIN_EMAIL=admin@example.com pnpm db:admin:local`, then
-`ADMIN_DEV_BYPASS_EMAIL=admin@example.com` in `.dev.vars`.
+yet. To try it locally: `pnpm db:migrate:local`, `pnpm db:seed:local`, then
+create your admin with `pnpm auth:admin -- --target local --email <you>` and
+sign in at `/ingresar` (see "Admin login").
 
 **Players admin (`/admin/jugadores`).** Lists players by name with their club
 and the category in effect today (Mendoza), filters by name in the browser
@@ -336,7 +375,7 @@ and players of the preview database into it (a read of the preview database).
 The copy only loads into a freshly migrated local D1: it inserts the clubs
 itself, so it fails (`UNIQUE constraint failed: clubs.id`) after
 `pnpm db:seed:local` or on a database that already has rows. To start over,
-delete `.wrangler/state` (it removes every local D1 row, admins included) and
+delete `.wrangler/state` (it removes every local D1 row, accounts included) and
 migrate again:
 
 ```bash
@@ -349,7 +388,7 @@ npx wrangler d1 export paleta-mendoza-preview --remote --config wrangler.preview
 npx wrangler d1 execute DB --local --file .wrangler/seed/preview-players.sql
 ```
 
-Then add your admin with `ADMIN_EMAIL=... pnpm db:admin:local`.
+Then create your admin with `pnpm auth:admin -- --target local --email <you>`.
 
 **Tournaments (D1 `stages`, `tournaments`, `pairs`, `matches`).** D1 is
 the only source of finished tournaments. The first four were imported once

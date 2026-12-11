@@ -35,22 +35,22 @@
 
 **Status:** ready-for-agent
 
-- [ ] With no session, `/admin` and every admin page redirect to `/ingresar`, and `/api/admin/*` answers a JSON 401
-- [ ] The admin signs in at `/ingresar` with the right email and password and lands on `/admin`; a wrong password and an unknown email get the same message
-- [ ] A signed-in user without the `admin` role gets 403 on admin pages and on `/api/admin/*`
-- [ ] `POST /api/auth/sign-up/email` fails: nobody can create an account by themselves
-- [ ] A password shorter than 8 characters is refused on `/crear-contrasena`; one of 8 characters with no digits or symbols is accepted
-- [ ] A set-password link works once: a second use of the same link shows "Este enlace ya no sirve" (tested against D1, which has no interactive transactions)
-- [ ] A set-password link older than 72 hours is refused (tested with a moved clock or an expired row)
-- [ ] Setting a password through a link revokes the user's other sessions
-- [ ] "Cerrar sesión" ends the session: the old cookie no longer opens `/admin`
-- [ ] A session used within 30 days keeps working and its expiry moves forward; one unused for more than 30 days sends the user to `/ingresar`
-- [ ] The sixth login attempt from one IP within a minute is refused with the "muchos intentos" message, across isolates (stored in D1), while another IP can still sign in
-- [ ] A cross-site `POST` to `/api/admin/*` with a valid session cookie is refused with 403 before any handler runs
-- [ ] `BETTER_AUTH_SECRET` unset or too short: every admin route answers 503
-- [ ] Hashes are PBKDF2, not scrypt; a hash verifies with the right password, fails with a wrong one, and keeps verifying after the iteration count changes
-- [ ] `pnpm auth:admin -- --target local --email …` creates the admin and prints a link that sets the password; running it again for the same email replaces the password, signs out the old sessions and prints a new link
-- [ ] No file, script, test or comment mentions `ADMIN_PASSWORD`, `IdentityResolver`, Basic Auth, `ADMIN_DEV_BYPASS_EMAIL` or the `admins` table, except old migrations and resolved issues
+- [x] With no session, `/admin` and every admin page redirect to `/ingresar`, and `/api/admin/*` answers a JSON 401
+- [x] The admin signs in at `/ingresar` with the right email and password and lands on `/admin`; a wrong password and an unknown email get the same message
+- [x] A signed-in user without the `admin` role gets 403 on admin pages and on `/api/admin/*`
+- [x] `POST /api/auth/sign-up/email` fails: nobody can create an account by themselves
+- [x] A password shorter than 8 characters is refused on `/crear-contrasena`; one of 8 characters with no digits or symbols is accepted
+- [x] A set-password link works once: a second use of the same link shows "Este enlace ya no sirve" (tested against D1, which has no interactive transactions)
+- [x] A set-password link older than 72 hours is refused (tested with a moved clock or an expired row)
+- [x] Setting a password through a link revokes the user's other sessions
+- [x] "Cerrar sesión" ends the session: the old cookie no longer opens `/admin`
+- [x] A session used within 30 days keeps working and its expiry moves forward; one unused for more than 30 days sends the user to `/ingresar`
+- [x] The sixth login attempt from one IP within a minute is refused with the "muchos intentos" message, across isolates (stored in D1), while another IP can still sign in
+- [x] A cross-site `POST` to `/api/admin/*` with a valid session cookie is refused with 403 before any handler runs
+- [x] `BETTER_AUTH_SECRET` unset or too short: every admin route answers 503
+- [x] Hashes are PBKDF2, not scrypt; a hash verifies with the right password, fails with a wrong one, and keeps verifying after the iteration count changes
+- [x] `pnpm auth:admin -- --target local --email …` creates the admin and prints a link that sets the password; running it again for the same email replaces the password, signs out the old sessions and prints a new link
+- [x] No file, script, test or comment mentions `ADMIN_PASSWORD`, `IdentityResolver`, Basic Auth, `ADMIN_DEV_BYPASS_EMAIL` or the `admins` table, except old migrations and resolved issues
 - [ ] Login CPU and admin-page CPU on the Preview recorded here, with the iteration count, in 40 requests or fewer
 - [ ] Checked by hand on `astro dev` against local D1 and on the PR's Preview against the preview database
 
@@ -71,3 +71,73 @@
 - **Portability.** Nothing outside `src/server/auth/` knows Better Auth uses D1. No raw SQLite in auth code.
 
 ## Comments
+
+- 2026-12-10 (agent, branch `feat/d1-better-auth-login`): implemented; open items are the Preview CPU measurement and the Preview hand check (both need the migration and `BETTER_AUTH_SECRET` on the preview database, which only the orchestrator/owner apply).
+  - **Better Auth 1.7.30**, `drizzleAdapter` from `better-auth/adapters/drizzle` with `provider: "sqlite"` set only in `src/server/auth/create-auth.ts`; `drizzle(D1)` only in `src/server/auth/d1.ts`. `createAuth({ database, secret, origin })` returns `{ auth, issueSetPasswordToken(email) }`: `sendResetPassword` stores the token in a per-instance map instead of sending anything, and the caller builds `<origin>/crear-contrasena?token=…` with `setPasswordLink` (`src/server/auth/set-password-link.ts`). `baseURL` is the request's origin (the script's target origin), so Better Auth's origin check trusts exactly that origin on workers.dev, Preview URLs and the custom domain, and nothing else.
+  - **Reusable for issue 19** (`src/server/auth/accounts.ts`): `replacePassword` (random unknown password, creating the credential account if missing), `revokeSessions`, `revokeSetPasswordLinks` (deletes the user's `reset-password:*` verification rows through Better Auth's adapter, no raw SQL) and `randomUnknownPassword`. Roles live in `src/server/auth/roles.ts` (`admin` = admin, `user` = operator).
+  - **Schema:** generated with the Better Auth CLI (`pnpm auth:schema`, config `scripts/better-auth-schema.config.ts`) and pasted into `src/db/schema.ts` with two hand edits: foreign keys `restrict` instead of `cascade` (the schema rule; users are never deleted) and no Drizzle `relations`. Migration `drizzle/0008_better_auth.sql` creates the five tables and drops `admins`. drizzle-kit asks interactively whether a new table is `admins` renamed, so it was generated in two steps (add tables, then drop `admins`) and folded into one migration and one snapshot by hand; `pnpm db:generate` reports no further changes. Applied locally only.
+  - **Login form:** `/ingresar` posts to itself; the page calls `auth.handler` with an internal `POST /api/auth/sign-in/email` (JSON, `cf-connecting-ip` and `User-Agent` forwarded, `Origin` = own origin), so the database rate limit applies exactly as on the public endpoint. Tested in `src/server/auth/pages.test.ts` (sixth attempt from one IP gets "Hiciste muchos intentos", another IP still signs in). Better Auth only accepts JSON bodies, so a no-JavaScript form could not post to the handler directly.
+  - **Rate limit:** `customRules["/sign-in/email"] = { window: 60, max: 5 }` overrides Better Auth's built-in sign-in rule (3 per 10 s). The test asserts the count is a `rate_limit` row in D1 (with `storage: "memory"` the cross-instance test alone still passed, because the memory store is module-global in one process).
+  - **Extra hardening:** `disabledPaths: ["/request-password-reset"]`, so links are issued only on the server (the HTTP route answers 404; server calls are unaffected). Better Auth's logger is replaced by one that logs the message and only the type of any error (a D1 error message reached the logs otherwise).
+  - **Sessions:** 30 days, default `updateAge` (1 day), no cookie cache. The middleware reads the session with `returnHeaders: true` and copies any `Set-Cookie` onto the response, so the browser cookie slides with the session row. A session read is 2 indexed D1 statements; a successful sign-in is 6 (rate-limit read and write, user, account, user, session insert), a failed one 4.
+  - **Logout:** `POST /cerrar-sesion` (GET answers 405), a form button in `AdminLayout` and on `/admin`.
+  - **`/crear-contrasena` GET** checks the token first (one verification lookup), so a used or expired link says "Este enlace ya no sirve" before the user types anything. A short password answers 422 and leaves the link usable.
+  - **Middleware:** login routes (`/ingresar`, `/crear-contrasena`, `/cerrar-sesion`, `/api/auth/*`) get `ADMIN_HEADERS`, the same-origin write check and the prerender check, and are excluded from the sitemap (filter and build test updated). No session: pages 303 to `/ingresar?volver=<path>` (only same-origin `/admin` pages are honored), API JSON 401; non-admin: 403; secret unset or < 32 chars: 503; session lookup throws: 503 with only the error type logged. `Astro.locals.admin` is `{ id, name, email, role }`.
+  - **Admin script:** `pnpm auth:admin -- --target local|preview|production --email … [--name …] [--origin …]`. It reaches D1 with Wrangler's `getPlatformProxy`: local uses `.wrangler/state/v3`; preview and production write a throwaway config with `remote: true` under `.wrangler/tmp/` and ask the owner to type the target name. `--origin` is required for preview (all Previews share one database). It uses a random throwaway secret (it never signs a cookie). Run by hand on local D1: created, then recovered; the link set the password and signed in.
+  - **PBKDF2:** 60,000 iterations (`PBKDF2_ITERATIONS`). Local timings on an Apple M4 Max: Node `hashPassword`/`verifyPassword` p50 4.7 ms at 60k (4.0 ms at 50k, 7.8 ms at 100k); inside local workerd (`wrangler` `unstable_dev`), one `deriveBits` request p50 5.1 ms wall at 60k against 1.8 ms for an empty request, so about 3.3 ms of PBKDF2 (about 2.8 ms at 50k, 5.9 ms at 100k). Node CPU for a whole sign-in is not meaningful locally: each D1 round trip through the Miniflare proxy costs about 1.6 ms of Node CPU that a Worker does not pay. The 100,000 cap is **not verified**: local workerd accepted 100,001 and 200,000 iterations, so if the cap exists it is enforced only on Cloudflare's edge; the code stays well below it.
+  - **Hand check on `astro dev` (local D1):** no session → 303 to `/ingresar?volver=%2Fadmin%2Fclubes`; `/api/admin/*` → JSON 401; link page 200 with `no-store`, `noindex`, `no-referrer`; 7-character password 422; `abcdefgh` → 303 to `/ingresar?listo=1` with the "Listo" message; same link again 410 "Este enlace ya no sirve"; wrong password 401 with the right message; cross-site login POST 403; right password → 303 to `/admin/clubes`; `/admin` 200 with the name and "Cerrar sesión"; sign-up 400; `request-password-reset` 404; cross-site logout 403; GET logout 405; logout → `/ingresar`, and the old cookie redirects to `/ingresar`; rate limit 429 with "Hiciste muchos intentos" once five attempts from the IP were spent. The "Mostrar contraseña" toggle was not clicked in a real browser.
+  - **Preview steps for the orchestrator** (not done by the agent): back up and apply `0008_better_auth.sql` to `paleta-mendoza-preview` (`pnpm db:migrate:preview`); the owner sets `BETTER_AUTH_SECRET` on the PR's Preview (`npx wrangler preview secret put BETTER_AUTH_SECRET --name <preview-name>`) and runs `pnpm auth:admin -- --target preview --email <owner> --origin <Preview URL>`; then measure within 40 requests (see the PR).
+- 2026-12-10 (agent, review follow-up approved by the owner):
+  - **`/api/auth/*` allow-list:** only `POST /api/auth/sign-in/email` reaches Better Auth (`src/server/auth/http-api.ts`); every other path, the admin plugin's included, is a 404 before Better Auth runs. The browser never calls Better Auth directly (the login pages call it on the server), so sign-in is kept only as the endpoint `/ingresar` itself uses, sharing its per-IP bucket.
+  - **Rate limit writes only for sign-in:** `customRules` is `{ "/sign-in/email": 5/60 s, "/**": false }`. In 1.7.30 `resolveRateLimitConfig` takes the first matching key, and `false` skips the limiter (no row). This also covers server-side calls to `auth.handler`.
+  - **Hashed set-password tokens:** `verification.storeIdentifier: { hash }` (1.7.30 also accepts `"hashed"`, but that hashes the whole identifier and loses the `reset-password:` prefix that `revokeSetPasswordLinks` deletes by). Rows are `reset-password:<SHA-256 base64url>`; Better Auth hashes on create, find and consume, so the link check on `/crear-contrasena` works unchanged. Links issued before this change stop working (none exist outside local D1).
+  - **Fail closed:** the middleware now answers every login route with 503 while `BETTER_AUTH_SECRET` is unset, before the route runs.
+  - **Cookies:** `advanced.useSecureCookies` is set from the origin (https → `__Secure-`, `Secure`, `HttpOnly`, `SameSite=Lax`).
+  - Mutation checks: dropping `ipAddressHeaders`, the `"/**": false` rule, the hashing or the allow-list each fails at least one test.
+  - Accepted risks (PBKDF2 at 60k, token in the URL reaching Workers Logs) recorded in the ADR.
+- 2026-12-10 (agent, edge CPU follow-up, owner-approved):
+  - **PBKDF2 at 10,000 iterations** (the NIST SP 800-63B floor; owner's decision). A Preview probe measured 60,000 iterations at 10.5–11.7 ms on the edge, against 3.3 ms locally, which is about 0.18 ms per 1,000 iterations. Hashes made at 60,000 still verify (tested). The ADR's accepted-risk line is updated.
+  - **Better Auth loads lazily.** The middleware imports `src/server/auth/worker.ts` only in the admin and login branches, and `worker.ts` imports `d1.ts` only when it builds an instance. The path helpers moved to `src/server/auth/paths.ts`, so `LogoutButton` and the middleware no longer pull in `pages.ts`. `create-auth.ts` imports `better-auth/minimal`, which exists in 1.7.30, has no Kysely, works with the Drizzle adapter and the admin plugin, and still runs `pnpm auth:schema`.
+  - **Upload size** (`wrangler deploy --dry-run`): 3422.72 KiB before, 2884.60 KiB after (gzip 768.67 → 673.65 KiB). The create-auth chunk went from 1.67 MB to 1.13 MB. In the built graph, the entry, the middleware and every public route are free of it; `src/tests/auth-chunk-build.test.ts` checks this in CI.
+  - **Preview re-measure** (version `019c3b40`, 16 requests, CPU from `workersInvocationsAdaptive`, one row per request). "Cold" means a new isolate (`startupCpuTimeUs` > 0); "request" is `cpuTimeUs` minus startup.
+
+    | Step | Cold: startup p50 / max | Cold: request p50 / max | Warm: p50 / max |
+    | --- | --- | --- | --- |
+    | `GET /torneos/` (6) | 51.1 / 62.7 ms (n=5) | 12.3 / 13.8 ms | 8.1 ms (n=1) |
+    | `GET /ingresar` (5) | 34.4 / 58.6 ms (n=4) | 40.7 / 81.3 ms | 3.0 ms (n=1) |
+    | `POST /ingresar`, unknown email (5) | 32.4 / 57.1 ms (n=2) | 69.5 / 127.9 ms | 23.3 / 138.1 ms (n=3: 18.3, 23.3, 138.1) |
+
+    - Nearly every request landed on a new isolate.
+    - The 138 ms warm POST is most likely the first auth request on an isolate that had only served public pages, so it paid the lazy load.
+    - The earlier version's rows on this Preview show startup at 31–69 ms, the same range, so `startupCpuTimeUs` here is mostly noise from the Preview machines, not Better Auth: Better Auth is no longer in the static graph.
+    - A warm sign-in at 18–23 ms is down from 35–74 ms, but it is still above 10 ms. Open: find what besides PBKDF2 (about 2 ms at 10k) costs CPU in a sign-in.
+    - Not signed in as the owner; no users created.
+- 2026-12-10 (agent, local CPU profile, owner-approved fix):
+  - **Method.** Node 22 with `--experimental-async-context-frame` and CPU profiles taken through the inspector (20 µs sampling). D1 was an in-process node:sqlite shim that counts statements, because Miniflare's proxy adds about 1.6 ms of Node CPU per round trip. Each process was new and was seeded with raw SQL, so no Better Auth code had run before. Each request built a new instance, as in the Worker. Figures are the median of 30 processes, from ablations that switched off one feature at a time. Nothing was sent to Cloudflare. The edge estimate is local ×3, plus 0.5 ms per D1 statement (issue 16).
+  - **Finding: no single hot spot.** Once V8 has optimized the code (300 calls), a sign-in costs 1.4 ms and a session read 0.23 ms. In a new process, calls 2–5 cost 3.6 ms and 1.3–2.0 ms, and call 1 costs 22 ms and 15 ms. An isolate on the edge serves only a few auth requests, so V8 never optimizes this code. A "warm" edge request runs all of Better Auth, Drizzle and zod unoptimized.
+
+    | Step (sign-in, right password, calls 2–5) | Local ms | Edge estimate |
+    | --- | --- | --- |
+    | Building the instance (`createAuth`) | 0.47 | 1.4 |
+    | Router path: Request/Response objects, JSON body, routing (handler against `api.signInEmail`) | 0.85 | 2.5 |
+    | Origin check | < 0.05 | < 0.15 |
+    | Rate limit (logic; its 2 statements are counted under D1) | 0.32 | 1.0 |
+    | Admin plugin's banned check when a session is created | 0.38 | 1.1 |
+    | PBKDF2 at 10k, with importKey | 1.06 | about 2 (measured on the edge) |
+    | Zod (profile self-time, part of the rows above) | about 0.5 | about 1.5 |
+    | Rest of the endpoint (adapter, Drizzle, session creation, HMAC cookie) | about 0.5 | 1.5 |
+    | D1: 6 statements | — | 3 |
+    | GC (profile) | about 0.6 | about 1.8 |
+    | Astro, middleware and page render | not measured | about 2 (from warm `GET /ingresar`) |
+    | **Total sign-in** | 3.6 | **about 16–20** (measured 18–23) |
+    | Session read, Better Auth (2 statements) | 1.3–2.0 | about 5–7 (measured 6–12) |
+    | Session read, quick path (1 statement) | 0.38 | about 1.6 |
+
+  - **Statements.** A sign-in with the right password makes 6: the rate-limit read and write, the user by email, the credential account, the user by id (the admin plugin's banned check) and the session insert. A wrong password makes 4 and an unknown email 3. A session read through Better Auth makes 2: without a Drizzle relational schema, the adapter's join falls back to two queries.
+  - **Fix shipped: the session read skips Better Auth** (`src/server/auth/session-store.ts`, `d1-session.ts`, `worker.ts`). `lookupSession` checks the cookie's HMAC with WebCrypto and reads the session joined with its user in one Drizzle query. It answers signed-in or anonymous only when Better Auth would give the same answer and write nothing. Everything else goes to Better Auth: a session due to slide forward, an expired or missing row, a session_data or dont_remember cookie. Admin pages no longer load the Better Auth chunk, except once a day for the slide; `auth-chunk-build.test.ts` checks the worker chunk. Raw SQL instead of Drizzle would save another 0.2 ms locally; we keep Drizzle for portability.
+  - **Not done.** Each was ranked by CPU saved against its risk.
+    - Calling `auth.api.signInEmail` directly with our own UPSERT rate limit: about 2.5–3 ms on the edge, net of our limiter. Better Auth's limiter runs only in the router, so the limit would have to be reimplemented.
+    - Dropping the admin plugin: about 1.6 ms on the edge. Issue 19 needs the plugin.
+    - Our own sign-in: about 5–7 ms on the edge in total, but it reimplements authentication.
+    - Skipping Better Auth on `GET /ingresar`: this would only move the cold load to the POST, which is the request that already exceeds 10 ms.
+  - The sign-in's CPU overrun is recorded in the ADR as an accepted risk.

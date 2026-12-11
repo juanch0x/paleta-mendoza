@@ -1,0 +1,62 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import PasswordField from "@/components/admin/PasswordField.astro";
+import TextField from "@/components/admin/TextField.astro";
+import { refuseAdminRequest } from "@/server/access/responses";
+import { RETURN_PARAM, SIGN_IN_PATH, signInPage } from "@/server/auth/pages";
+import { authForRequest } from "@/server/auth/worker";
+
+// The login. Rendered on demand; src/middleware.ts adds the admin response
+// headers (never cached or indexed) and refuses cross-site POSTs. The form
+// posts here, and the page signs in through Better Auth's handler, so the
+// login rate limit applies (src/server/auth/pages.ts).
+export const prerender = false;
+
+const service = await authForRequest(Astro.url);
+if (!service) return refuseAdminRequest({ status: "misconfigured" }, false);
+
+const result = await signInPage({ request: Astro.request, service });
+if (result.kind === "redirect") {
+  result.headers.set("Location", result.location);
+  return new Response(null, { status: 303, headers: result.headers });
+}
+if (result.kind !== "render") return new Response(null, { status: 405 });
+Astro.response.status = result.status;
+const { view } = result;
+---
+
+<AdminLayout title="Ingresar" logout={false}>
+  {
+    view.notice && (
+      <Alert tone="success" title={view.notice} class="mt-6" autofocus />
+    )
+  }
+  {
+    view.error && (
+      <Alert tone="danger" title={view.error} class="mt-6" autofocus />
+    )
+  }
+
+  <form method="post" action={SIGN_IN_PATH} class="mt-2">
+    <input type="hidden" name={RETURN_PARAM} value={view.returnPath} />
+    <TextField
+      name="email"
+      label="Correo"
+      type="email"
+      inputmode="email"
+      value={view.email}
+      required
+      autocomplete="username"
+      autocapitalize="none"
+      spellcheck={false}
+    />
+    <PasswordField
+      name="password"
+      label="Contraseña"
+      autocomplete="current-password"
+    />
+    <Button class="mt-8 w-full sm:w-auto">Ingresar</Button>
+  </form>
+</AdminLayout>

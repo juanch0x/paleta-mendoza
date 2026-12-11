@@ -16,7 +16,7 @@ import {
 import { listArchivePlayerProblems } from "@/server/public/archive-player-problems";
 import { publicSources } from "@/server/public/sources";
 
-// Rendered on demand behind src/middleware.ts (admin login + `admins`).
+// Rendered on demand behind src/middleware.ts (admin session and role).
 // Only reads: a GET must never change data. The name filter runs in the
 // browser with `filterPlayers`; without JavaScript the full list shows.
 export const prerender = false;

@@ -1,5 +1,4 @@
 import type { Club } from "../data/repositories/types.js";
-import { normalizeEmail } from "./email.js";
 
 function sqlString(value: string): string {
   return `'${value.replaceAll("'", "''")}'`;
@@ -22,17 +21,4 @@ export function buildClubSeedSql(clubs: readonly Club[]): string {
     .join(",\n");
 
   return `INSERT INTO clubs (id, name, logo_path) VALUES\n${rows}\nON CONFLICT (id) DO NOTHING;\n`;
-}
-
-/**
- * SQL that adds one admin. The email comes from the command line, never from
- * the repo, and is stored normalized (trimmed, lowercase).
- *
- * Idempotent: adding an existing admin again changes nothing.
- */
-export function buildAdminSeedSql(email: string): string {
-  const normalized = normalizeEmail(email);
-  if (!normalized) throw new Error("Not a valid email address.");
-
-  return `INSERT INTO admins (email) VALUES (${sqlString(normalized)})\nON CONFLICT (email) DO NOTHING;\n`;
 }

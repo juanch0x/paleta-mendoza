@@ -3,9 +3,11 @@ import Footer from "@/components/Footer.astro";
 import Header from "@/components/Header.astro";
 import { SITE } from "@/config";
 import Layout from "@/layouts/Layout.astro";
+import LogoutButton from "./LogoutButton.astro";
 
 // Page shell for every admin screen: the site header and footer, a large
-// base font for phones, and an optional "back" link above the title.
+// base font for phones, an optional "back" link above the title, and the
+// "Cerrar sesión" button (left out on the login pages).
 
 export interface Props {
   /** Page heading, also used in the browser tab title. */
@@ -13,9 +15,11 @@ export interface Props {
   /** Where the back link goes, such as the list a form belongs to. */
   backHref?: string;
   backLabel?: string;
+  /** Show "Cerrar sesión". Off on the login pages, where nobody is signed in. */
+  logout?: boolean;
 }
 
-const { title, backHref, backLabel = "Volver" } = Astro.props;
+const { title, backHref, backLabel = "Volver", logout = true } = Astro.props;
 ---
 
 <Layout title={`${title} | Administración | ${SITE.title}`}>
@@ -40,6 +44,7 @@ const { title, backHref, backLabel = "Volver" } = Astro.props;
       {title}
     </h1>
     <slot />
+    {logout && <LogoutButton class="border-muted mt-12 border-t-2 pt-6" />}
   </main>
 
   <Footer />

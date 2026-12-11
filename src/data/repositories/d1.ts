@@ -13,9 +13,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { alias, SQLiteSyncDialect } from "drizzle-orm/sqlite-core";
 
 import type { ClubId } from "../clubs.js";
-import { normalizeEmail } from "../../db/email.js";
 import {
-  admins,
   categories,
   clubs,
   matches,
@@ -49,7 +47,6 @@ import type {
 import type { AnnualTableEntry } from "../../domain/annual-table.js";
 import type { PairRecord } from "../../domain/player-record.js";
 import type {
-  AdminRepository,
   ArchivedTournamentRepository,
   ArchiveRecord,
   Category,
@@ -1138,22 +1135,4 @@ FROM own
   INNER JOIN players partner ON partner.id = own.partner_id
   LEFT JOIN scored s ON s.pair_id = own.pair_id
 GROUP BY own.pair_id, own.torneo, own.categoria, partner.slug`;
-}
-
-/** Admins backed by the D1 `admins` table, read through the `DB` binding. */
-export function createD1AdminRepository(database: D1Database): AdminRepository {
-  const db = drizzle(database);
-
-  return {
-    async isAdmin(email) {
-      const normalized = normalizeEmail(email);
-      if (!normalized) return false;
-      const rows = await db
-        .select({ email: admins.email })
-        .from(admins)
-        .where(eq(admins.email, normalized))
-        .limit(1);
-      return rows.length > 0;
-    },
-  };
 }

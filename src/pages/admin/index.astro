@@ -4,11 +4,12 @@ import Header from "@/components/Header.astro";
 import Footer from "@/components/Footer.astro";
 import { SITE } from "@/config";
 import Button from "@/components/admin/Button.astro";
+import LogoutButton from "@/components/admin/LogoutButton.astro";
 import { CLUBS_PATH } from "@/server/admin/clubs";
 import { PLAYERS_PATH } from "@/server/admin/players";
 
-// Rendered on demand: src/middleware.ts verifies the admin login and the
-// `admins` table before this page runs, and refuses everyone else.
+// Rendered on demand: src/middleware.ts reads the Better Auth session and
+// checks the admin role before this page runs, and refuses everyone else.
 export const prerender = false;
 
 const admin = Astro.locals.admin;
@@ -27,6 +28,7 @@ if (!admin) {
     <dl class="mt-6 space-y-4 text-xl">
       <div>
         <dt class="font-semibold">Sesión iniciada como</dt>
+        <dd data-testid="admin-name">{admin.name}</dd>
         <dd data-testid="admin-email">{admin.email}</dd>
       </div>
       <div>
@@ -44,6 +46,8 @@ if (!admin) {
         <Button href={PLAYERS_PATH} class="w-full sm:w-auto">Jugadores</Button>
       </li>
     </ul>
+
+    <LogoutButton class="border-muted mt-12 border-t-2 pt-6" />
   </main>
 
   <Footer />

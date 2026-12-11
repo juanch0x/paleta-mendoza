@@ -16,7 +16,7 @@ import {
   PLAYERS_PATH,
 } from "@/server/admin/players";
 
-// Rendered on demand behind src/middleware.ts (admin login + `admins`, and
+// Rendered on demand behind src/middleware.ts (admin session and role, and
 // the same-origin rule for POST). GET shows the form; only POST writes, then
 // redirects to the list (POST, redirect, GET). The slug comes from the URL
 // and never changes. A POST that changes the category or the position
