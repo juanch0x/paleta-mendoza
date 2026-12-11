@@ -6,6 +6,7 @@ import SelectField from "@/components/admin/SelectField.astro";
 import TextField from "@/components/admin/TextField.astro";
 import { PLAYER_NOT_LISTED, type PairField } from "@/domain/pair-validation";
 import {
+  CONFIRM_RESULTS_FIELD,
   newPairPath,
   PAIR_FAILURES,
   PAIR_FIELD_IDS,
@@ -21,6 +22,9 @@ import { tournamentPath } from "@/server/admin/tournaments";
 // again. Nobody creates players here: the copy under the players says who
 // to ask. On a new pair the category was chosen in the step before; on an
 // edit it is a select, or fixed with its reason when a match uses the pair.
+// New players for a pair whose matches have results need a confirmation:
+// the handler answers with `confirmResults`, the warning is shown at the
+// top, and the button resubmits the same form with the count it confirms.
 
 export interface Props {
   view: Extract<PairPageView, { step: "form" }>;
@@ -47,6 +51,24 @@ const listId = "players-list";
   )
 }
 
+{
+  view.confirmResults && (
+    <Alert
+      tone="warning"
+      id="confirm-results"
+      title="¿Cambiar los jugadores?"
+      autofocus
+      class="mt-6"
+    >
+      <p class="text-xl font-semibold">{view.confirmResults.warning}</p>
+      <p class="mt-2">
+        Revisá los jugadores abajo. Si están bien, tocá «Sí, cambiar los
+        jugadores». Si no, tocá «Cancelar» y no se cambia nada.
+      </p>
+    </Alert>
+  )
+}
+
 <ErrorSummary
   errors={view.errors.map(error => ({
     fieldId: PAIR_FIELD_IDS[error.field],
@@ -55,6 +77,15 @@ const listId = "players-list";
 />
 
 <form method="post" data-astro-reload novalidate class="mt-2">
+  {
+    view.confirmResults && (
+      <input
+        type="hidden"
+        name={CONFIRM_RESULTS_FIELD}
+        value={String(view.confirmResults.count)}
+      />
+    )
+  }
   {
     view.mode === "new" || view.categoryLocked ? (
       <div class="mt-6">
@@ -157,7 +188,13 @@ const listId = "players-list";
 
   <div class="mt-8 flex flex-col gap-3 sm:flex-row">
     <Button type="submit">
-      {view.mode === "new" ? "Agregar pareja" : "Guardar cambios"}
+      {
+        view.mode === "new"
+          ? "Agregar pareja"
+          : view.confirmResults
+            ? "Sí, cambiar los jugadores"
+            : "Guardar cambios"
+      }
     </Button>
     <Button variant="secondary" href={`${tournamentPath(slug)}#parejas`}>
       Cancelar

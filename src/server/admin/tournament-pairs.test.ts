@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { PAIR_MESSAGES } from "../../domain/pair-validation";
+import {
+  PAIR_MESSAGES,
+  resultsMoveWarning,
+} from "../../domain/pair-validation";
 import type {
   PairAdminEntry,
   TournamentAdminRecord,
@@ -11,6 +14,7 @@ import { PERMISSION_REASONS } from "../access/permissions";
 import {
   editPairPage,
   newPairPage,
+  CONFIRM_RESULTS_FIELD,
   PAIR_FAILURES,
   pairsSection,
   type PairPageView,
@@ -635,6 +639,104 @@ describe("editPairPage", () => {
     expect(formOf(result).failure).toBe("save");
     expect(formOf(result).values).toEqual(fields);
     expect(logs.join()).not.toContain("network");
+  });
+});
+
+describe("editPairPage: new players for a pair with results (owner, 2026-12-11)", () => {
+  const EDIT = "/admin/torneos/t/parejas/1";
+  const withResults = (resultCount: number) =>
+    storedPair(1, "ana-diaz", "beto-paz", {
+      usedByMatches: true,
+      resultCount,
+    });
+  const newPlayers = pairFields("Ana Díaz", "Eva Ruiz");
+
+  it("saves new players without asking when no match of the pair has a result", async () => {
+    const { store, options } = setup([withResults(0)]);
+
+    const result = await editPairPage(options(post(EDIT, newPlayers), "1"));
+
+    expect(result).toMatchObject({ kind: "redirect" });
+    expect(writes(store.calls)).toEqual(["update t 1 expecting 0"]);
+  });
+
+  it("warns with the result count and writes nothing, keeping what was typed", async () => {
+    const { store, options } = setup([withResults(3)]);
+
+    const result = await editPairPage(options(post(EDIT, newPlayers), "1"));
+
+    expect(result).toMatchObject({ kind: "render", status: 409 });
+    const view = formOf(result);
+    expect(view.confirmResults).toEqual({
+      count: 3,
+      warning: resultsMoveWarning(3),
+    });
+    expect(view.values).toEqual(newPlayers);
+    expect(view.errors).toEqual([]);
+    expect(writes(store.calls)).toEqual([]);
+  });
+
+  it("writes once the user confirms that count", async () => {
+    const { store, options } = setup([withResults(3)]);
+
+    const result = await editPairPage(
+      options(post(EDIT, { ...newPlayers, [CONFIRM_RESULTS_FIELD]: "3" }), "1")
+    );
+
+    expect(result).toEqual({
+      kind: "redirect",
+      location: "/admin/torneos/t?pareja=guardada#parejas",
+    });
+    expect(writes(store.calls)).toEqual(["update t 1 expecting 3"]);
+    expect(store.rows[0].player2.slug).toBe("eva-ruiz");
+  });
+
+  it("warns again with the new count when a result was loaded after the warning", async () => {
+    const { store, options } = setup([withResults(4)]);
+
+    const result = await editPairPage(
+      options(post(EDIT, { ...newPlayers, [CONFIRM_RESULTS_FIELD]: "3" }), "1")
+    );
+
+    expect(formOf(result).confirmResults?.count).toBe(4);
+    expect(writes(store.calls)).toEqual([]);
+  });
+
+  it("warns again when a result lands between the check and the write", async () => {
+    const { store, options } = setup([withResults(3)]);
+    // The store holds 4 results by the time the guarded write runs.
+    const confirmed = options(
+      post(EDIT, { ...newPlayers, [CONFIRM_RESULTS_FIELD]: "3" }),
+      "1"
+    );
+    const result = await editPairPage({
+      ...confirmed,
+      pairs: {
+        ...store.repository,
+        async update(pair) {
+          store.rows[0].resultCount = 4;
+          return store.repository.update(pair);
+        },
+      },
+    });
+
+    expect(formOf(result).confirmResults?.count).toBe(4);
+    expect(store.rows[0].player2.slug).toBe("beto-paz");
+  });
+
+  it.each([
+    ["only the zone", pairFields("Ana Díaz", "Beto Paz", { zone: "B" })],
+    [
+      "the same two players in the other order",
+      pairFields("Beto Paz", "Ana Díaz"),
+    ],
+  ])("needs no confirmation to change %s", async (_, fields) => {
+    const { store, options } = setup([withResults(3)]);
+
+    const result = await editPairPage(options(post(EDIT, fields), "1"));
+
+    expect(result).toMatchObject({ kind: "redirect" });
+    expect(writes(store.calls)).toEqual(["update t 1"]);
   });
 });
 

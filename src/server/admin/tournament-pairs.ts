@@ -2,6 +2,10 @@ import {
   checkPair,
   pairName,
   playerLabels,
+  playersChange,
+  playersChangeToConfirm,
+  readConfirmedCount,
+  resultsMoveWarning,
   selectablePlayers,
   PAIR_MESSAGES,
   type ExistingPair,
@@ -217,6 +221,11 @@ export type PairPageView =
       values: PairFormValues;
       errors: PairFieldError[];
       failure?: keyof typeof PAIR_FAILURES;
+      /**
+       * Set when the posted players would move results to new players: the
+       * page shows `warning` and asks to confirm `count` before writing.
+       */
+      confirmResults?: { count: number; warning: string };
     }
   | { tournament: TournamentAdminRecord; refused: string }
   | { failure: "load" };
@@ -296,13 +305,22 @@ function offeredPlayers(
   ).map(player => labels.get(player.slug) ?? player.name);
 }
 
-const readPairForm = async (request: Request): Promise<PairFormValues> => {
+/** The name of the hidden field that confirms moving results. */
+export const CONFIRM_RESULTS_FIELD = "confirmarResultados";
+
+/** A posted pair form, and the result count it confirms, if any. */
+const readPairPost = async (
+  request: Request
+): Promise<{ values: PairFormValues; confirmed: number | undefined }> => {
   const field = await readForm(request);
   return {
-    categoryId: field("categoryId"),
-    player1: field("player1"),
-    player2: field("player2"),
-    zone: field("zone"),
+    values: {
+      categoryId: field("categoryId"),
+      player1: field("player1"),
+      player2: field("player2"),
+      zone: field("zone"),
+    },
+    confirmed: readConfirmedCount(field(CONFIRM_RESULTS_FIELD)),
   };
 };
 
@@ -331,6 +349,20 @@ async function conflictErrors(
     return check.ok ? [] : check.errors;
   } catch {
     return [];
+  }
+}
+
+/** The pair's result count as stored now, or `undefined` if unreadable. */
+async function currentResultCount(
+  options: TournamentPageOptions,
+  tournament: TournamentAdminRecord,
+  pairId: number
+): Promise<number | undefined> {
+  try {
+    const pairs = await options.pairs.list(tournament.slug);
+    return pairs.find(pair => pair.id === pairId)?.resultCount;
+  } catch {
+    return undefined;
   }
 }
 
@@ -366,7 +398,7 @@ export async function newPairPage(
 
   const post = isPost(request);
   const values: PairFormValues = post
-    ? await readPairForm(request)
+    ? (await readPairPost(request)).values
     : {
         categoryId:
           new URL(request.url).searchParams.get("categoria")?.trim() ?? "",
@@ -425,7 +457,11 @@ export async function newPairPage(
 
 /**
  * A pair's form: category, players and zone. The category cannot change
- * while a match uses the pair; the players and zone can.
+ * while a match uses the pair; the players and zone can. New players for a
+ * pair whose matches have results are written only after the user
+ * confirmed that count (owner, 2026-12-11): the first POST answers with a
+ * warning and writes nothing, the confirmed one writes, and a count that
+ * changed in between (a result loaded meanwhile) warns again.
  */
 export async function editPairPage(
   options: TournamentPageOptions
@@ -443,8 +479,9 @@ export async function editPairPage(
   const labels = playerLabels(data.players);
 
   const post = isPost(request);
-  const values: PairFormValues = post
-    ? await readPairForm(request)
+  const posted = post ? await readPairPost(request) : undefined;
+  const values: PairFormValues = posted
+    ? posted.values
     : {
         categoryId: pair.categoryId,
         player1: labels.get(pair.player1.slug) ?? pair.player1.name,
@@ -454,13 +491,20 @@ export async function editPairPage(
   const render = (
     status: number,
     errors: PairFieldError[],
-    failure?: keyof typeof PAIR_FAILURES
+    failure?: keyof typeof PAIR_FAILURES,
+    confirmCount?: number
   ): PageResult<PairPageView> => ({
     kind: "render",
     status,
     view: {
       step: "form",
       mode: "edit",
+      ...(confirmCount !== undefined && {
+        confirmResults: {
+          count: confirmCount,
+          warning: resultsMoveWarning(confirmCount),
+        },
+      }),
       tournament,
       pairId: pair.id,
       categories: data.categories.map(c => ({ value: c.id, label: c.name })),
@@ -481,18 +525,41 @@ export async function editPairPage(
   const check = checkPair(values, stateOf(data, existingOf(pair)));
   if (!check.ok) return render(422, check.errors);
 
+  const current = {
+    player1: pair.player1.slug,
+    player2: pair.player2.slug,
+    resultCount: pair.resultCount,
+  };
+  const toConfirm = playersChangeToConfirm(
+    current,
+    check.value,
+    posted?.confirmed
+  );
+  if (toConfirm !== undefined) return render(409, [], undefined, toConfirm);
+  const changesPlayers = playersChange(current, check.value);
+
   let outcome: "updated" | "conflict" | "not-editable";
   try {
     outcome = await options.pairs.update({
       tournamentSlug: tournament.slug,
       id: pair.id,
       ...check.value,
+      // The write holds while the count the user saw (or 0) still holds.
+      ...(changesPlayers && { expectedResults: pair.resultCount }),
     });
   } catch (error) {
     logFailure(log, "edit pair", error);
     return render(503, [], "save");
   }
-  if (outcome === "not-editable") return render(409, [], "changed");
+  if (outcome === "not-editable") {
+    const recount = changesPlayers
+      ? await currentResultCount(options, tournament, pair.id)
+      : undefined;
+    // A result was loaded (or cleared) between the check and the write.
+    if (recount !== undefined && recount !== pair.resultCount && recount > 0)
+      return render(409, [], undefined, recount);
+    return render(409, [], "changed");
+  }
   if (outcome === "conflict") {
     const errors = await conflictErrors(
       options,
