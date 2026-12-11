@@ -12,7 +12,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] A signed-in operator opens `/admin` and sees only "Torneos" in the menu, and the copy "Todavía no tenés torneos asignados."
 - [x] An operator gets 403 on `/admin/clubes`, `/admin/jugadores`, `/admin/operadores` and every page under them, on GET and POST, and a JSON 403 on the matching `/api/admin/*` endpoints; nothing is written
@@ -22,7 +22,7 @@
 - [x] The admin sees and uses every section as before
 - [x] The permission helper has unit tests for both roles and every section
 - [x] The issue 19 tests that expect operators on `/operador` are rewritten for the new routing, not deleted
-- [ ] Checked by hand on `astro dev` against local D1 as admin and as operator, on a phone-sized screen
+- [x] Checked by hand on `astro dev` against local D1 as admin and as operator, on a phone-sized screen
 
 **Out of scope:**
 
@@ -44,3 +44,5 @@
   - **Login:** `landingPathFor` (`src/server/auth/paths.ts`) sends a user to the page they asked for when their role may open it, and to `/admin` otherwise.
   - **Decisions the issue did not settle:** (1) Torneos is not a menu link yet, since its screen is issue 21: `/admin` shows an operator a "Torneos" block with "Todavía no tenés torneos asignados.", and the admin's menu stays Clubes, Jugadores, Operadores until 21 adds the Torneos entry (for both roles) to `src/server/admin/menu.ts`. (2) The menu lives on `/admin` only; `AdminLayout.astro` is unchanged, since every page using it is admin only for now. (3) Tournament endpoints are expected under `/api/admin/torneos` (Spanish segment, like the pages and the public `/api/torneos`); `/api/admin/tournaments` would be admin only. (4) `/admin` shows "Tu rol: Administrador / Operador" instead of "Administrador: Sí".
   - **Hand check on `astro dev` (local D1, curl):** admin signs in → `/admin` with Clubes, Jugadores, Operadores, every section 200, `/operador` → `/admin`; created an operator (`example.com`), set the password, signed in asking `/admin/clubes` → `/admin`, which shows only the Torneos block and the copy, with the admin headers; GET and POST on `/admin/clubes`, `/admin/clubes/nuevo`, `/admin/jugadores`, `/admin/jugadores/nuevo`, `/admin/operadores`, `/admin/operadores/nuevo` and an unknown path → 403, and the POSTed operator was not created; `/api/admin/*` GET and POST → JSON 403; `/operador` → `/admin`, anonymous → `/ingresar`; cross-site POST to `/admin` → 403; deactivating → the operator's session goes to `/ingresar` and signing in gets 403 "Tu cuenta está desactivada". Not checked in a real browser on a phone-sized screen (no browser used by the agent).
+
+- 2026-12-11 (orchestrator, Preview check): the owner checked on a phone against the PR's Preview (`feat-d1-one-panel`, deployment `3d68d2f7`) with the owner admin and the issue 19 test operator: the operator sees only "Tu rol: Operador", the Torneos block with the empty copy and "Cerrar sesión"; `/admin/clubes` is refused; logout works. The admin sees Clubes, Jugadores, Operadores. Two fresh reviews (risk, reliability) found nothing blocking; their follow-ups landed in the PR. Layout and design polish is deferred. Merged as PR #51 (80fb3d7).
