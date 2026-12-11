@@ -1,5 +1,6 @@
 import type {
   ClubRepository,
+  MatchAdminRepository,
   PairAdminRepository,
   TournamentAdminRepository,
 } from "../../data/repositories/types";
@@ -29,6 +30,7 @@ export type RouteRepositories = {
   tournaments: () => Promise<TournamentAdminRepository>;
   clubs: () => Promise<Pick<ClubRepository, "list">>;
   pairs: () => Promise<PairAdminRepository>;
+  matches: () => Promise<MatchAdminRepository>;
 };
 
 /** The Worker's repositories, loaded only for a user who passed the check. */
@@ -44,6 +46,10 @@ const workerRepositories: RouteRepositories = {
   async pairs() {
     const { pairAdminRepository } = await import("./database");
     return pairAdminRepository();
+  },
+  async matches() {
+    const { matchAdminRepository } = await import("./database");
+    return matchAdminRepository();
   },
 };
 
@@ -84,9 +90,11 @@ export async function tournamentRoute<View>(
     slug: context.params.slug,
     pairId: context.params.pair,
     categoryId: context.params.category,
+    matchId: context.params.match,
     tournaments: await repositories.tournaments(),
     clubs: await repositories.clubs(),
     pairs: await repositories.pairs(),
+    matches: await repositories.matches(),
   });
   if (result.kind === "forbidden") {
     return { response: forbidden(context.request) };

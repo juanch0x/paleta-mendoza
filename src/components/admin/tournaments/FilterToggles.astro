@@ -1,0 +1,45 @@
+---
+import type { FilterGroup } from "@/server/admin/tournament-matches";
+
+// The filters of the matches page as large toggle buttons, one row per
+// filter (Día, Categoría, Estado). Each button is a plain link to the list
+// with that filter changed and the others kept (the filters live in the URL
+// query), so they work without JavaScript and combine. The selected one is
+// filled, carries a check mark (not color alone) and is announced as the
+// current one (`aria-current`). At least 44px to tap.
+
+export interface Props {
+  groups: FilterGroup[];
+}
+
+const { groups } = Astro.props;
+---
+
+<nav aria-label="Filtros de partidos" class="mt-6 space-y-4">
+  {
+    groups.map(group => (
+      <div>
+        <p class="text-lg font-semibold">{group.name}</p>
+        <ul class="mt-2 flex flex-wrap gap-2">
+          {group.buttons.map(button => (
+            <li>
+              <a
+                href={button.href}
+                aria-current={button.selected ? "true" : undefined}
+                class:list={[
+                  "inline-flex min-h-11 items-center gap-1 rounded-lg border-2 px-4 py-1 text-lg font-semibold no-underline",
+                  button.selected
+                    ? "border-accent bg-accent text-background"
+                    : "border-foreground/40 bg-background text-foreground hover:bg-muted",
+                ]}
+              >
+                {button.selected && <span aria-hidden="true">✓</span>}
+                {button.label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
+    ))
+  }
+</nav>

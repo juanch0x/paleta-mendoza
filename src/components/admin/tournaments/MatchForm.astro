@@ -1,0 +1,238 @@
+---
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import ErrorSummary from "@/components/admin/ErrorSummary.astro";
+import SelectField from "@/components/admin/SelectField.astro";
+import TextField from "@/components/admin/TextField.astro";
+import {
+  MATCH_NOTE_MAX_LENGTH,
+  type MatchField,
+} from "@/domain/match-validation";
+import {
+  MATCH_FAILURES,
+  MATCH_FIELD_IDS,
+  type MatchPageView,
+} from "@/server/admin/tournament-matches";
+
+// The form of one match: category, stage, zone, number, date and time, the
+// two sides and a note. The date and time are the browser's own date and
+// time inputs: on a phone they open the system's large date and time
+// pickers (no typing a format, no keyboard switching), they always send
+// `YYYY-MM-DD` and `HH:MM` whatever the phone's language, and where a
+// browser has none they fall back to a text box that also accepts
+// 13/2/2027 and 9:30. A side is a select of the category's pairs, with
+// "A definir" first. On a new match the category was chosen before (the
+// filter or the first step); on an edit it is a select, and the sides
+// follow it after a save. Without JavaScript; the server checks everything
+// again and keeps what was typed.
+
+export interface Props {
+  view: Extract<MatchPageView, { step: "form" }>;
+}
+
+const { view } = Astro.props;
+const errorFor = (field: MatchField) =>
+  view.errors.find(error => error.field === field)?.message;
+const disabledDeleteReason = "delete-reason";
+---
+
+{
+  view.failure && (
+    <Alert
+      tone="danger"
+      id="save-failure"
+      title="No se guardó"
+      autofocus
+      class="mt-6"
+    >
+      <p>{MATCH_FAILURES[view.failure]}</p>
+    </Alert>
+  )
+}
+
+<ErrorSummary
+  errors={view.errors.map(error => ({
+    fieldId: MATCH_FIELD_IDS[error.field],
+    message: error.message,
+  }))}
+/>
+
+<form method="post" data-astro-reload novalidate class="mt-2">
+  {
+    view.version !== undefined && (
+      <input type="hidden" name="version" value={String(view.version)} />
+    )
+  }
+  {
+    view.mode === "new" ? (
+      <div class="mt-6">
+        <input type="hidden" name="categoryId" value={view.categoryId} />
+        <p class="text-lg font-semibold" id="category-label">
+          Categoría
+        </p>
+        <div class="flex items-center gap-3">
+          <p
+            id={MATCH_FIELD_IDS.categoryId}
+            tabindex="-1"
+            aria-labelledby="category-label category-value"
+            class="flex-1 text-xl"
+          >
+            <span id="category-value">{view.categoryName}</span>
+          </p>
+          {view.changeCategory && (
+            <a
+              href={view.changeCategory}
+              class="text-accent inline-flex min-h-11 items-center px-3 text-lg font-semibold underline-offset-4 hover:underline"
+            >
+              Cambiar<span class="sr-only"> categoría</span>
+            </a>
+          )}
+        </div>
+      </div>
+    ) : (
+      <SelectField
+        id={MATCH_FIELD_IDS.categoryId}
+        name="categoryId"
+        label="Categoría"
+        options={view.categories}
+        value={view.values.categoryId}
+        hint="Si la cambiás, después elegí las parejas de la categoría nueva."
+        error={errorFor("categoryId")}
+      />
+    )
+  }
+
+  <SelectField
+    id={MATCH_FIELD_IDS.stageId}
+    name="stageId"
+    label="Etapa"
+    options={view.stages}
+    value={view.values.stageId}
+    placeholder="Elegí la etapa"
+    error={errorFor("stageId")}
+  />
+
+  <TextField
+    id={MATCH_FIELD_IDS.zone}
+    name="zone"
+    label="Zona"
+    value={view.values.zone}
+    hint="Una letra o un número, por ejemplo A. Hace falta en los partidos de grupo."
+    error={errorFor("zone")}
+    maxlength={1}
+    autocapitalize="off"
+  />
+
+  <TextField
+    id={MATCH_FIELD_IDS.number}
+    name="number"
+    label="Número de partido"
+    value={view.values.number}
+    hint={view.mode === "new"
+      ? "Ya está puesto el siguiente número libre. Cambialo si tu planilla dice otro."
+      : undefined}
+    error={errorFor("number")}
+    inputmode="numeric"
+    maxlength={6}
+    required
+  />
+
+  <TextField
+    id={MATCH_FIELD_IDS.date}
+    name="date"
+    type="date"
+    label="Día"
+    value={view.values.date}
+    error={errorFor("date")}
+    required
+  />
+  <TextField
+    id={MATCH_FIELD_IDS.time}
+    name="time"
+    type="time"
+    label="Hora"
+    value={view.values.time}
+    hint="La hora de Mendoza, por ejemplo 18:30."
+    error={errorFor("time")}
+    required
+  />
+
+  {
+    view.result && (
+      <p class="mt-6 text-lg">
+        Este partido ya tiene resultado ({view.result}): las dos parejas tienen
+        que quedar elegidas.
+      </p>
+    )
+  }
+  <SelectField
+    id={MATCH_FIELD_IDS.sideA}
+    name="sideA"
+    label="Pareja 1"
+    options={view.sides}
+    value={view.values.sideA}
+    hint="Si todavía no se sabe, dejá «A definir»."
+    error={errorFor("sideA")}
+  />
+  <SelectField
+    id={MATCH_FIELD_IDS.sideB}
+    name="sideB"
+    label="Pareja 2"
+    options={view.sides}
+    value={view.values.sideB}
+    error={errorFor("sideB")}
+  />
+
+  <TextField
+    id={MATCH_FIELD_IDS.note}
+    name="note"
+    label="Nota"
+    value={view.values.note}
+    hint="Por ejemplo, la cancha o un cambio de jugador."
+    error={errorFor("note")}
+    maxlength={MATCH_NOTE_MAX_LENGTH}
+    autocapitalize="sentences"
+  />
+
+  <div class="mt-8 flex flex-col gap-3 sm:flex-row">
+    <Button type="submit">
+      {view.mode === "new" ? "Agregar partido" : "Guardar cambios"}
+    </Button>
+    <Button variant="secondary" href={view.back}>Cancelar</Button>
+  </div>
+</form>
+
+{
+  view.delete && view.delete.kind !== "none" && (
+    <section
+      class="border-border mt-10 border-t-2 pt-6"
+      aria-labelledby="delete-title"
+    >
+      <h2 id="delete-title" class="text-xl font-semibold">
+        Borrar este partido
+      </h2>
+      {view.delete.kind === "link" ? (
+        <Button variant="secondary" href={view.delete.href} class="mt-3">
+          Borrar partido
+        </Button>
+      ) : (
+        <>
+          <span
+            role="link"
+            aria-disabled="true"
+            aria-describedby={disabledDeleteReason}
+            class="border-foreground/30 text-foreground/50 mt-3 inline-flex min-h-12 cursor-not-allowed items-center rounded-lg border-2 px-6 py-2 text-lg font-semibold"
+          >
+            Borrar partido
+          </span>
+          <p
+            id={disabledDeleteReason}
+            class="text-foreground/75 mt-1 text-base"
+          >
+            {view.delete.reason}
+          </p>
+        </>
+      )}
+    </section>
+  )
+}

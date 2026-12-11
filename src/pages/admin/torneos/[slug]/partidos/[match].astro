@@ -1,0 +1,91 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import MatchForm from "@/components/admin/tournaments/MatchForm.astro";
+import {
+  editMatchPage,
+  MATCH_FAILURES,
+  matchesPath,
+} from "@/server/admin/tournament-matches";
+import { tournamentRoute } from "@/server/admin/tournament-route";
+import { tournamentPath } from "@/server/admin/tournaments";
+
+// One match of a tournament: its category, stage, zone, number, date and
+// time, sides and note. Rendered on demand behind src/middleware.ts
+// (session, role, and the same-origin rule for POST). The handler asks the
+// permission helper first (only the admin until issue 26, never in a
+// finished tournament). The form carries the version it was opened on, so a
+// save after someone else changed the match writes nothing. Only POST
+// writes, then goes back to the same filtered list at this match. "Borrar
+// partido" sits at the bottom, disabled with its reason when the match has a
+// result.
+export const prerender = false;
+
+const slug = Astro.params.slug ?? "";
+const outcome = await tournamentRoute(Astro, editMatchPage);
+if (outcome.response) return outcome.response;
+const result = outcome.result;
+Astro.response.status = result.kind === "not-found" ? 404 : result.status;
+
+const view = result.kind === "render" ? result.view : undefined;
+const back = view && "back" in view ? view.back : matchesPath(slug);
+---
+
+<AdminLayout
+  title={result.kind === "not-found"
+    ? "No encontramos ese partido"
+    : "Editar partido"}
+  backHref={back}
+  backLabel="Partidos"
+>
+  {
+    !view ? (
+      <p class="mt-6">
+        No encontramos ese torneo o ese partido. Volvé a los partidos y elegilo
+        desde ahí.
+      </p>
+    ) : !("tournament" in view) ? (
+      <Alert
+        tone="danger"
+        id="load-failure"
+        title="No se pudo cargar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{MATCH_FAILURES.load}</p>
+        <Button href={Astro.url.pathname + Astro.url.search} class="mt-3">
+          Volver a intentar
+        </Button>
+      </Alert>
+    ) : "refused" in view ? (
+      <Alert
+        tone="warning"
+        id="refused"
+        title="No se puede editar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{view.refused}</p>
+        <Button href={tournamentPath(slug)} class="mt-3">
+          Volver al torneo
+        </Button>
+      </Alert>
+    ) : view.step === "form" ? (
+      <>
+        <p class="mt-4 break-words">
+          Torneo: {view.tournament.name} · Partido {view.values.number}
+        </p>
+        {view.failure === "changed" && (
+          <a
+            href={Astro.url.pathname + Astro.url.search}
+            class="text-accent mt-3 inline-flex min-h-11 items-center text-lg font-semibold underline underline-offset-4"
+          >
+            Abrir el partido de nuevo
+          </a>
+        )}
+        <MatchForm view={view} />
+      </>
+    ) : null
+  }
+</AdminLayout>

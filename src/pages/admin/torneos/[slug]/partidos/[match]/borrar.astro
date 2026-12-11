@@ -1,0 +1,112 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import {
+  deleteMatchPage,
+  MATCH_FAILURES,
+  matchesPath,
+} from "@/server/admin/tournament-matches";
+import { tournamentRoute } from "@/server/admin/tournament-route";
+
+// "Borrar partido": the match as the list shows it, and a confirmation.
+// Rendered on demand behind src/middleware.ts (session, role, and the
+// same-origin rule for POST). The handler asks the permission helper first:
+// only the admin until issue 26, never in a finished tournament, and never
+// a match with a result (refused here too, and in the delete statement).
+// Only POST deletes, then goes back to the same filtered list.
+export const prerender = false;
+
+const slug = Astro.params.slug ?? "";
+const outcome = await tournamentRoute(Astro, deleteMatchPage);
+if (outcome.response) return outcome.response;
+const result = outcome.result;
+Astro.response.status = result.kind === "not-found" ? 404 : result.status;
+
+const view = result.kind === "render" ? result.view : undefined;
+const back =
+  view && "back" in view
+    ? view.back
+    : view && "cancel" in view
+      ? view.cancel
+      : matchesPath(slug);
+---
+
+<AdminLayout
+  title={result.kind === "not-found"
+    ? "No encontramos ese partido"
+    : "Borrar partido"}
+  backHref={back}
+  backLabel={view && "cancel" in view ? "Volver al partido" : "Partidos"}
+>
+  {
+    !view ? (
+      <p class="mt-6">
+        No encontramos ese torneo o ese partido. Volvé a los partidos y elegilo
+        desde ahí.
+      </p>
+    ) : !("tournament" in view) ? (
+      <Alert
+        tone="danger"
+        id="load-failure"
+        title="No se pudo cargar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{MATCH_FAILURES.load}</p>
+        <Button href={Astro.url.pathname + Astro.url.search} class="mt-3">
+          Volver a intentar
+        </Button>
+      </Alert>
+    ) : "refused" in view ? (
+      <Alert
+        tone="warning"
+        id="refused"
+        title="Este partido no se puede borrar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{view.refused}</p>
+        <Button href={view.back} class="mt-3">
+          Volver a los partidos
+        </Button>
+      </Alert>
+    ) : (
+      <>
+        {view.failure && (
+          <Alert
+            tone="danger"
+            id="delete-failure"
+            title="No se borró"
+            autofocus
+            class="mt-6"
+          >
+            <p>{MATCH_FAILURES[view.failure]}</p>
+          </Alert>
+        )}
+        <p class="mt-6 text-xl font-semibold">
+          ¿Seguro que querés borrar el partido {view.match.number}?
+        </p>
+        <div class="border-border mt-4 rounded-lg border-2 px-4 py-3">
+          <p class="text-foreground/75 text-base">{view.match.where}</p>
+          <p class="text-lg font-semibold">{view.match.sideA}</p>
+          <p class="text-foreground/75 text-base">contra</p>
+          <p class="text-lg font-semibold">{view.match.sideB}</p>
+          <p class="mt-1 text-base">Hora: {view.match.time}</p>
+        </div>
+        <p class="mt-4">
+          El partido se borra del torneo y no se puede deshacer.
+        </p>
+        <form method="post" data-astro-reload class="mt-6">
+          <input type="hidden" name="version" value={String(view.version)} />
+          <div class="flex flex-col gap-3 sm:flex-row">
+            <Button type="submit">Sí, borrar el partido</Button>
+            <Button variant="secondary" href={view.cancel}>
+              Cancelar
+            </Button>
+          </div>
+        </form>
+      </>
+    )
+  }
+</AdminLayout>

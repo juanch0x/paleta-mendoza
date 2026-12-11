@@ -1,0 +1,154 @@
+import type {
+  MatchAdminEntry,
+  MatchAdminRepository,
+  MatchPairOption,
+  MatchStage,
+} from "../data/repositories/types";
+
+// An in-memory matches store for handler tests: it records every call, can
+// fail like a lost connection, can answer a write with a store refusal
+// (`conflict`) or a changed tournament (`not-editable`), and keeps the
+// version and `updated_by` as the real store does.
+
+export const FAKE_STAGES: MatchStage[] = [
+  { id: "grupo", name: "Grupo", sortOrder: 10 },
+  { id: "repechaje", name: "Repechaje", sortOrder: 20 },
+  { id: "cuartos", name: "Cuartos de final", sortOrder: 30 },
+  { id: "semifinal", name: "Semifinal", sortOrder: 40 },
+  { id: "final", name: "Final", sortOrder: 50 },
+];
+
+export const FAKE_MATCH_PAIRS: MatchPairOption[] = [
+  { id: 10, categoryId: "tercera", name: "Ana Díaz / Beto Paz" },
+  { id: 11, categoryId: "tercera", name: "Caro Sosa / Dani Gil" },
+  { id: 20, categoryId: "cuarta", name: "Eva Ruiz / Ana Díaz" },
+];
+
+export function fakeMatches(
+  initial: MatchAdminEntry[] = [],
+  pairs: MatchPairOption[] = FAKE_MATCH_PAIRS
+) {
+  const rows = initial.map(row => ({ ...row }));
+  const calls: string[] = [];
+  const written: { id: number; updatedBy: string }[] = [];
+  const state: {
+    fails: boolean;
+    answer?: "conflict" | "not-editable";
+    /** Added just before the next write answers, as another user would. */
+    meanwhile?: MatchAdminEntry;
+  } = { fails: false };
+  const guard = (call: string) => {
+    calls.push(call);
+    if (state.fails) throw new Error("D1_ERROR: network connection lost");
+  };
+  const forced = () => {
+    if (state.meanwhile) rows.push(state.meanwhile);
+    const answer = state.answer;
+    state.answer = undefined;
+    state.meanwhile = undefined;
+    return answer;
+  };
+  const side = (id: number | null) =>
+    id === null
+      ? null
+      : { pairId: id, name: pairs.find(p => p.id === id)?.name ?? "" };
+
+  const repository: MatchAdminRepository = {
+    async list(slug) {
+      guard(`list ${slug}`);
+      return rows.map(row => ({ ...row }));
+    },
+    async counts(slug) {
+      guard(`counts ${slug}`);
+      return {
+        total: rows.length,
+        withoutResult: rows.filter(row => row.sets === null).length,
+      };
+    },
+    async stages() {
+      guard("stages");
+      return FAKE_STAGES;
+    },
+    async pairOptions(slug) {
+      guard(`pairOptions ${slug}`);
+      return pairs;
+    },
+    async create(match) {
+      guard(`create ${match.tournamentSlug}`);
+      const answer = forced();
+      if (answer) return answer;
+      const id = Math.max(0, ...rows.map(row => row.id)) + 1;
+      rows.push({
+        id,
+        number: match.number,
+        categoryId: match.categoryId,
+        stageId: match.stageId,
+        zone: match.zone,
+        scheduledAt: match.scheduledAt,
+        note: match.note,
+        sideA: side(match.sideA),
+        sideB: side(match.sideB),
+        sets: null,
+        version: 1,
+      });
+      written.push({ id, updatedBy: match.updatedBy });
+      return { created: id };
+    },
+    async update(match) {
+      guard(
+        `update ${match.tournamentSlug} ${match.id} at ${match.expectedVersion}`
+      );
+      const answer = forced();
+      if (answer) return answer;
+      const row = rows.find(r => r.id === match.id);
+      if (!row || row.version !== match.expectedVersion) return "not-editable";
+      Object.assign(row, {
+        number: match.number,
+        categoryId: match.categoryId,
+        stageId: match.stageId,
+        zone: match.zone,
+        scheduledAt: match.scheduledAt,
+        note: match.note,
+        sideA: side(match.sideA),
+        sideB: side(match.sideB),
+        version: row.version + 1,
+      });
+      written.push({ id: row.id, updatedBy: match.updatedBy });
+      return "updated";
+    },
+    async delete(match) {
+      guard(
+        `delete ${match.tournamentSlug} ${match.id} at ${match.expectedVersion}`
+      );
+      const index = rows.findIndex(
+        r =>
+          r.id === match.id &&
+          r.version === match.expectedVersion &&
+          r.sets === null
+      );
+      if (index < 0) return "not-deletable";
+      rows.splice(index, 1);
+      return "deleted";
+    },
+  };
+  return { repository, rows, calls, state, written };
+}
+
+/** A stored match for tests: Tercera, group A, both sides a definir. */
+export const storedMatch = (
+  id: number,
+  overrides: Partial<MatchAdminEntry> = {}
+): MatchAdminEntry => ({
+  id,
+  number: id,
+  categoryId: "tercera",
+  stageId: "grupo",
+  zone: "A",
+  scheduledAt: "2027-02-13T18:30",
+  note: null,
+  sideA: null,
+  sideB: null,
+  sets: null,
+  version: 1,
+  ...overrides,
+});

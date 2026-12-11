@@ -19,6 +19,7 @@ import type {
   Category,
   Club,
   ClubRepository,
+  MatchAdminRepository,
   PairAdminRepository,
   TournamentAdminRecord,
   TournamentAdminRepository,
@@ -28,6 +29,7 @@ import {
   buttonState,
   can,
   type ButtonState,
+  type MatchFacts,
   type PanelAction,
   type PanelRole,
   type Permission,
@@ -42,6 +44,14 @@ import {
   tournamentCategoryPage,
   type CategorySummaryRow,
 } from "./tournament-pairs";
+import {
+  deleteMatchPage,
+  editMatchPage,
+  matchesPage,
+  matchesSummary,
+  newMatchPage,
+  type MatchesSummaryRow,
+} from "./tournament-matches";
 
 // Request handling for the tournament pages of the panel
 // (src/pages/admin/torneos/). Every handler first asks the permission helper
@@ -104,31 +114,35 @@ export type TournamentPageOptions = {
   pairId?: string;
   /** The `[category]` route parameter, on a category's page. */
   categoryId?: string;
+  /** The `[match]` route parameter, on the pages of one match. */
+  matchId?: string;
   tournaments: TournamentAdminRepository;
   clubs: Pick<ClubRepository, "list">;
   pairs: PairAdminRepository;
+  matches: MatchAdminRepository;
   log?: Logger;
 };
 
-/** Whether the panel user may do `action`; no user is never allowed. */
+/**
+ * Whether the panel user may do `action`; no user is never allowed. An
+ * action on one match passes the match's facts too.
+ */
 export function permissionFor(
   panel: Panel | undefined,
   action: PanelAction,
-  tournament?: TournamentAdminRecord
+  tournament?: TournamentAdminRecord,
+  match?: MatchFacts
 ): Permission {
   if (!panel) return { allowed: false, kind: "never", reason: "" };
-  return can(
-    panel.user,
-    action,
-    tournament
-      ? {
-          tournament: {
-            status: tournament.status,
-            hasResults: tournament.hasResults,
-          },
-        }
-      : {}
-  );
+  return can(panel.user, action, {
+    ...(tournament && {
+      tournament: {
+        status: tournament.status,
+        hasResults: tournament.hasResults,
+      },
+    }),
+    ...(match && { match }),
+  });
 }
 
 export const isPost = (request: Request) =>
@@ -353,6 +367,8 @@ export type TournamentView =
        * pair count, each a link to the category's page (issue 22).
        */
       categories: CategorySummaryRow[];
+      /** The "Partidos" row: the counts, a link to the matches page (issue 23). */
+      matches: MatchesSummaryRow;
       /** The confirmation after a create or a save, if any. */
       notice?: TournamentNotice;
     }
@@ -454,7 +470,8 @@ export async function loadTournament(
 
 /**
  * A tournament's screen, a summary: name, club, status and scoring, then
- * one row per category with its pair count, linking to the category's page.
+ * one row per category with its pair count, linking to the category's page,
+ * and the "Partidos" row with two counts, linking to the matches page.
  */
 export async function tournamentPage(
   options: TournamentPageOptions
@@ -468,13 +485,16 @@ export async function tournamentPage(
   if (!loaded.found) return loaded.answer;
   const tournament = loaded.found;
 
-  // Only the pair counts: the pairs themselves are on each category's page.
+  // Only counts: the pairs are on each category's page, the matches on
+  // the matches page.
   let counts: { categoryId: string; count: number }[];
   let categories: Category[];
+  let matchCounts: { total: number; withoutResult: number };
   try {
-    [counts, categories] = await Promise.all([
+    [counts, categories, matchCounts] = await Promise.all([
       options.pairs.categoryCounts(tournament.slug),
       options.pairs.categories(),
+      options.matches.counts(tournament.slug),
     ]);
   } catch (error) {
     logFailure(options.log ?? defaultLog, "screen (reading pairs)", error);
@@ -488,6 +508,7 @@ export async function tournamentPage(
       tournament,
       screen: tournamentScreen(tournament, actionsFor(panel, tournament)),
       categories: categoriesSummary(tournament.slug, categories, counts),
+      matches: matchesSummary(tournament.slug, matchCounts),
       notice: noticeOf(new URL(options.request.url).searchParams),
     },
   };
@@ -697,6 +718,10 @@ export const TOURNAMENT_ROUTE_HANDLERS = {
   "/admin/torneos/[slug]/[category]": tournamentCategoryPage,
   "/admin/torneos/[slug]/parejas/nueva": newPairPage,
   "/admin/torneos/[slug]/parejas/[pair]": editPairPage,
+  "/admin/torneos/[slug]/partidos": matchesPage,
+  "/admin/torneos/[slug]/partidos/nuevo": newMatchPage,
+  "/admin/torneos/[slug]/partidos/[match]": editMatchPage,
+  "/admin/torneos/[slug]/partidos/[match]/borrar": deleteMatchPage,
 } as const satisfies Record<
   string,
   (options: TournamentPageOptions) => Promise<PageResult<unknown>>
