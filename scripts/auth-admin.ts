@@ -130,6 +130,13 @@ function remoteConfigFor(target: Exclude<Target, "local">): string {
 }
 
 async function confirmRemote(target: Exclude<Target, "local">) {
+  // Without a terminal the prompt reads EOF and Node aborts on the unsettled
+  // top-level await, which says nothing useful.
+  if (!process.stdin.isTTY) {
+    fail(
+      `--target ${target} asks for a typed confirmation, so run it in an interactive terminal.`
+    );
+  }
   const readline = createInterface({
     input: process.stdin,
     output: process.stderr,
