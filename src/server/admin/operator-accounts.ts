@@ -1,0 +1,199 @@
+import { normalizeEmail } from "../../db/email";
+import {
+  randomUnknownPassword,
+  revokeSetPasswordLinks,
+} from "../auth/accounts";
+import type { AuthService } from "../auth/create-auth";
+import { isOperatorRole, ROLES } from "../auth/roles";
+
+// Club operators' accounts (issue 19), managed by the admin from the panel.
+// Every action goes through Better Auth's server API (`auth.api.*`) with the
+// admin's own request headers, so the admin plugin checks the admin role on
+// every call, on top of the middleware. The one exception is deleting a
+// user's pending set-password links (`revokeSetPasswordLinks`), for which
+// Better Auth has no API; it goes through Better Auth's adapter, never SQL.
+//
+// There is no delete: operators are only deactivated (`banUser`), so the
+// authorship of what they loaded (phase 4a) survives.
+
+export type OperatorAccount = {
+  id: string;
+  name: string;
+  email: string;
+  /** `false` once the admin deactivated the operator. */
+  active: boolean;
+};
+
+export type CreateOperatorResult =
+  | { status: "created"; operator: OperatorAccount; token: string | undefined }
+  | { status: "duplicate" }
+  | { status: "invalid-email" };
+
+type ApiUser = {
+  id: string;
+  name: string;
+  email: string;
+  role?: string | null;
+  banned?: boolean | null;
+};
+
+/** The code of a refused Better Auth call (an `APIError`), if any. */
+export function authErrorCode(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null || !("body" in error)) {
+    return undefined;
+  }
+  const body = (error as { body?: { code?: unknown } }).body;
+  return typeof body?.code === "string" ? body.code : undefined;
+}
+
+const toOperator = (user: ApiUser): OperatorAccount => ({
+  id: user.id,
+  name: user.name,
+  email: user.email,
+  active: !user.banned,
+});
+
+/** Active operators first, then by name. */
+function byStateThenName(a: OperatorAccount, b: OperatorAccount): number {
+  if (a.active !== b.active) return a.active ? -1 : 1;
+  return a.name.localeCompare(b.name, "es", { sensitivity: "base" });
+}
+
+/**
+ * The operator accounts, as the admin signed in with `headers` may manage
+ * them. Any call made with a session that is not the admin's is refused by
+ * Better Auth (it throws).
+ */
+export function operatorAccounts(service: AuthService, headers: Headers) {
+  const { api } = service.auth;
+
+  /** The operator `id`, or `undefined` for an unknown id or a non-operator. */
+  async function get(id: string): Promise<OperatorAccount | undefined> {
+    let user: ApiUser;
+    try {
+      user = (await api.getUser({ query: { id }, headers })) as ApiUser;
+    } catch (error) {
+      if (authErrorCode(error) === "USER_NOT_FOUND") return undefined;
+      throw error;
+    }
+    return isOperatorRole(user.role) ? toOperator(user) : undefined;
+  }
+
+  /** A new one-time set-password token for `email`, the newest one only. */
+  async function issueLink(userId: string, email: string) {
+    await revokeSetPasswordLinks(service, userId);
+    return service.issueSetPasswordToken(email);
+  }
+
+  return {
+    get,
+
+    /** Every operator (never the admin), active ones first. */
+    async list(): Promise<OperatorAccount[]> {
+      const { users } = await api.listUsers({
+        query: {
+          filterField: "role",
+          filterOperator: "eq",
+          filterValue: ROLES.operator,
+        },
+        headers,
+      });
+      return (users as ApiUser[])
+        .filter(user => isOperatorRole(user.role))
+        .map(toOperator)
+        .sort(byStateThenName);
+    },
+
+    /**
+     * Creates the operator with a random password nobody knows (so the
+     * account has a credential to reset, and nobody can sign in until the
+     * link is used), then issues their set-password link. `token` is
+     * `undefined` if the account was created but the link could not be
+     * issued; the admin can regenerate it.
+     */
+    async create(input: {
+      name: string;
+      email: string;
+    }): Promise<CreateOperatorResult> {
+      const email = normalizeEmail(input.email);
+      if (!email) return { status: "invalid-email" };
+
+      let user: ApiUser;
+      try {
+        const created = await api.createUser({
+          body: {
+            name: input.name,
+            email,
+            password: randomUnknownPassword(),
+            role: ROLES.operator,
+          },
+          headers,
+        });
+        user = created.user as ApiUser;
+      } catch (error) {
+        const code = authErrorCode(error);
+        if (
+          code === "USER_ALREADY_EXISTS" ||
+          code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL"
+        ) {
+          return { status: "duplicate" };
+        }
+        if (code === "INVALID_EMAIL") return { status: "invalid-email" };
+        throw error;
+      }
+
+      let token: string | undefined;
+      try {
+        token = await issueLink(user.id, user.email);
+      } catch {
+        token = undefined;
+      }
+      return { status: "created", operator: toOperator(user), token };
+    },
+
+    /**
+     * For an operator who never used their link, lost it or forgot their
+     * password, in this order: a new random password at once (the old one
+     * stops working), all their sessions end, earlier links stop working,
+     * and a new link is issued. `undefined` when `id` is not an active
+     * operator.
+     */
+    async regenerateLink(
+      id: string
+    ): Promise<{ operator: OperatorAccount; token: string } | undefined> {
+      const operator = await get(id);
+      if (!operator?.active) return undefined;
+      await api.setUserPassword({
+        body: { userId: id, newPassword: randomUnknownPassword() },
+        headers,
+      });
+      await api.revokeUserSessions({ body: { userId: id }, headers });
+      const token = await issueLink(id, operator.email);
+      if (!token) throw new Error("Could not issue a set-password link.");
+      return { operator, token };
+    },
+
+    /**
+     * Deactivates the operator: a ban with no reason shown and no expiry,
+     * which also ends all their sessions. `false` when `id` is not an
+     * operator.
+     */
+    async deactivate(id: string): Promise<boolean> {
+      if (!(await get(id))) return false;
+      await api.banUser({ body: { userId: id }, headers });
+      return true;
+    },
+
+    /**
+     * Lets the operator sign in again with their old password. No link is
+     * issued. `false` when `id` is not an operator.
+     */
+    async reactivate(id: string): Promise<boolean> {
+      if (!(await get(id))) return false;
+      await api.unbanUser({ body: { userId: id }, headers });
+      return true;
+    },
+  };
+}
+
+export type OperatorAccounts = ReturnType<typeof operatorAccounts>;
