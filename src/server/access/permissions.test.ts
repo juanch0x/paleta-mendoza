@@ -90,6 +90,8 @@ describe("can act on tournaments", () => {
     "create-tournament",
     "edit-tournament-details",
     "edit-tournament-scoring",
+    "add-pair",
+    "edit-pair",
   ] as const satisfies readonly PanelAction["type"][];
 
   it.each(["view-tournaments", "create-tournament"] as const)(
@@ -105,6 +107,28 @@ describe("can act on tournaments", () => {
       expect(
         can(admin, { type: "edit-tournament-details" }, facts(status, true))
       ).toEqual({ allowed: true });
+    }
+  );
+
+  it.each([
+    ["add-pair", "draft"],
+    ["add-pair", "in_progress"],
+    ["edit-pair", "draft"],
+    ["edit-pair", "in_progress"],
+  ] as const)("lets the admin %s in a tournament in %s", (type, status) => {
+    expect(can(admin, { type }, facts(status, true))).toEqual({
+      allowed: true,
+    });
+  });
+
+  it.each(["add-pair", "edit-pair"] as const)(
+    "disables %s in a finished tournament, with the reason",
+    type => {
+      expect(can(admin, { type }, facts("finished"))).toEqual({
+        allowed: false,
+        kind: "not-now",
+        reason: PERMISSION_REASONS.finished,
+      });
     }
   );
 
@@ -141,7 +165,12 @@ describe("can act on tournaments", () => {
     });
   });
 
-  it.each(["edit-tournament-details", "edit-tournament-scoring"] as const)(
+  it.each([
+    "edit-tournament-details",
+    "edit-tournament-scoring",
+    "add-pair",
+    "edit-pair",
+  ] as const)(
     "refuses %s without the tournament's facts (fails closed)",
     type => {
       expect(can(admin, { type })).toEqual({
