@@ -1,0 +1,88 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import PairForm from "@/components/admin/tournaments/PairForm.astro";
+import {
+  editPairPage,
+  editPairPath,
+  tournamentCategoryPath,
+} from "@/server/admin/tournament-pairs";
+import { tournamentRoute } from "@/server/admin/tournament-route";
+import {
+  TOURNAMENT_FAILURES,
+  TOURNAMENTS_PATH,
+  tournamentPath,
+} from "@/server/admin/tournaments";
+
+// One pair of a tournament: its category, players and zone. Rendered on
+// demand behind src/middleware.ts (session, role, and the same-origin rule
+// for POST). The handler asks the permission helper first (only the admin
+// until issue 26, never in a finished tournament). The category cannot
+// change while a match uses the pair. Only POST writes, then goes back to
+// the tournament's screen. Pairs are not deleted here.
+export const prerender = false;
+
+const slug = Astro.params.slug ?? "";
+const outcome = await tournamentRoute(Astro, editPairPage);
+if (outcome.response) return outcome.response;
+const result = outcome.result;
+Astro.response.status = result.kind === "not-found" ? 404 : result.status;
+
+const view = result.kind === "render" ? result.view : undefined;
+const back =
+  view && "step" in view && view.step === "form"
+    ? tournamentCategoryPath(slug, view.categoryId)
+    : slug
+      ? tournamentPath(slug)
+      : TOURNAMENTS_PATH;
+---
+
+<AdminLayout
+  title={result.kind === "not-found"
+    ? "No encontramos esa pareja"
+    : "Editar pareja"}
+  backHref={back}
+  backLabel={view && "step" in view && view.step === "form"
+    ? view.categoryName
+    : "Volver al torneo"}
+>
+  {
+    !view ? (
+      <p class="mt-6">
+        No encontramos esa pareja. Volvé al torneo y elegila desde ahí.
+      </p>
+    ) : !("tournament" in view) ? (
+      <Alert
+        tone="danger"
+        id="load-failure"
+        title="No se pudo cargar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{TOURNAMENT_FAILURES.load}</p>
+        <Button href={editPairPath(slug, Astro.params.pair ?? "")} class="mt-3">
+          Volver a intentar
+        </Button>
+      </Alert>
+    ) : "refused" in view ? (
+      <Alert
+        tone="warning"
+        id="refused"
+        title="No se puede editar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{view.refused}</p>
+        <Button href={tournamentPath(slug)} class="mt-3">
+          Volver al torneo
+        </Button>
+      </Alert>
+    ) : view.step === "form" ? (
+      <>
+        <p class="mt-4 break-words">Torneo: {view.tournament.name}</p>
+        <PairForm view={view} />
+      </>
+    ) : null
+  }
+</AdminLayout>

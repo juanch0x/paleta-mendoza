@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import type { TournamentAdminRepository } from "../data/repositories/types";
-import { RESERVED_TOURNAMENT_SLUGS } from "../domain/tournament-validation";
+import type {
+  PairAdminRepository,
+  TournamentAdminRepository,
+} from "../data/repositories/types";
+import {
+  RESERVED_TOURNAMENT_SECTIONS,
+  RESERVED_TOURNAMENT_SLUGS,
+} from "../domain/tournament-validation";
 import {
   tournamentRoute,
   type RouteRepositories,
@@ -37,6 +43,15 @@ const endpoints: Source = import.meta.glob(
   "../pages/api/admin/torneos/**/*.{ts,js}",
   { query: "?raw", import: "default", eager: true }
 );
+
+/** The categories the migrations seed, as SQL. */
+const CATEGORY_SEED = Object.values(
+  import.meta.glob<string>("../../drizzle/0003_seed_categories.sql", {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  })
+).join("\n");
 
 /** The route pattern of a page file, as Astro routes it. */
 const routeOf = (file: string) =>
@@ -79,6 +94,14 @@ function recordingRepositories() {
     updateDetails: record("updateDetails"),
     updateScoring: record("updateScoring"),
   };
+  const pairs: PairAdminRepository = {
+    list: record("pairs.list"),
+    categoryCounts: record("pairs.categoryCounts"),
+    players: record("pairs.players"),
+    categories: record("pairs.categories"),
+    create: record("pairs.create"),
+    update: record("pairs.update"),
+  };
   const repositories: RouteRepositories = {
     async tournaments() {
       calls.push("tournaments()");
@@ -88,12 +111,16 @@ function recordingRepositories() {
       calls.push("clubs()");
       return { list: record("clubs.list") };
     },
+    async pairs() {
+      calls.push("pairs()");
+      return pairs;
+    },
   };
   return { repositories, calls };
 }
 
 describe("tournament routes", () => {
-  it("finds the tournament pages of issue 21", () => {
+  it("finds the tournament pages of issues 21 and 22", () => {
     expect(routes.map(r => r.route)).toEqual(
       expect.arrayContaining([
         "/admin/torneos",
@@ -101,6 +128,9 @@ describe("tournament routes", () => {
         "/admin/torneos/[slug]",
         "/admin/torneos/[slug]/editar",
         "/admin/torneos/[slug]/puntuacion",
+        "/admin/torneos/[slug]/parejas/nueva",
+        "/admin/torneos/[slug]/parejas/[pair]",
+        "/admin/torneos/[slug]/[category]",
       ])
     );
   });
@@ -122,6 +152,35 @@ describe("tournament routes", () => {
     expect(fixed.size).toBeGreaterThan(0);
     for (const segment of fixed) {
       expect(RESERVED_TOURNAMENT_SLUGS).toContain(segment);
+    }
+  });
+
+  it("reserves every fixed segment under a tournament against category slugs", () => {
+    const fixed = new Set(
+      Object.keys(pages)
+        .filter(file => file.startsWith("../pages/admin/torneos/[slug]/"))
+        .map(
+          file =>
+            file.replace("../pages/admin/torneos/[slug]/", "").split("/")[0]
+        )
+        .map(segment => segment.replace(/\.astro$/, ""))
+        .filter(segment => segment !== "index" && !segment.startsWith("["))
+    );
+
+    expect(fixed.size).toBeGreaterThan(0);
+    for (const segment of fixed) {
+      expect(RESERVED_TOURNAMENT_SECTIONS).toContain(segment);
+    }
+  });
+
+  it("gives no seeded category a reserved segment as its slug", () => {
+    const ids = [...CATEGORY_SEED.matchAll(/\('([a-z0-9-]+)',/g)].map(
+      match => match[1]
+    );
+
+    expect(ids).toEqual(["primera", "segunda", "tercera", "cuarta"]);
+    for (const id of ids) {
+      expect(RESERVED_TOURNAMENT_SECTIONS).not.toContain(id);
     }
   });
 
@@ -159,7 +218,10 @@ describe("tournament routes", () => {
       "refuses an operator on %s with a 403 before any repository exists",
       async method => {
         const { repositories, calls } = recordingRepositories();
-        const path = route.replace("[slug]", "x");
+        const path = route
+          .replace("[slug]", "x")
+          .replace("[pair]", "1")
+          .replace("[category]", "tercera");
 
         const outcome = await tournamentRoute(
           {
@@ -167,10 +229,16 @@ describe("tournament routes", () => {
             request: new Request(`https://paleta.example.com${path}`, {
               method,
               ...(method === "POST" && {
-                body: new URLSearchParams({ name: "x", clubId: "regatas" }),
+                body: new URLSearchParams({
+                  name: "x",
+                  clubId: "regatas",
+                  categoryId: "tercera",
+                  player1: "Ana Díaz",
+                  player2: "Beto Paz",
+                }),
               }),
             }),
-            params: { slug: "x" },
+            params: { slug: "x", pair: "1" },
           },
           handler,
           repositories

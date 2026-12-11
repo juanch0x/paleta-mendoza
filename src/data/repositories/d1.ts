@@ -61,6 +61,7 @@ import type {
   ClubAdminRepository,
   ClubRepository,
   FinishedTournamentRepository,
+  PairAdminRepository,
   PlayerAdminRepository,
   PlayerRepository,
   PublicPageReads,
@@ -292,6 +293,162 @@ export function createD1TournamentAdminRepository(
         )
         .returning({ id: tournaments.id });
       return updated.length ? "updated" : "not-editable";
+    },
+  };
+}
+
+/**
+ * Whether a D1 error is one of the store's own rules refusing a write (a
+ * CHECK, UNIQUE, NOT NULL or foreign key constraint, or the pair triggers of
+ * drizzle/0007_pairs_player_rules.sql), looking through the causes that
+ * Drizzle wraps it in.
+ */
+export function isConstraintError(error: unknown): boolean {
+  for (let cause = error, depth = 0; cause && depth < 5; depth++) {
+    const message = cause instanceof Error ? cause.message : String(cause);
+    if (/constraint failed|pairs_one_pair_per_player/i.test(message))
+      return true;
+    cause = cause instanceof Error ? cause.cause : undefined;
+  }
+  return false;
+}
+
+/**
+ * The pairs of a federation tournament as the admin reads and writes them
+ * in the D1 `pairs` table, with their players' current registry names.
+ * Players are written by slug; the adapter turns them into the integer ids.
+ * A write puts its rule in the statement itself (the tournament exists and
+ * is not finished; on an update, the pair is in that tournament, when its
+ * category changes no match uses it, and when `expectedResults` is given
+ * its matches still have exactly that many results), and the constraints
+ * (one pair per player per category, the unordered unique index, the
+ * composite foreign key from `matches`) turn a race into `"conflict"`.
+ */
+export function createD1PairAdminRepository(
+  database: D1Database
+): PairAdminRepository {
+  const db = drizzle(database);
+  const player1 = alias(players, "player_1");
+  const player2 = alias(players, "player_2");
+  const usedByMatches = exists(
+    db
+      .select({ one: sql`1` })
+      .from(matches)
+      .where(
+        sql`${matches.sideAPairId} = ${pairs.id} OR ${matches.sideBPairId} = ${pairs.id}`
+      )
+  );
+  const resultCount = sql`(SELECT count(*) FROM matches WHERE (matches.side_a_pair_id = ${pairs.id} OR matches.side_b_pair_id = ${pairs.id}) AND matches.sets IS NOT NULL)`;
+  const editableTournament = (slug: string) =>
+    sql`(SELECT id FROM tournaments WHERE slug = ${slug} AND status <> 'finished')`;
+  const playerId = (slug: string) =>
+    sql`(SELECT id FROM players WHERE slug = ${slug})`;
+
+  /** Runs a guarded write: its returned rows, or `conflict` on a constraint. */
+  async function write(statement: SQL): Promise<unknown[] | "conflict"> {
+    try {
+      return await db.all(statement);
+    } catch (error) {
+      if (isConstraintError(error)) return "conflict";
+      throw error;
+    }
+  }
+
+  return {
+    async list(tournamentSlug, categoryId) {
+      const rows = await db
+        .select({
+          id: pairs.id,
+          categoryId: pairs.categoryId,
+          zone: pairs.zone,
+          slug1: sql<string>`${player1.slug}`.as("slug_1"),
+          name1: sql<string>`${player1.name}`.as("name_1"),
+          slug2: sql<string>`${player2.slug}`.as("slug_2"),
+          name2: sql<string>`${player2.name}`.as("name_2"),
+          usedByMatches: sql<number>`${usedByMatches}`.as("used_by_matches"),
+          resultCount: sql<number>`${resultCount}`.as("result_count"),
+        })
+        .from(pairs)
+        .innerJoin(tournaments, eq(tournaments.id, pairs.tournamentId))
+        .innerJoin(player1, eq(player1.id, pairs.player1Id))
+        .innerJoin(player2, eq(player2.id, pairs.player2Id))
+        .where(
+          and(
+            eq(tournaments.slug, tournamentSlug),
+            categoryId === undefined
+              ? undefined
+              : eq(pairs.categoryId, categoryId)
+          )
+        )
+        .orderBy(asc(pairs.id));
+      return rows.map(row => ({
+        id: row.id,
+        categoryId: row.categoryId,
+        zone: row.zone,
+        player1: { slug: row.slug1, name: row.name1 },
+        player2: { slug: row.slug2, name: row.name2 },
+        usedByMatches: Boolean(row.usedByMatches),
+        resultCount: Number(row.resultCount),
+      }));
+    },
+    async categoryCounts(tournamentSlug) {
+      return db
+        .select({
+          categoryId: pairs.categoryId,
+          count: sql<number>`count(*)`.mapWith(Number),
+        })
+        .from(pairs)
+        .innerJoin(tournaments, eq(tournaments.id, pairs.tournamentId))
+        .where(eq(tournaments.slug, tournamentSlug))
+        .groupBy(pairs.categoryId);
+    },
+    async players() {
+      const rows = await db
+        .select({
+          slug: players.slug,
+          name: sql<string>`${players.name}`.as("player_name"),
+          clubName: sql<string | null>`${clubs.name}`.as("club_name"),
+        })
+        .from(players)
+        .leftJoin(clubs, eq(clubs.id, players.clubId));
+      return rows
+        .map(({ slug, name, clubName }) => ({
+          slug,
+          name,
+          ...(clubName && { clubName }),
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name, "es"));
+    },
+    async categories() {
+      return createD1CategoryRepository(database).list();
+    },
+    async create(pair) {
+      const rows = await write(sql`
+        INSERT INTO pairs (tournament_id, category_id, zone, player_1_id, player_2_id)
+        SELECT t.id, ${pair.categoryId}, ${pair.zone}, ${playerId(pair.player1)}, ${playerId(pair.player2)}
+        FROM ${editableTournament(pair.tournamentSlug)} AS t
+        RETURNING id`);
+      if (rows === "conflict") return "conflict";
+      return rows.length ? "created" : "not-editable";
+    },
+    async update(pair) {
+      const rows = await write(sql`
+        UPDATE pairs SET
+          category_id = ${pair.categoryId},
+          zone = ${pair.zone},
+          player_1_id = ${playerId(pair.player1)},
+          player_2_id = ${playerId(pair.player2)}
+        WHERE id = ${pair.id}
+          AND tournament_id = ${editableTournament(pair.tournamentSlug)}
+          AND (category_id = ${pair.categoryId} OR NOT ${usedByMatches})
+          ${
+            pair.expectedResults === undefined
+              ? sql``
+              : sql`AND ${resultCount} = ${pair.expectedResults}`
+          }
+        RETURNING id`);
+      if (rows === "conflict") return "conflict";
+      return rows.length ? "updated" : "not-editable";
     },
   };
 }

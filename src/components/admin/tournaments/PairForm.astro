@@ -1,0 +1,206 @@
+---
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import ErrorSummary from "@/components/admin/ErrorSummary.astro";
+import SelectField from "@/components/admin/SelectField.astro";
+import TextField from "@/components/admin/TextField.astro";
+import { PLAYER_NOT_LISTED, type PairField } from "@/domain/pair-validation";
+import {
+  CONFIRM_RESULTS_FIELD,
+  newPairPath,
+  PAIR_FAILURES,
+  PAIR_FIELD_IDS,
+  tournamentCategoryPath,
+  type PairPageView,
+} from "@/server/admin/tournament-pairs";
+
+// The form of one pair: the category, two players and an optional zone.
+// The player fields are plain text inputs with a native <datalist> of the
+// registry players this category can still take: the browser filters the
+// suggestions as the user types, with no JavaScript, and the server
+// resolves the typed name (ignoring accents and case) and checks the pair
+// again. Nobody creates players here: the copy under the players says who
+// to ask. On a new pair the category was chosen in the step before; on an
+// edit it is a select, or fixed with its reason when a match uses the pair.
+// New players for a pair whose matches have results need a confirmation:
+// the handler answers with `confirmResults`, the warning is shown at the
+// top, and the button resubmits the same form with the count it confirms.
+
+export interface Props {
+  view: Extract<PairPageView, { step: "form" }>;
+}
+
+const { view } = Astro.props;
+const slug = view.tournament.slug;
+const errorFor = (field: PairField) =>
+  view.errors.find(error => error.field === field)?.message;
+const listId = "players-list";
+---
+
+{
+  view.failure && (
+    <Alert
+      tone="danger"
+      id="save-failure"
+      title="No se guardó"
+      autofocus
+      class="mt-6"
+    >
+      <p>{PAIR_FAILURES[view.failure]}</p>
+    </Alert>
+  )
+}
+
+{
+  view.confirmResults && (
+    <Alert
+      tone="warning"
+      id="confirm-results"
+      title="¿Cambiar los jugadores?"
+      autofocus
+      class="mt-6"
+    >
+      <p class="text-xl font-semibold">{view.confirmResults.warning}</p>
+      <p class="mt-2">
+        Revisá los jugadores abajo. Si están bien, tocá «Sí, cambiar los
+        jugadores». Si no, tocá «Cancelar» y no se cambia nada.
+      </p>
+    </Alert>
+  )
+}
+
+<ErrorSummary
+  errors={view.errors.map(error => ({
+    fieldId: PAIR_FIELD_IDS[error.field],
+    message: error.message,
+  }))}
+/>
+
+<form method="post" data-astro-reload novalidate class="mt-2">
+  {
+    view.confirmResults && (
+      <input
+        type="hidden"
+        name={CONFIRM_RESULTS_FIELD}
+        value={String(view.confirmResults.count)}
+      />
+    )
+  }
+  {
+    view.mode === "new" || view.categoryLocked ? (
+      <div class="mt-6">
+        <input type="hidden" name="categoryId" value={view.values.categoryId} />
+        <p class="text-lg font-semibold" id="category-label">
+          Categoría
+        </p>
+        <div class="flex items-center gap-3">
+          {/* The error summary links here, so it takes focus. */}
+          <p
+            id={PAIR_FIELD_IDS.categoryId}
+            tabindex="-1"
+            aria-labelledby="category-label category-value"
+            aria-describedby={
+              [
+                view.categoryLocked && "category-reason",
+                errorFor("categoryId") && "category-error",
+              ]
+                .filter(Boolean)
+                .join(" ") || undefined
+            }
+            class="flex-1 text-xl"
+          >
+            <span id="category-value">{view.categoryName}</span>
+          </p>
+          {view.mode === "new" && (
+            <a
+              href={newPairPath(slug)}
+              class="text-accent inline-flex min-h-11 items-center px-3 text-lg font-semibold underline-offset-4 hover:underline"
+            >
+              Cambiar<span class="sr-only"> categoría</span>
+            </a>
+          )}
+        </div>
+        {view.categoryLocked && (
+          <p id="category-reason" class="text-foreground/75 mt-1 text-base">
+            {view.categoryLocked}
+          </p>
+        )}
+        {errorFor("categoryId") && (
+          <p
+            id="category-error"
+            class="text-danger mt-1 text-base font-semibold"
+          >
+            {errorFor("categoryId")}
+          </p>
+        )}
+      </div>
+    ) : (
+      <SelectField
+        id={PAIR_FIELD_IDS.categoryId}
+        name="categoryId"
+        label="Categoría"
+        options={view.categories}
+        value={view.values.categoryId}
+        error={errorFor("categoryId")}
+      />
+    )
+  }
+
+  <datalist id={listId}>
+    {view.players.map(label => <option value={label} />)}
+  </datalist>
+
+  <TextField
+    id={PAIR_FIELD_IDS.player1}
+    name="player1"
+    label="Jugador 1"
+    value={view.values.player1}
+    hint="Escribí parte del nombre y elegilo de la lista."
+    error={errorFor("player1")}
+    required
+    list={listId}
+    autocapitalize="words"
+    spellcheck={false}
+  />
+  <TextField
+    id={PAIR_FIELD_IDS.player2}
+    name="player2"
+    label="Jugador 2"
+    value={view.values.player2}
+    error={errorFor("player2")}
+    required
+    list={listId}
+    autocapitalize="words"
+    spellcheck={false}
+  />
+  <p class="text-foreground/75 mt-2 text-base">{PLAYER_NOT_LISTED}</p>
+
+  <TextField
+    id={PAIR_FIELD_IDS.zone}
+    name="zone"
+    label="Zona"
+    value={view.values.zone}
+    hint="Una letra o un número, por ejemplo A. Dejalo vacío si no hay zonas."
+    error={errorFor("zone")}
+    maxlength={1}
+    autocapitalize="off"
+  />
+
+  <div class="mt-8 flex flex-col gap-3 sm:flex-row">
+    <Button type="submit">
+      {
+        view.mode === "new"
+          ? "Agregar pareja"
+          : view.confirmResults
+            ? "Sí, cambiar los jugadores"
+            : "Guardar cambios"
+      }
+    </Button>
+    <Button
+      variant="secondary"
+      href={tournamentCategoryPath(slug, view.categoryId)}
+    >
+      Cancelar
+    </Button>
+  </div>
+</form>

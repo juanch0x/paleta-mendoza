@@ -15,7 +15,7 @@ export interface Props {
 }
 
 const { row } = Astro.props;
-const reasonId = `row-reason-${row.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+const reasonId = `row-reason-${(row.id ?? row.label).toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
 const editClasses =
   "inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-lg px-3 text-lg font-semibold";
 ---
@@ -23,9 +23,13 @@ const editClasses =
 <li class="px-4 py-3">
   <div class="flex items-center gap-3">
     <div class="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-4">
-      <p class="text-foreground/75 text-base sm:w-32 sm:shrink-0">
-        {row.label}
-      </p>
+      {
+        row.label && (
+          <p class="text-foreground/75 text-base sm:w-32 sm:shrink-0">
+            {row.label}
+          </p>
+        )
+      }
       <div class="min-w-0">
         <p class="text-xl font-semibold break-words">{row.value}</p>
         {row.detail && <p class="text-base break-words">{row.detail}</p>}

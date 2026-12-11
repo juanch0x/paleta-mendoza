@@ -7,6 +7,7 @@ import type {
   TournamentAdminRecord,
   TournamentAdminRepository,
 } from "../../data/repositories/types";
+import { fakePairs } from "../../tests/fake-pairs";
 import { PERMISSION_REASONS } from "../access/permissions";
 import {
   editTournamentDetailsPage,
@@ -127,6 +128,7 @@ const log = (message: string) => logs.push(message);
 
 function setup(initial: TournamentAdminRecord[] = []) {
   const db = fakeTournaments(initial);
+  const pairs = fakePairs();
   const clubCalls: string[] = [];
   const options = (
     overrides: Partial<TournamentPageOptions> & { request: Request }
@@ -139,10 +141,11 @@ function setup(initial: TournamentAdminRecord[] = []) {
         return CLUBS;
       },
     },
+    pairs: pairs.repository,
     log,
     ...overrides,
   });
-  return { db, options, clubCalls };
+  return { db, options, clubCalls, pairs };
 }
 
 const federationFields = {
@@ -433,6 +436,14 @@ describe("tournamentPage", () => {
         },
       ],
     });
+    expect(
+      result.view.categories.map(c => [c.name, c.countLabel, c.href])
+    ).toEqual([
+      ["Primera", "sin parejas", "/admin/torneos/borrador/primera"],
+      ["Segunda", "sin parejas", "/admin/torneos/borrador/segunda"],
+      ["Tercera", "sin parejas", "/admin/torneos/borrador/tercera"],
+      ["Cuarta", "sin parejas", "/admin/torneos/borrador/cuarta"],
+    ]);
   });
 
   it.each([
@@ -475,6 +486,8 @@ describe("tournamentPage", () => {
       { kind: "none" },
       { kind: "none" },
     ]);
+    // The categories stay visible: their pages show the pairs, read only.
+    expect(result.view.categories).toHaveLength(4);
   });
 
   it("says when the stored scoring cannot be read", async () => {
@@ -746,7 +759,7 @@ describe("every tournament page as an operator (until issue 26)", () => {
     it.each(["GET", "POST"])(
       "is forbidden on %s before anything is read or written",
       async method => {
-        const { db, options, clubCalls } = setup([record("t")]);
+        const { db, options, clubCalls, pairs } = setup([record("t")]);
 
         const result = await handler(
           options({
@@ -762,6 +775,7 @@ describe("every tournament page as an operator (until issue 26)", () => {
         expect(result).toEqual({ kind: "forbidden" });
         expect(db.calls).toEqual([]);
         expect(clubCalls).toEqual([]);
+        expect(pairs.calls).toEqual([]);
       }
     );
 

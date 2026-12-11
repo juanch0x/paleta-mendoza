@@ -17,8 +17,10 @@ import {
 // issue 26) and builds the view model (`tournamentScreen`): the name with a
 // status badge and the public address, then one row per editable fact, by
 // the refined button rule (src/server/admin/editable-row.ts). Only reads:
-// the edits are on their own pages. Issues 22 to 26 add the pairs, the
-// matches and the "Acciones del torneo" block below.
+// the edits are on their own pages. Below the rows, a "Categorías" card
+// (issue 22): one row per category with its pair count, a link to the
+// category's page, which lists and edits its pairs. Issues 23 to 26 add the
+// "Partidos" row and the "Acciones del torneo" block below.
 export const prerender = false;
 
 const slug = Astro.params.slug ?? "";
@@ -111,7 +113,33 @@ const NOTICE_TITLES = {
         ))}
       </ul>
 
-      {/* Issues 22 (pairs), 23 (matches) and 25-26 ("Acciones del torneo") go here. */}
+      <section class="mt-8" aria-labelledby="categorias-title">
+        <h2 id="categorias-title" class="text-2xl font-semibold">
+          Categorías
+        </h2>
+        <ul class="border-border divide-border mt-3 divide-y-2 rounded-lg border-2">
+          {result.view.categories.map(category => (
+            <li>
+              <a
+                href={category.href}
+                class="hover:bg-muted flex min-h-12 items-center gap-3 px-4 py-3 no-underline"
+              >
+                <span class="flex-1 text-xl font-semibold">
+                  {category.name}
+                </span>
+                <span class="text-foreground/75 text-base">
+                  {category.countLabel}
+                </span>
+                <span aria-hidden="true" class="text-foreground/75 text-2xl">
+                  ›
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {/* Issues 23 (matches) and 25-26 ("Acciones del torneo") go here. */}
     </AdminLayout>
   )
 }

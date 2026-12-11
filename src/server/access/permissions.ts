@@ -32,7 +32,8 @@ export type { TournamentStatus };
  * `view-tournaments` opens the Torneos list and a tournament's screen;
  * `create-tournament` creates a draft; `edit-tournament-details` changes a
  * tournament's name and club, and `edit-tournament-scoring` its scoring.
- * The last two need `context.tournament`.
+ * `add-pair` and `edit-pair` create and edit a tournament's pairs (issue
+ * 22). Every action on one tournament needs `context.tournament`.
  */
 export type PanelAction = SectionAction | TournamentAction;
 
@@ -44,7 +45,9 @@ export type TournamentAction =
   | { type: "view-tournaments" }
   | { type: "create-tournament" }
   | { type: "edit-tournament-details" }
-  | { type: "edit-tournament-scoring" };
+  | { type: "edit-tournament-scoring" }
+  | { type: "add-pair" }
+  | { type: "edit-pair" };
 
 /** What an action on one tournament needs to know about it. */
 export type TournamentFacts = {
@@ -163,7 +166,12 @@ export function can(
     case "view-tournaments":
     case "create-tournament":
       return manageTournaments(role);
+    // Name and club, and the pairs: the admin in any status but finished
+    // (issue 30). The operator rules for pairs (only in draft, only their
+    // tournaments) come with issue 26.
     case "edit-tournament-details":
+    case "add-pair":
+    case "edit-pair":
       return firstRefusal([
         () => manageTournaments(role),
         () => notFinished(context.tournament),
