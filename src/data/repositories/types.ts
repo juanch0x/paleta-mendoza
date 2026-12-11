@@ -311,6 +311,8 @@ export type PairAdminEntry = {
   player2: PairPlayerName;
   /** Whether any match has this pair on a side. */
   usedByMatches: boolean;
+  /** How many of those matches have a result (`sets` is set). */
+  resultCount: number;
 };
 
 /** A registry player as the pair selector offers them. */
@@ -344,8 +346,12 @@ export interface PairAdminRepository {
   /** The official categories, highest first. */
   categories(): Promise<Category[]>;
   create(pair: PairWrite): Promise<"created" | "conflict" | "not-editable">;
-  /** Changes the pair `id` of the tournament: category, players and zone. */
+  /**
+   * Changes the pair `id` of the tournament: category, players and zone.
+   * With `expectedResults`, only while its matches have exactly that many
+   * results (the count the user confirmed before new players move them).
+   */
   update(
-    pair: PairWrite & { id: number }
+    pair: PairWrite & { id: number; expectedResults?: number }
   ): Promise<"updated" | "conflict" | "not-editable">;
 }

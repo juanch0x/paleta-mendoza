@@ -63,6 +63,7 @@ describe("D1 PairAdminRepository", () => {
         player1: { slug: "ana-diaz", name: "Ana Díaz" },
         player2: { slug: "beto-paz", name: "Beto Paz" },
         usedByMatches: true,
+        resultCount: 0,
       },
       {
         id: 11,
@@ -71,6 +72,7 @@ describe("D1 PairAdminRepository", () => {
         player1: { slug: "caro-sosa", name: "Caro Sosa" },
         player2: { slug: "dani-gil", name: "Dani Gil" },
         usedByMatches: false,
+        resultCount: 0,
       },
     ]);
   });
@@ -145,6 +147,62 @@ describe("D1 PairAdminRepository", () => {
       zone: "C",
       player_1_id: 1,
       player_2_id: 5,
+    });
+  });
+
+  describe("with results", () => {
+    // Pair 10 plays a final without a result (from RESET) and a semifinal
+    // with one against pair 12.
+    beforeEach(async () => {
+      await proxy.env.DB.batch(
+        [
+          "INSERT INTO players (id, slug, name) VALUES (6, 'fede-luna', 'Fede Luna'), (7, 'gabi-sol', 'Gabi Sol')",
+          "INSERT INTO pairs (id, tournament_id, category_id, zone, player_1_id, player_2_id) VALUES (12, 1, 'tercera', NULL, 5, 6)",
+          "INSERT INTO matches (tournament_id, category_id, stage_id, number, sets, side_a_pair_id, side_b_pair_id) VALUES (1, 'tercera', 'semifinal', 2, '[[12,8],[12,10]]', 10, 12)",
+        ].map(sql => proxy.env.DB.prepare(sql))
+      );
+    });
+
+    it("counts only the matches with a result", async () => {
+      const pairs = await repository().list("borrador");
+      expect(
+        pairs.map(pair => [pair.id, pair.usedByMatches, pair.resultCount])
+      ).toEqual([
+        [10, true, 1],
+        [11, false, 0],
+        [12, true, 1],
+      ]);
+    });
+
+    it("changes the players when the confirmed result count still holds", async () => {
+      await expect(
+        repository().update(
+          write({
+            id: 10,
+            categoryId: "tercera",
+            zone: "A",
+            player2: "gabi-sol",
+            expectedResults: 1,
+          })
+        )
+      ).resolves.toBe("updated");
+      expect((await pairRows())[0]).toMatchObject({ player_2_id: 7 });
+    });
+
+    it("writes nothing when the result count changed since it was confirmed", async () => {
+      const before = await pairRows();
+      await expect(
+        repository().update(
+          write({
+            id: 10,
+            categoryId: "tercera",
+            zone: "A",
+            player2: "gabi-sol",
+            expectedResults: 0,
+          })
+        )
+      ).resolves.toBe("not-editable");
+      expect(await pairRows()).toEqual(before);
     });
   });
 

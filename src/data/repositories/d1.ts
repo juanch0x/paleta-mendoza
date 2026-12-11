@@ -318,8 +318,9 @@ export function isConstraintError(error: unknown): boolean {
  * in the D1 `pairs` table, with their players' current registry names.
  * Players are written by slug; the adapter turns them into the integer ids.
  * A write puts its rule in the statement itself (the tournament exists and
- * is not finished; on an update, the pair is in that tournament and, when
- * its category changes, no match uses it), and the store's constraints
+ * is not finished; on an update, the pair is in that tournament, when its
+ * category changes no match uses it, and when `expectedResults` is given
+ * its matches still have exactly that many results), and the constraints
  * (one pair per player per category, the unordered unique index, the
  * composite foreign key from `matches`) turn a race into `"conflict"`.
  */
@@ -337,6 +338,7 @@ export function createD1PairAdminRepository(
         sql`${matches.sideAPairId} = ${pairs.id} OR ${matches.sideBPairId} = ${pairs.id}`
       )
   );
+  const resultCount = sql`(SELECT count(*) FROM matches WHERE (matches.side_a_pair_id = ${pairs.id} OR matches.side_b_pair_id = ${pairs.id}) AND matches.sets IS NOT NULL)`;
   const editableTournament = (slug: string) =>
     sql`(SELECT id FROM tournaments WHERE slug = ${slug} AND status <> 'finished')`;
   const playerId = (slug: string) =>
@@ -364,6 +366,7 @@ export function createD1PairAdminRepository(
           slug2: sql<string>`${player2.slug}`.as("slug_2"),
           name2: sql<string>`${player2.name}`.as("name_2"),
           usedByMatches: sql<number>`${usedByMatches}`.as("used_by_matches"),
+          resultCount: sql<number>`${resultCount}`.as("result_count"),
         })
         .from(pairs)
         .innerJoin(tournaments, eq(tournaments.id, pairs.tournamentId))
@@ -378,6 +381,7 @@ export function createD1PairAdminRepository(
         player1: { slug: row.slug1, name: row.name1 },
         player2: { slug: row.slug2, name: row.name2 },
         usedByMatches: Boolean(row.usedByMatches),
+        resultCount: Number(row.resultCount),
       }));
     },
     async players() {
@@ -419,6 +423,11 @@ export function createD1PairAdminRepository(
         WHERE id = ${pair.id}
           AND tournament_id = ${editableTournament(pair.tournamentSlug)}
           AND (category_id = ${pair.categoryId} OR NOT ${usedByMatches})
+          ${
+            pair.expectedResults === undefined
+              ? sql``
+              : sql`AND ${resultCount} = ${pair.expectedResults}`
+          }
         RETURNING id`);
       if (rows === "conflict") return "conflict";
       return rows.length ? "updated" : "not-editable";

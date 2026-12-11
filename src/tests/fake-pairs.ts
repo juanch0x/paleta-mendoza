@@ -72,15 +72,27 @@ export function fakePairs(initial: PairAdminEntry[] = []) {
         player1: nameOf(pair.player1),
         player2: nameOf(pair.player2),
         usedByMatches: false,
+        resultCount: 0,
       });
       return "created";
     },
     async update(pair) {
-      guard(`update ${pair.tournamentSlug} ${pair.id}`);
+      guard(
+        `update ${pair.tournamentSlug} ${pair.id}${
+          pair.expectedResults === undefined
+            ? ""
+            : ` expecting ${pair.expectedResults}`
+        }`
+      );
       const answer = forced();
       if (answer) return answer === "not-editable" ? answer : "conflict";
       const row = rows.find(r => r.id === pair.id);
       if (!row) return "not-editable";
+      if (
+        pair.expectedResults !== undefined &&
+        pair.expectedResults !== row.resultCount
+      )
+        return "not-editable";
       Object.assign(row, {
         categoryId: pair.categoryId,
         zone: pair.zone,
@@ -112,5 +124,6 @@ export const storedPair = (
     name: FAKE_PLAYERS.find(p => p.slug === player2)?.name ?? player2,
   },
   usedByMatches: false,
+  resultCount: 0,
   ...overrides,
 });
