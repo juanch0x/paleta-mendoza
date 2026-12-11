@@ -153,33 +153,39 @@ export function operatorAccounts(service: AuthService, headers: Headers) {
 
     /**
      * For an operator who never used their link, lost it or forgot their
-     * password, in this order: a new random password at once (the old one
-     * stops working), all their sessions end, earlier links stop working,
-     * and a new link is issued. `undefined` when `id` is not an active
-     * operator.
+     * password: all their sessions end, earlier links stop working, a new
+     * random password replaces theirs at once (the old one stops working),
+     * and a new link is issued. In that order, so a step that fails leaves
+     * the operator with less access, never more: the sessions and old links
+     * are gone before anything else is tried. `undefined` when `id` is not
+     * an active operator.
      */
     async regenerateLink(
       id: string
     ): Promise<{ operator: OperatorAccount; token: string } | undefined> {
       const operator = await get(id);
       if (!operator?.active) return undefined;
+      await api.revokeUserSessions({ body: { userId: id }, headers });
+      await revokeSetPasswordLinks(service, id);
       await api.setUserPassword({
         body: { userId: id, newPassword: randomUnknownPassword() },
         headers,
       });
-      await api.revokeUserSessions({ body: { userId: id }, headers });
-      const token = await issueLink(id, operator.email);
+      const token = await service.issueSetPasswordToken(operator.email);
       if (!token) throw new Error("Could not issue a set-password link.");
       return { operator, token };
     },
 
     /**
-     * Deactivates the operator: a ban with no reason shown and no expiry,
-     * which also ends all their sessions. `false` when `id` is not an
-     * operator.
+     * Deactivates the operator: their unused set-password links stop
+     * working, then a ban with no reason shown and no expiry, which also
+     * ends all their sessions. Without the first step, a pending link could
+     * still set a password while the account is deactivated. `false` when
+     * `id` is not an operator.
      */
     async deactivate(id: string): Promise<boolean> {
       if (!(await get(id))) return false;
+      await revokeSetPasswordLinks(service, id);
       await api.banUser({ body: { userId: id }, headers });
       return true;
     },

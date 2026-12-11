@@ -11,6 +11,7 @@ import {
   SIGN_IN_PATH,
 } from "./paths";
 import { isAdminRole } from "./roles";
+import { isBanInForce } from "./session-store";
 
 // Request handling for the login pages (src/pages/ingresar.astro,
 // src/pages/crear-contrasena.astro, src/pages/cerrar-sesion.ts). Each handler
@@ -201,13 +202,26 @@ export type SetPasswordView =
 
 const RESET_PREFIX = "reset-password:";
 
-/** Whether a set-password token exists and has not expired. */
+/**
+ * Whether a set-password token exists, has not expired and belongs to an
+ * account that is not deactivated. Deactivating revokes the user's links
+ * (src/server/admin/operator-accounts.ts); the ban check here is a second
+ * net, so a link that somehow survived cannot set a password while the
+ * account is deactivated (it would work again after "Reactivar").
+ */
 async function isUsableToken(service: AuthService, token: string) {
   const context = await service.auth.$context;
   const verification = await context.internalAdapter.findVerificationValue(
     `${RESET_PREFIX}${token}`
   );
-  return Boolean(verification && verification.expiresAt > new Date());
+  if (!verification || verification.expiresAt <= new Date()) return false;
+  const user = await context.internalAdapter.findUserById(verification.value);
+  if (!user) return false;
+  const { banned, banExpires } = user as {
+    banned?: boolean | null;
+    banExpires?: Date | null;
+  };
+  return !isBanInForce({ banned, expiresAt: banExpires });
 }
 
 const errorCode = (error: unknown): string | undefined => {
@@ -266,6 +280,13 @@ export async function setPasswordPage(options: {
   }
   if (password.length > MAX_PASSWORD_LENGTH) {
     return formError(422, AUTH_MESSAGES.passwordTooLong);
+  }
+
+  try {
+    if (!(await isUsableToken(service, token))) return invalid;
+  } catch (error) {
+    logFailure(log, "set-password link check", error);
+    return formError(503, AUTH_MESSAGES.setPasswordFailed);
   }
 
   try {

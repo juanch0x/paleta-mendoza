@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   authRequest,
@@ -332,6 +332,43 @@ describe("regenerating the link", () => {
     expect(await signInCookie(email, "nueva clave")).toBeDefined();
   });
 
+  it("fails closed: when replacing the password fails, the sessions and the earlier links are already gone", async () => {
+    const { operator, email, link } = await createOperator();
+    await setPassword(link, "clave vigente");
+    const session = (await signInCookie(email, "clave vigente"))!;
+    const pending = (await testAuth.make().issueSetPasswordToken(email))!;
+    const service = testAuth.make();
+    const order: string[] = [];
+    const api = service.auth.api;
+    const realRevoke = api.revokeUserSessions;
+    vi.spyOn(api, "revokeUserSessions").mockImplementation(async input => {
+      order.push("revokeUserSessions");
+      return realRevoke(input);
+    });
+    vi.spyOn(api, "setUserPassword").mockImplementation(async () => {
+      order.push("setUserPassword");
+      throw new Error("setUserPassword failed");
+    });
+
+    await expect(
+      operatorAccounts(
+        service,
+        new Headers({ Cookie: adminCookie })
+      ).regenerateLink(operator.id)
+    ).rejects.toThrow("setUserPassword failed");
+
+    expect(order).toEqual(["revokeUserSessions", "setUserPassword"]);
+    expect(await isSignedIn(session)).toBe(false);
+    const reused = await setPassword(
+      `${ORIGIN}/crear-contrasena?token=${pending}`,
+      "otra clave"
+    );
+    expect(reused.kind === "render" && reused.view).toEqual({
+      state: "invalid-link",
+    });
+    vi.restoreAllMocks();
+  });
+
   it("is not offered for a deactivated operator", async () => {
     const { operator } = await createOperator();
     await adminAccounts().deactivate(operator.id);
@@ -422,6 +459,22 @@ describe("deactivating and reactivating", () => {
 
     expect(result).toEqual({ kind: "not-found" });
     expect(await isSignedIn(adminCookie)).toBe(true);
+  });
+
+  it("kills a pending set-password link, which stays dead after reactivating", async () => {
+    const { operator, email, link } = await createOperator();
+
+    await adminAccounts().deactivate(operator.id);
+    const whileDeactivated = await setPassword(link, "clave del intruso");
+    await adminAccounts().reactivate(operator.id);
+    const afterReactivate = await setPassword(link, "clave del intruso");
+
+    for (const result of [whileDeactivated, afterReactivate]) {
+      expect(result.kind === "render" && result.view).toEqual({
+        state: "invalid-link",
+      });
+    }
+    expect(await signInCookie(email, "clave del intruso")).toBeUndefined();
   });
 
   it("has no delete: any other action is refused and the operator stays", async () => {

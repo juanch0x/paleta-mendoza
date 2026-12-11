@@ -274,6 +274,21 @@ describe("setPasswordPage", () => {
       log,
     });
 
+  it("refuses a link whose account is deactivated, on GET and on POST, even if the link row survived", async () => {
+    const { email, token } = await issue();
+    const context = await testAuth.make().auth.$context;
+    const found = await context.internalAdapter.findUserByEmail(email);
+    await context.internalAdapter.updateUser(found!.user.id, { banned: true });
+
+    const invalid = {
+      kind: "render",
+      status: 410,
+      view: { state: "invalid-link" },
+    };
+    expect(await open(token)).toEqual(invalid);
+    expect(await submit(token, "clave nueva")).toEqual(invalid);
+  });
+
   it("shows the form for a usable link", async () => {
     const { token } = await issue();
 
