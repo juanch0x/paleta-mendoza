@@ -7,6 +7,7 @@ import type {
   TournamentAdminRecord,
   TournamentAdminRepository,
 } from "../../data/repositories/types";
+import { fakeMatches } from "../../tests/fake-matches";
 import { fakePairs } from "../../tests/fake-pairs";
 import { PERMISSION_REASONS } from "../access/permissions";
 import {
@@ -129,6 +130,7 @@ const log = (message: string) => logs.push(message);
 function setup(initial: TournamentAdminRecord[] = []) {
   const db = fakeTournaments(initial);
   const pairs = fakePairs();
+  const matches = fakeMatches();
   const clubCalls: string[] = [];
   const options = (
     overrides: Partial<TournamentPageOptions> & { request: Request }
@@ -142,10 +144,11 @@ function setup(initial: TournamentAdminRecord[] = []) {
       },
     },
     pairs: pairs.repository,
+    matches: matches.repository,
     log,
     ...overrides,
   });
-  return { db, options, clubCalls, pairs };
+  return { db, options, clubCalls, pairs, matches };
 }
 
 const federationFields = {

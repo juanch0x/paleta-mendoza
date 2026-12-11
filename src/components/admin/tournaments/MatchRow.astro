@@ -1,0 +1,52 @@
+---
+import RowEditLink from "@/components/admin/RowEditLink.astro";
+import type { MatchRowModel } from "@/server/admin/tournament-matches";
+
+// One match of the matches list: the time large on the left with its
+// number under it, then "Categoría · etapa/zona", the two pairs one per
+// line ("A definir" for an empty side) and the result when it has one, and
+// "Editar" on the right by the button rule. The row's id is its anchor
+// (`#partido-<id>`), so a save comes back positioned on it. The default
+// slot sits under the row, for the result action of issue 24.
+
+export interface Props {
+  row: MatchRowModel;
+}
+
+const { row } = Astro.props;
+const reasonId = `row-reason-${row.anchor}`;
+---
+
+<li id={row.anchor} class="scroll-mt-4 px-4 py-3">
+  <div class="flex items-start gap-3">
+    <div class="w-16 shrink-0 pt-0.5">
+      <p class="text-xl font-semibold tabular-nums">{row.time}</p>
+      <p class="text-foreground/75 text-base">N.º {row.number}</p>
+    </div>
+    <div class="min-w-0 flex-1">
+      <p class="text-foreground/75 text-base break-words">{row.where}</p>
+      <p class="text-lg font-semibold break-words">{row.sideA}</p>
+      <p class="text-foreground/75 text-base">contra</p>
+      <p class="text-lg font-semibold break-words">{row.sideB}</p>
+      {
+        row.result ? (
+          <p class="mt-1 text-lg">
+            Resultado: <span class="font-semibold">{row.result}</span>
+          </p>
+        ) : (
+          <p class="text-foreground/75 mt-1 text-base">Sin resultado</p>
+        )
+      }
+      {row.note && <p class="mt-1 text-base break-words">Nota: {row.note}</p>}
+    </div>
+    <RowEditLink edit={row.edit} editName={row.editName} reasonId={reasonId} />
+  </div>
+  {
+    row.edit.kind === "disabled" && (
+      <p id={reasonId} class="text-foreground/75 mt-1 text-base">
+        {row.edit.reason}
+      </p>
+    )
+  }
+  <slot />
+</li>

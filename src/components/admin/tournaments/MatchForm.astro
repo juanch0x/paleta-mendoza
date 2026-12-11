@@ -1,0 +1,338 @@
+---
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import ErrorSummary from "@/components/admin/ErrorSummary.astro";
+import SelectField from "@/components/admin/SelectField.astro";
+import TextField from "@/components/admin/TextField.astro";
+import {
+  MATCH_NOTE_MAX_LENGTH,
+  type MatchField,
+} from "@/domain/match-validation";
+import {
+  CONFIRM_REPEAT_FIELD,
+  MATCH_FAILURES,
+  MATCH_FIELD_IDS,
+  REFRESH_FIELD,
+  REFRESH_VALUE,
+  SEEN_FIELDS,
+  type MatchPageView,
+} from "@/server/admin/tournament-matches";
+
+// The form of one match, the same screen to add and to edit: category,
+// stage, zone (only for a group match of a category with zones), day and
+// time, the two sides and a note. The number is not here: the store gives
+// it. The day and time are one `datetime-local` input: on a phone it opens
+// the system's date and time pickers and always sends `YYYY-MM-DDTHH:MM`.
+// A side is a select of the category's pairs (of the zone, for a group
+// match), with "A definir" first. A small inline script refills the zone
+// and side selects from the embedded catalog when the category, stage or
+// zone change, keeping a choice that still fits; without JavaScript,
+// "Cambiar categoría" posts the form back to refresh it, writing nothing.
+// A match with a result keeps its category and sides: they are shown fixed
+// with the reason under them (the button rule for a limit on part of the
+// record). A repeated pairing comes back with a warning at the top and a
+// confirm button that resubmits the same form. The server checks
+// everything again and keeps what was typed.
+
+export interface Props {
+  view: Extract<MatchPageView, { step: "form" }>;
+}
+
+const { view } = Astro.props;
+const errorFor = (field: MatchField) =>
+  view.errors.find(error => error.field === field)?.message;
+const disabledDeleteReason = "delete-reason";
+const lockedReason = "locked-reason";
+// `<` escaped, so a pair name can never close the script element.
+const catalog = JSON.stringify(view.catalog).replace(/</g, "\\u003c");
+const saveLabel = view.confirmRepeat
+  ? view.mode === "new"
+    ? "Sí, agregarlo igual"
+    : "Sí, guardarlo igual"
+  : view.mode === "new"
+    ? "Agregar partido"
+    : "Guardar cambios";
+---
+
+{
+  view.failure && (
+    <Alert
+      tone="danger"
+      id="save-failure"
+      title="No se guardó"
+      autofocus
+      class="mt-6"
+    >
+      <p>{MATCH_FAILURES[view.failure]}</p>
+    </Alert>
+  )
+}
+
+{
+  view.confirmRepeat && (
+    <Alert
+      tone="warning"
+      id="confirm-repeat"
+      title="Estas parejas ya juegan"
+      autofocus
+      class="mt-6"
+    >
+      <p class="text-xl font-semibold">{view.confirmRepeat.warning}</p>
+      <p class="mt-2">
+        Si está bien que jueguen otra vez, tocá «{saveLabel}». Si no, tocá
+        «Cancelar» y no se guarda nada.
+      </p>
+    </Alert>
+  )
+}
+
+<ErrorSummary
+  errors={view.errors.map(error => ({
+    fieldId: MATCH_FIELD_IDS[error.field],
+    message: error.message,
+  }))}
+/>
+
+<script
+  type="application/json"
+  id="match-catalog"
+  is:inline
+  set:html={catalog}
+/>
+
+<form method="post" data-astro-reload novalidate class="mt-2" data-match-form>
+  {
+    view.seen && (
+      <>
+        <input
+          type="hidden"
+          name={SEEN_FIELDS.version}
+          value={String(view.seen.version)}
+        />
+        <input
+          type="hidden"
+          name={SEEN_FIELDS.updatedAt}
+          value={view.seen.updatedAt}
+        />
+        <input
+          type="hidden"
+          name={SEEN_FIELDS.number}
+          value={String(view.seen.number)}
+        />
+      </>
+    )
+  }
+  {
+    view.confirmRepeat && (
+      <input
+        type="hidden"
+        name={CONFIRM_REPEAT_FIELD}
+        value={String(view.confirmRepeat.matchId)}
+      />
+    )
+  }
+  {
+    view.locked ? (
+      <div class="mt-6">
+        <input type="hidden" name="categoryId" value={view.locked.categoryId} />
+        <input type="hidden" name="sideA" value={view.locked.sideA.value} />
+        <input type="hidden" name="sideB" value={view.locked.sideB.value} />
+        <dl
+          id={MATCH_FIELD_IDS.categoryId}
+          tabindex="-1"
+          aria-describedby={lockedReason}
+          class="space-y-2"
+        >
+          <div>
+            <dt class="text-lg font-semibold">Categoría</dt>
+            <dd class="text-xl">{view.locked.categoryName}</dd>
+          </div>
+          <div id={MATCH_FIELD_IDS.sideA} tabindex="-1">
+            <dt class="text-lg font-semibold">Pareja 1</dt>
+            <dd class="text-xl break-words">{view.locked.sideA.label}</dd>
+          </div>
+          <div id={MATCH_FIELD_IDS.sideB} tabindex="-1">
+            <dt class="text-lg font-semibold">Pareja 2</dt>
+            <dd class="text-xl break-words">{view.locked.sideB.label}</dd>
+          </div>
+        </dl>
+        <p id={lockedReason} class="text-foreground/75 mt-2 text-base">
+          {view.result && <>Resultado: {view.result}. </>}
+          {view.locked.reason}
+        </p>
+      </div>
+    ) : (
+      <>
+        <SelectField
+          id={MATCH_FIELD_IDS.categoryId}
+          name="categoryId"
+          label="Categoría"
+          options={view.categories}
+          value={view.values.categoryId}
+          placeholder="Elegí la categoría"
+          error={errorFor("categoryId")}
+        />
+        <div data-match-refresh>
+          <p class="text-foreground/75 mt-2 text-base">
+            Si cambiás la categoría o la etapa, tocá «Cambiar categoría» para
+            ver sus zonas y parejas.
+          </p>
+          <Button
+            type="submit"
+            variant="secondary"
+            name={REFRESH_FIELD}
+            value={REFRESH_VALUE}
+            class="mt-2"
+          >
+            Cambiar categoría
+          </Button>
+        </div>
+      </>
+    )
+  }
+
+  <SelectField
+    id={MATCH_FIELD_IDS.stageId}
+    name="stageId"
+    label="Etapa"
+    options={view.stages}
+    value={view.values.stageId}
+    placeholder="Elegí la etapa"
+    error={errorFor("stageId")}
+  />
+  {
+    view.zonesHref && (
+      <a
+        href={view.zonesHref.href}
+        class="text-accent mt-2 inline-flex min-h-11 items-center text-lg font-semibold underline underline-offset-4"
+      >
+        Ir a las parejas de {view.zonesHref.categoryName}
+      </a>
+    )
+  }
+
+  <div data-match-zone hidden={!view.showZone}>
+    <SelectField
+      id={MATCH_FIELD_IDS.zone}
+      name="zone"
+      label="Zona"
+      options={view.zones}
+      value={view.values.zone}
+      placeholder="Elegí la zona"
+      hint="Solo para los partidos de grupo."
+      error={errorFor("zone")}
+    />
+  </div>
+
+  <TextField
+    id={MATCH_FIELD_IDS.scheduledAt}
+    name="scheduledAt"
+    type="datetime-local"
+    label="Día y hora"
+    value={view.values.scheduledAt}
+    hint={view.dayFromFilter
+      ? "Ya está puesto el día del filtro. Elegí la hora de Mendoza."
+      : "La hora de Mendoza."}
+    error={errorFor("scheduledAt")}
+    required
+  />
+
+  {
+    !view.locked && (
+      <>
+        <SelectField
+          id={MATCH_FIELD_IDS.sideA}
+          name="sideA"
+          label="Pareja 1"
+          options={view.sides}
+          value={view.values.sideA}
+          hint="Si todavía no se sabe, dejá «A definir»."
+          error={errorFor("sideA")}
+        />
+        <SelectField
+          id={MATCH_FIELD_IDS.sideB}
+          name="sideB"
+          label="Pareja 2"
+          options={view.sides}
+          value={view.values.sideB}
+          error={errorFor("sideB")}
+        />
+      </>
+    )
+  }
+
+  <TextField
+    id={MATCH_FIELD_IDS.note}
+    name="note"
+    label="Nota"
+    value={view.values.note}
+    hint="Por ejemplo, la cancha o un cambio de jugador."
+    error={errorFor("note")}
+    maxlength={MATCH_NOTE_MAX_LENGTH}
+    autocapitalize="sentences"
+  />
+
+  <div class="mt-8 flex flex-col gap-3 sm:flex-row">
+    <Button type="submit">{saveLabel}</Button>
+    <Button variant="secondary" href={view.back}>Cancelar</Button>
+  </div>
+</form>
+
+{
+  view.delete && view.delete.kind !== "none" && (
+    <section
+      class="border-border mt-10 border-t-2 pt-6"
+      aria-labelledby="delete-title"
+    >
+      <h2 id="delete-title" class="text-xl font-semibold">
+        Borrar este partido
+      </h2>
+      {view.delete.kind === "link" ? (
+        <Button variant="secondary" href={view.delete.href} class="mt-3">
+          Borrar partido
+        </Button>
+      ) : (
+        <>
+          <span
+            role="link"
+            aria-disabled="true"
+            aria-describedby={disabledDeleteReason}
+            class="border-foreground/30 text-foreground/50 mt-3 inline-flex min-h-12 cursor-not-allowed items-center rounded-lg border-2 px-6 py-2 text-lg font-semibold"
+          >
+            Borrar partido
+          </span>
+          <p
+            id={disabledDeleteReason}
+            class="text-foreground/75 mt-1 text-base"
+          >
+            {view.delete.reason}
+          </p>
+        </>
+      )}
+    </section>
+  )
+}
+
+<script>
+  import { refillMatchForm, type MatchFormCatalog } from "./match-form-refill";
+
+  // With JavaScript the zone and side selects follow the category, stage
+  // and zone at once, so "Cambiar categoría" goes away (and Enter in the
+  // note saves instead of refreshing).
+  function followChoices() {
+    const form = document.querySelector<HTMLFormElement>("[data-match-form]");
+    const data = document.getElementById("match-catalog")?.textContent;
+    if (!form || !data) return;
+    const catalog = JSON.parse(data) as MatchFormCatalog;
+    form.querySelector("[data-match-refresh]")?.remove();
+    for (const name of ["categoryId", "stageId", "zone"]) {
+      const field = form.elements.namedItem(name);
+      if (field instanceof HTMLSelectElement)
+        field.addEventListener("change", () => refillMatchForm(form, catalog));
+    }
+    refillMatchForm(form, catalog, { showOnly: true });
+  }
+
+  // Runs on the first load and after Astro client-router navigations.
+  document.addEventListener("astro:page-load", followChoices);
+</script>

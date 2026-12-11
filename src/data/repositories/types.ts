@@ -362,3 +362,102 @@ export interface PairAdminRepository {
     pair: PairWrite & { id: number; expectedResults?: number }
   ): Promise<"updated" | "conflict" | "not-editable">;
 }
+
+/** A side of a match: its pair and the pair's registry names. */
+export type MatchSideEntry = { pairId: number; name: string };
+
+/** A match of a tournament as the admin lists and edits it. */
+export type MatchAdminEntry = {
+  id: number;
+  /** Unique within the tournament. */
+  number: number;
+  categoryId: string;
+  stageId: string;
+  /** One letter or digit, or `null`. */
+  zone: string | null;
+  /** `YYYY-MM-DDTHH:MM`, Mendoza local time, or `null` when not set. */
+  scheduledAt: string | null;
+  note: string | null;
+  /** `null` is "a definir". */
+  sideA: MatchSideEntry | null;
+  sideB: MatchSideEntry | null;
+  /** The result, or `null` when the match has none (`sets` is NULL). */
+  sets: [number, number][] | null;
+  /** Bumped by every write; the result form's conflict check (issue 24). */
+  version: number;
+  /** When the panel last wrote it (UTC ISO), or `null` (imported). */
+  updatedAt: string | null;
+};
+
+/**
+ * What a form saw of the match it writes: a write holds only while the
+ * match still has all three. The version alone is not enough: the id of a
+ * deleted newest match is reused by the next insert (no AUTOINCREMENT),
+ * which starts at version 1 again.
+ */
+export type MatchGuard = {
+  expectedVersion: number;
+  expectedUpdatedAt: string | null;
+  expectedNumber: number;
+};
+
+/** A match stage, in tournament order. */
+export type MatchStage = { id: string; name: string; sortOrder: number };
+
+/** A pair as a side select offers it, with its zone (`null`: none). */
+export type MatchPairOption = {
+  id: number;
+  categoryId: string;
+  name: string;
+  zone: string | null;
+};
+
+/**
+ * A match to write. `updatedBy` is the user's id. There is no number: a new
+ * match gets the next number of its tournament from the store, and an edit
+ * keeps it.
+ */
+export type MatchWrite = {
+  tournamentSlug: string;
+  categoryId: string;
+  stageId: string;
+  zone: string | null;
+  scheduledAt: string;
+  sideA: number | null;
+  sideB: number | null;
+  note: string | null;
+  updatedBy: string;
+};
+
+/**
+ * The matches of a tournament as the admin creates, edits and deletes them.
+ * Every write sets `updated_by` and `updated_at` and bumps `version`. The
+ * writes are guarded in the store: a tournament that finished, or a match
+ * that is not in it or changed since it was read (another `version`), is
+ * not changed (`"not-editable"`), and a write the store's own rules refuse
+ * (a side of another category) is `"conflict"`,
+ * never a raw error. A match with a result is never deleted.
+ */
+export interface MatchAdminRepository {
+  /** Every match of the tournament with its side names, by date and number. */
+  list(tournamentSlug: string): Promise<MatchAdminEntry[]>;
+  /** How many matches the tournament has, and how many have no result. */
+  counts(
+    tournamentSlug: string
+  ): Promise<{ total: number; withoutResult: number }>;
+  /** Every stage, in tournament order. */
+  stages(): Promise<MatchStage[]>;
+  /** The tournament's pairs with their names, for the side selects. */
+  pairOptions(tournamentSlug: string): Promise<MatchPairOption[]>;
+  create(
+    match: MatchWrite
+  ): Promise<{ created: number } | "conflict" | "not-editable">;
+  /** Changes the match `id` while it still is what the form saw. */
+  update(
+    match: MatchWrite & { id: number } & MatchGuard
+  ): Promise<"updated" | "conflict" | "not-editable">;
+  /** Deletes the match `id` while it has no result and is what the form saw. */
+  delete(
+    match: { tournamentSlug: string; id: number } & MatchGuard
+  ): Promise<"deleted" | "not-deletable">;
+}

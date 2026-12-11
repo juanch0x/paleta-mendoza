@@ -1,0 +1,164 @@
+import type {
+  MatchAdminEntry,
+  MatchAdminRepository,
+  MatchGuard,
+  MatchPairOption,
+  MatchStage,
+} from "../data/repositories/types";
+
+// An in-memory matches store for handler tests: it records every call, can
+// fail like a lost connection, can answer a write with a store refusal
+// (`conflict`) or a changed tournament (`not-editable`), and keeps the
+// version and `updated_by` as the real store does.
+
+export const FAKE_STAGES: MatchStage[] = [
+  { id: "grupo", name: "Grupo", sortOrder: 10 },
+  { id: "repechaje", name: "Repechaje", sortOrder: 20 },
+  { id: "cuartos", name: "Cuartos de final", sortOrder: 30 },
+  { id: "semifinal", name: "Semifinal", sortOrder: 40 },
+  { id: "final", name: "Final", sortOrder: 50 },
+];
+
+/** Tercera has zones A (10, 11) and B (12); Cuarta has no zones. */
+export const FAKE_MATCH_PAIRS: MatchPairOption[] = [
+  { id: 10, categoryId: "tercera", name: "Ana Díaz / Beto Paz", zone: "A" },
+  { id: 11, categoryId: "tercera", name: "Caro Sosa / Dani Gil", zone: "A" },
+  { id: 12, categoryId: "tercera", name: "Fede Luna / Gabi Mar", zone: "B" },
+  { id: 20, categoryId: "cuarta", name: "Eva Ruiz / Ana Díaz", zone: null },
+];
+
+export function fakeMatches(
+  initial: MatchAdminEntry[] = [],
+  pairs: MatchPairOption[] = FAKE_MATCH_PAIRS
+) {
+  const rows = initial.map(row => ({ ...row }));
+  const calls: string[] = [];
+  const written: { id: number; updatedBy: string }[] = [];
+  const state: {
+    fails: boolean;
+    answer?: "conflict" | "not-editable";
+    /** Added just before the next write answers, as another user would. */
+    meanwhile?: MatchAdminEntry;
+  } = { fails: false };
+  const guard = (call: string) => {
+    calls.push(call);
+    if (state.fails) throw new Error("D1_ERROR: network connection lost");
+  };
+  const forced = () => {
+    if (state.meanwhile) rows.push(state.meanwhile);
+    const answer = state.answer;
+    state.answer = undefined;
+    state.meanwhile = undefined;
+    return answer;
+  };
+  let clock = 0;
+  /** A new `updated_at` for every write, as the real store's clock. */
+  const now = () => `2026-12-11T10:00:${String(clock++).padStart(2, "0")}Z`;
+  const holds = (row: MatchAdminEntry, guard: MatchGuard) =>
+    row.version === guard.expectedVersion &&
+    row.updatedAt === guard.expectedUpdatedAt &&
+    row.number === guard.expectedNumber;
+  const side = (id: number | null) =>
+    id === null
+      ? null
+      : { pairId: id, name: pairs.find(p => p.id === id)?.name ?? "" };
+
+  const repository: MatchAdminRepository = {
+    async list(slug) {
+      guard(`list ${slug}`);
+      return rows.map(row => ({ ...row }));
+    },
+    async counts(slug) {
+      guard(`counts ${slug}`);
+      return {
+        total: rows.length,
+        withoutResult: rows.filter(row => row.sets === null).length,
+      };
+    },
+    async stages() {
+      guard("stages");
+      return FAKE_STAGES;
+    },
+    async pairOptions(slug) {
+      guard(`pairOptions ${slug}`);
+      return pairs;
+    },
+    async create(match) {
+      guard(`create ${match.tournamentSlug}`);
+      const answer = forced();
+      if (answer) return answer;
+      const id = Math.max(0, ...rows.map(row => row.id)) + 1;
+      rows.push({
+        id,
+        // The next number of the tournament, as the real store's INSERT.
+        number: Math.max(0, ...rows.map(row => row.number)) + 1,
+        categoryId: match.categoryId,
+        stageId: match.stageId,
+        zone: match.zone,
+        scheduledAt: match.scheduledAt,
+        note: match.note,
+        sideA: side(match.sideA),
+        sideB: side(match.sideB),
+        sets: null,
+        version: 1,
+        updatedAt: now(),
+      });
+      written.push({ id, updatedBy: match.updatedBy });
+      return { created: id };
+    },
+    async update(match) {
+      guard(
+        `update ${match.tournamentSlug} ${match.id} at ${match.expectedVersion}`
+      );
+      const answer = forced();
+      if (answer) return answer;
+      const row = rows.find(r => r.id === match.id);
+      if (!row || !holds(row, match)) return "not-editable";
+      Object.assign(row, {
+        categoryId: match.categoryId,
+        stageId: match.stageId,
+        zone: match.zone,
+        scheduledAt: match.scheduledAt,
+        note: match.note,
+        sideA: side(match.sideA),
+        sideB: side(match.sideB),
+        version: row.version + 1,
+        updatedAt: now(),
+      });
+      written.push({ id: row.id, updatedBy: match.updatedBy });
+      return "updated";
+    },
+    async delete(match) {
+      guard(
+        `delete ${match.tournamentSlug} ${match.id} at ${match.expectedVersion}`
+      );
+      const index = rows.findIndex(
+        r => r.id === match.id && holds(r, match) && r.sets === null
+      );
+      if (index < 0) return "not-deletable";
+      rows.splice(index, 1);
+      return "deleted";
+    },
+  };
+  return { repository, rows, calls, state, written };
+}
+
+/** A stored match for tests: Tercera, group A, both sides a definir. */
+export const storedMatch = (
+  id: number,
+  overrides: Partial<MatchAdminEntry> = {}
+): MatchAdminEntry => ({
+  id,
+  number: id,
+  categoryId: "tercera",
+  stageId: "grupo",
+  zone: "A",
+  scheduledAt: "2027-02-13T18:30",
+  note: null,
+  sideA: null,
+  sideB: null,
+  sets: null,
+  version: 1,
+  updatedAt: null,
+  ...overrides,
+});

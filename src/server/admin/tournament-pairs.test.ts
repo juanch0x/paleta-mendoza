@@ -9,6 +9,7 @@ import type {
   TournamentAdminRecord,
   TournamentAdminRepository,
 } from "../../data/repositories/types";
+import { fakeMatches } from "../../tests/fake-matches";
 import { FAKE_CATEGORIES, fakePairs, storedPair } from "../../tests/fake-pairs";
 import { PERMISSION_REASONS } from "../access/permissions";
 import {
@@ -68,6 +69,7 @@ function setup(
     tournaments,
     clubs: { list: async () => [] },
     pairs: store.repository,
+    matches: fakeMatches().repository,
     log: (message: string) => logs.push(message),
   });
   return { store, options, tournamentCalls, logs };

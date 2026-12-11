@@ -1,0 +1,1231 @@
+import { describe, expect, it } from "vitest";
+
+import { MATCH_MESSAGES } from "../../domain/match-validation";
+import type {
+  MatchAdminEntry,
+  TournamentAdminRecord,
+  TournamentAdminRepository,
+} from "../../data/repositories/types";
+import {
+  FAKE_STAGES,
+  fakeMatches,
+  storedMatch,
+} from "../../tests/fake-matches";
+import { FAKE_CATEGORIES, fakePairs } from "../../tests/fake-pairs";
+import { PERMISSION_REASONS } from "../access/permissions";
+import {
+  CONFIRM_REPEAT_FIELD,
+  deleteMatchPage,
+  editMatchPage,
+  MATCH_FAILURES,
+  matchesList,
+  matchesPage,
+  matchesSummary,
+  newMatchPage,
+  readMatchFilters,
+  REFRESH_FIELD,
+  REFRESH_VALUE,
+  type MatchActions,
+  type MatchPageView,
+} from "./tournament-matches";
+import { tournamentPage, type PageResult, type Panel } from "./tournaments";
+
+const ORIGIN = "https://paleta.example.com";
+
+const admin: Panel = {
+  role: "admin",
+  user: { id: "u1", name: "Dueña", email: "owner@example.com", role: "admin" },
+};
+
+const tournament = (
+  overrides: Partial<TournamentAdminRecord> = {}
+): TournamentAdminRecord => ({
+  slug: "t",
+  name: "Torneo",
+  clubId: "regatas",
+  clubName: "Regatas",
+  status: "draft",
+  scoring: { bestOf: 3, targets: [12, 12, 7] },
+  hasResults: false,
+  ...overrides,
+});
+
+const ANA_BETO = { pairId: 10, name: "Ana Díaz / Beto Paz" };
+const CARO_DANI = { pairId: 11, name: "Caro Sosa / Dani Gil" };
+
+/** Two days: Saturday (Tercera, one with a result) and Sunday (Cuarta). */
+const FIXTURE: MatchAdminEntry[] = [
+  storedMatch(1, { scheduledAt: "2027-02-13T20:00" }),
+  storedMatch(2, {
+    scheduledAt: "2027-02-13T18:30",
+    sideA: ANA_BETO,
+    sideB: CARO_DANI,
+    sets: [
+      [12, 8],
+      [12, 10],
+    ],
+  }),
+  storedMatch(3, {
+    categoryId: "cuarta",
+    stageId: "semifinal",
+    zone: null,
+    scheduledAt: "2027-02-14T10:00",
+  }),
+];
+
+function setup(
+  matches: MatchAdminEntry[] = FIXTURE,
+  record: TournamentAdminRecord = tournament()
+) {
+  const store = fakeMatches(matches);
+  const pairs = fakePairs();
+  const tournaments = {
+    async get(slug: string) {
+      return slug === record.slug ? record : undefined;
+    },
+  } as TournamentAdminRepository;
+  const logs: string[] = [];
+  const options = (request: Request, matchId?: string) => ({
+    panel: admin,
+    request,
+    slug: "t",
+    matchId,
+    tournaments,
+    clubs: { list: async () => [] },
+    pairs: pairs.repository,
+    matches: store.repository,
+    today: "2027-02-10",
+    log: (message: string) => logs.push(message),
+  });
+  return { store, pairs, options, logs };
+}
+
+const get = (path: string) => new Request(`${ORIGIN}${path}`);
+const post = (path: string, fields: Record<string, string>) =>
+  new Request(`${ORIGIN}${path}`, {
+    method: "POST",
+    body: new URLSearchParams(fields),
+  });
+const writes = (calls: string[]) =>
+  calls.filter(call => /^(create|update|delete)/.test(call));
+
+const ENABLED: MatchActions = {
+  add: { state: "enabled" },
+  edit: { state: "enabled" },
+};
+
+const listOf = (filters: string, matches = FIXTURE, record = tournament()) =>
+  matchesList(
+    record,
+    matches,
+    FAKE_CATEGORIES,
+    FAKE_STAGES,
+    readMatchFilters(new URLSearchParams(filters)),
+    ENABLED
+  );
+
+function formOf(result: PageResult<MatchPageView>) {
+  if (result.kind !== "render" || !("step" in result.view))
+    throw new Error(`expected a match page, got ${JSON.stringify(result)}`);
+  if (result.view.step !== "form") throw new Error("expected the form");
+  return result.view;
+}
+
+/** The hidden fields of what a form saw of its match. */
+const seenFields = (version: number, number: number, updatedAt = "") => ({
+  seenVersion: String(version),
+  seenUpdatedAt: updatedAt,
+  seenNumber: String(number),
+});
+
+/** A new Tercera match in zone B; today is 2027-02-10 in these tests. */
+const matchFields = (overrides: Record<string, string> = {}) => ({
+  categoryId: "tercera",
+  stageId: "grupo",
+  zone: "B",
+  scheduledAt: "2027-02-13T21:30",
+  sideA: "",
+  sideB: "",
+  note: "",
+  ...overrides,
+});
+
+describe("matchesSummary", () => {
+  it("shows the total and how many have no result", () => {
+    expect(matchesSummary("t", { total: 21, withoutResult: 5 })).toEqual({
+      href: "/admin/torneos/t/partidos",
+      countLabel: "21 · 5 sin resultado",
+    });
+    expect(matchesSummary("t", { total: 3, withoutResult: 0 }).countLabel).toBe(
+      "3 · todos con resultado"
+    );
+    expect(matchesSummary("t", { total: 0, withoutResult: 0 }).countLabel).toBe(
+      "sin partidos"
+    );
+  });
+});
+
+describe("the tournament screen (summary)", () => {
+  it("shows the Partidos row from the counts only, reading no match", async () => {
+    const { store, options } = setup();
+
+    const result = await tournamentPage(options(get("/admin/torneos/t")));
+
+    if (result.kind !== "render" || "failure" in result.view)
+      throw new Error("expected the screen");
+    expect(result.view.matches).toEqual({
+      href: "/admin/torneos/t/partidos",
+      countLabel: "3 · 2 sin resultado",
+    });
+    expect(store.calls).toEqual(["counts t"]);
+  });
+});
+
+describe("matchesList", () => {
+  it("lists every match by day and time, grouped by day", () => {
+    const list = listOf("");
+
+    expect(
+      list.groups.map(g => [g.heading, g.rows.map(r => [r.time, r.id])])
+    ).toEqual([
+      [
+        "Sábado 13 de febrero",
+        [
+          ["18:30", 2],
+          ["20:00", 1],
+        ],
+      ],
+      ["Domingo 14 de febrero", [["10:00", 3]]],
+    ]);
+    expect(list.groups[0].rows[0]).toMatchObject({
+      anchor: "partido-2",
+      where: "Tercera · Zona A",
+      sideA: "Ana Díaz / Beto Paz",
+      sideB: "Caro Sosa / Dani Gil",
+      result: "12-8, 12-10",
+      edit: { kind: "link", href: "/admin/torneos/t/partidos/2" },
+    });
+    expect(list.groups[0].rows[1]).toMatchObject({
+      sideA: "A definir",
+      sideB: "A definir",
+    });
+    expect(list.groups[1].rows[0].where).toBe("Cuarta · Semifinal");
+  });
+
+  it("offers the days and categories with matches, and the three states, all selected by default", () => {
+    const list = listOf("");
+
+    expect(
+      list.filterGroups.map(g => [
+        g.name,
+        g.buttons.map(b => `${b.selected ? "*" : ""}${b.label}`),
+      ])
+    ).toEqual([
+      ["Día", ["*Todos", "Sábado 13/2", "Domingo 14/2"]],
+      ["Categoría", ["*Todas", "Tercera", "Cuarta"]],
+      ["Estado", ["*Todos", "Sin resultado", "Con resultado"]],
+    ]);
+    expect(list.filtered).toBe(false);
+  });
+
+  it("combines Día, Categoría and Estado from the URL, and each button keeps the others", () => {
+    const list = listOf(
+      "dia=2027-02-13&categoria=tercera&estado=sin-resultado"
+    );
+
+    expect(list.groups.flatMap(g => g.rows.map(r => r.id))).toEqual([1]);
+    expect(list.filtered).toBe(true);
+    const [day, category, status] = list.filterGroups;
+    expect(day.buttons.find(b => b.selected)?.label).toBe("Sábado 13/2");
+    expect(day.buttons[0].href).toBe(
+      "/admin/torneos/t/partidos?categoria=tercera&estado=sin-resultado"
+    );
+    expect(category.buttons.find(b => b.label === "Cuarta")?.href).toBe(
+      "/admin/torneos/t/partidos?dia=2027-02-13&categoria=cuarta&estado=sin-resultado"
+    );
+    expect(status.buttons.find(b => b.label === "Con resultado")?.href).toBe(
+      "/admin/torneos/t/partidos?dia=2027-02-13&categoria=tercera&estado=con-resultado"
+    );
+  });
+
+  it("carries the filters on Agregar partido and on each Editar", () => {
+    const list = listOf("categoria=tercera&estado=sin-resultado");
+
+    expect(list.add).toEqual({
+      kind: "link",
+      href: "/admin/torneos/t/partidos/nuevo?categoria=tercera&estado=sin-resultado",
+    });
+    expect(list.groups[0].rows[0].edit).toEqual({
+      kind: "link",
+      href: "/admin/torneos/t/partidos/1?categoria=tercera&estado=sin-resultado",
+    });
+  });
+
+  it("shows only the matches with a result under Con resultado", () => {
+    expect(
+      listOf("estado=con-resultado").groups.flatMap(g => g.rows.map(r => r.id))
+    ).toEqual([2]);
+  });
+
+  it("finds nothing for filters with no match, with a link to clear them", () => {
+    const list = listOf("dia=2027-02-14&categoria=tercera");
+
+    expect(list.groups).toEqual([]);
+    expect(list.filtered).toBe(true);
+    expect(list.clearHref).toBe("/admin/torneos/t/partidos");
+  });
+
+  it("ignores a malformed filter", () => {
+    expect(
+      readMatchFilters(
+        new URLSearchParams("dia=2027-02-30&categoria=../x&estado=todo")
+      )
+    ).toEqual({});
+  });
+
+  it("ignores a day or category with no match in the tournament, showing Todos / Todas selected", () => {
+    const list = listOf(
+      "dia=2027-03-01&categoria=primera&estado=sin-resultado"
+    );
+
+    expect(list.groups.flatMap(g => g.rows.map(r => r.id))).toEqual([1, 3]);
+    const [day, category] = list.filterGroups;
+    expect(day.buttons[0]).toMatchObject({ label: "Todos", selected: true });
+    expect(category.buttons[0]).toMatchObject({
+      label: "Todas",
+      selected: true,
+    });
+    expect(list.add).toEqual({
+      kind: "link",
+      href: "/admin/torneos/t/partidos/nuevo?estado=sin-resultado",
+    });
+  });
+
+  it("gives a finished tournament no Agregar partido and no Editar", () => {
+    const list = listOf("", FIXTURE, tournament({ status: "finished" }));
+
+    expect(list.add).toEqual({ kind: "none" });
+    expect(list.groups.flatMap(g => g.rows.map(r => r.edit.kind))).toEqual([
+      "none",
+      "none",
+      "none",
+    ]);
+  });
+
+  it("puts matches without a date last, under Sin fecha", () => {
+    const list = listOf("", [
+      storedMatch(5, { scheduledAt: null }),
+      storedMatch(6),
+    ]);
+    expect(list.groups.map(g => g.heading)).toEqual([
+      "Sábado 13 de febrero",
+      "Sin fecha",
+    ]);
+    expect(list.groups[1].rows[0].time).toBe("Sin hora");
+  });
+});
+
+describe("matchesPage", () => {
+  it("reads the matches once, with the categories and stages for their names", async () => {
+    const { store, pairs, options } = setup();
+
+    const result = await matchesPage(
+      options(get("/admin/torneos/t/partidos?partido=guardado"))
+    );
+
+    expect(result).toMatchObject({ kind: "render", status: 200 });
+    if (result.kind !== "render" || "failure" in result.view)
+      throw new Error("expected the list");
+    expect(result.view.notice).toBe("saved");
+    expect(result.view.list.total).toBe(3);
+    expect(store.calls).toEqual(["list t", "stages"]);
+    expect(pairs.calls).toEqual(["categories"]);
+  });
+
+  it("says why a saved match shows without some filters", async () => {
+    const { options } = setup();
+
+    const result = await matchesPage(
+      options(
+        get(
+          "/admin/torneos/t/partidos?partido=guardado&fuera=dia%2Ccategoria&cual=3"
+        )
+      )
+    );
+
+    if (result.kind !== "render" || "failure" in result.view)
+      throw new Error("expected the list");
+    expect(result.view.moved).toEqual([
+      "El partido pasó al domingo 14 de febrero.",
+      "Se guardó en Cuarta.",
+      "Para mostrártelo, se quitaron esos filtros.",
+    ]);
+  });
+
+  it("shows a finished tournament's lock once at the top", async () => {
+    const { options } = setup(FIXTURE, tournament({ status: "finished" }));
+
+    const result = await matchesPage(options(get("/admin/torneos/t/partidos")));
+
+    if (result.kind !== "render" || "failure" in result.view)
+      throw new Error("expected the list");
+    expect(result.view.lockNotice).toBe(PERMISSION_REASONS.finished);
+  });
+
+  it("answers 503 with a way to retry when the matches cannot be read", async () => {
+    const { store, options, logs } = setup();
+    store.state.fails = true;
+
+    await expect(
+      matchesPage(options(get("/admin/torneos/t/partidos")))
+    ).resolves.toEqual({
+      kind: "render",
+      status: 503,
+      view: { failure: "load" },
+    });
+    expect(logs.join("")).not.toContain("network");
+  });
+
+  it("answers 404 for an unknown tournament", async () => {
+    const { options } = setup();
+    await expect(
+      matchesPage({ ...options(get("/admin/torneos/x/partidos")), slug: "x" })
+    ).resolves.toEqual({ kind: "not-found" });
+  });
+});
+
+describe("newMatchPage", () => {
+  const NEW = "/admin/torneos/t/partidos/nuevo";
+
+  it("opens one screen with the filtered category and day (time still to choose), and no number", async () => {
+    const { options } = setup();
+
+    const view = formOf(
+      await newMatchPage(
+        options(get(`${NEW}?dia=2027-02-14&categoria=tercera`))
+      )
+    );
+
+    expect(view.mode).toBe("new");
+    expect(view.values).toEqual({
+      categoryId: "tercera",
+      stageId: "",
+      zone: "",
+      scheduledAt: "2027-02-14T00:00",
+      sideA: "",
+      sideB: "",
+      note: "",
+    });
+    expect(view.values).not.toHaveProperty("number");
+    expect(view.dayFromFilter).toBe(true);
+    expect(view.categories.map(c => c.value)).toEqual(
+      FAKE_CATEGORIES.map(c => c.id)
+    );
+    expect(view.zones).toEqual([
+      { value: "A", label: "Zona A" },
+      { value: "B", label: "Zona B" },
+    ]);
+    expect(view.showZone).toBe(true);
+    expect(view.sides.map(s => s.value)).toEqual(["", "10", "11", "12"]);
+    expect(view.catalog.categories.tercera.zones).toEqual(["A", "B"]);
+    expect(view.catalog.categories.cuarta).toEqual({
+      zones: [],
+      pairs: [{ value: "20", label: "Eva Ruiz / Ana Díaz", zone: null }],
+    });
+    expect(view.back).toBe(
+      "/admin/torneos/t/partidos?dia=2027-02-14&categoria=tercera"
+    );
+  });
+
+  it("opens with no category chosen when no category filter is on, and no date without a day filter", async () => {
+    const { options } = setup();
+
+    const view = formOf(
+      await newMatchPage(options(get(`${NEW}?estado=sin-resultado`)))
+    );
+
+    expect(view.values).toMatchObject({ categoryId: "", scheduledAt: "" });
+    expect(view.dayFromFilter).toBeUndefined();
+    expect(view.sides).toEqual([{ value: "", label: "A definir" }]);
+    expect(view.showZone).toBe(false);
+  });
+
+  it("refreshes the form for another category on «Cambiar categoría», writing nothing", async () => {
+    const { store, options } = setup();
+
+    const result = await newMatchPage(
+      options(
+        post(NEW, {
+          ...matchFields({ categoryId: "cuarta", sideA: "10" }),
+          [REFRESH_FIELD]: REFRESH_VALUE,
+        })
+      )
+    );
+
+    expect(result).toMatchObject({ kind: "render", status: 200 });
+    const view = formOf(result);
+    expect(view.errors).toEqual([]);
+    expect(view.showZone).toBe(false);
+    expect(view.zones).toEqual([]);
+    expect(view.sides.map(s => s.value)).toEqual(["", "10", "20"]);
+    expect(writes(store.calls)).toEqual([]);
+  });
+
+  it("offers only the pairs of the chosen zone for a group match, and hides the zone for another stage", async () => {
+    const { options } = setup();
+    const refresh = async (fields: Record<string, string>) =>
+      formOf(
+        await newMatchPage(
+          options(
+            post(NEW, {
+              ...matchFields(fields),
+              [REFRESH_FIELD]: REFRESH_VALUE,
+            })
+          )
+        )
+      );
+
+    expect((await refresh({ zone: "A" })).sides.map(s => s.value)).toEqual([
+      "",
+      "10",
+      "11",
+    ]);
+    const other = await refresh({ stageId: "semifinal", zone: "A" });
+    expect(other.showZone).toBe(false);
+    expect(other.sides.map(s => s.value)).toEqual(["", "10", "11", "12"]);
+  });
+
+  it("creates a match with the next number and goes back to the filtered list at it", async () => {
+    const { store, options } = setup();
+
+    const result = await newMatchPage(
+      options(post(`${NEW}?categoria=tercera`, matchFields()))
+    );
+
+    expect(result).toEqual({
+      kind: "redirect",
+      location:
+        "/admin/torneos/t/partidos?categoria=tercera&partido=agregado#partido-4",
+    });
+    expect(store.rows.at(-1)).toMatchObject({
+      number: 4,
+      zone: "B",
+      scheduledAt: "2027-02-13T21:30",
+      sideA: null,
+      sideB: null,
+      version: 1,
+    });
+    expect(store.written).toEqual([{ id: 4, updatedBy: "u1" }]);
+  });
+
+  it("stores no zone for a match that is not of the group stage", async () => {
+    const { store, options } = setup();
+
+    await newMatchPage(
+      options(post(NEW, matchFields({ stageId: "semifinal", zone: "B" })))
+    );
+
+    expect(store.rows.at(-1)).toMatchObject({
+      stageId: "semifinal",
+      zone: null,
+    });
+  });
+
+  it("drops the filters a new match falls outside of", async () => {
+    const { options } = setup();
+    const path = `${NEW}?dia=2027-02-14&categoria=tercera&estado=con-resultado`;
+
+    const result = await newMatchPage(
+      options(post(path, matchFields({ scheduledAt: "2027-02-13T21:30" })))
+    );
+
+    expect(result).toEqual({
+      kind: "redirect",
+      location:
+        "/admin/torneos/t/partidos?categoria=tercera&partido=agregado&fuera=dia%2Cestado&cual=4#partido-4",
+    });
+  });
+
+  it("asks for the time when the filter's day is saved untouched at 00:00", async () => {
+    const { store, options } = setup();
+    const path = `${NEW}?dia=2027-02-14`;
+
+    const result = await newMatchPage(
+      options(post(path, matchFields({ scheduledAt: "2027-02-14T00:00" })))
+    );
+
+    expect(result).toMatchObject({ kind: "render", status: 422 });
+    expect(formOf(result).errors).toEqual([
+      { field: "scheduledAt", message: MATCH_MESSAGES.timeRequired },
+    ]);
+    expect(writes(store.calls)).toEqual([]);
+    await expect(
+      newMatchPage(
+        options(post(path, matchFields({ scheduledAt: "2027-02-14T09:00" })))
+      )
+    ).resolves.toMatchObject({ kind: "redirect" });
+  });
+
+  it.each([
+    [
+      "a side from another category",
+      { sideA: "20" },
+      "sideA",
+      MATCH_MESSAGES.sideWrongCategory("Tercera"),
+    ],
+    [
+      "a side from another zone",
+      { sideA: "10" },
+      "sideA",
+      MATCH_MESSAGES.sideWrongZone("B"),
+    ],
+    [
+      "the same pair on both sides",
+      { zone: "A", sideA: "10", sideB: "10" },
+      "sideB",
+      MATCH_MESSAGES.sameSides,
+    ],
+    [
+      "a group match with no zone",
+      { zone: "" },
+      "zone",
+      MATCH_MESSAGES.zoneRequired,
+    ],
+    [
+      "a zone the category does not have",
+      { zone: "C" },
+      "zone",
+      MATCH_MESSAGES.zoneUnknown("Tercera"),
+    ],
+    [
+      "a group match in a category without zones",
+      { categoryId: "cuarta", zone: "" },
+      "stageId",
+      MATCH_MESSAGES.groupWithoutZones("Cuarta"),
+    ],
+    [
+      "an impossible date",
+      { scheduledAt: "2027-02-30T10:00" },
+      "scheduledAt",
+      MATCH_MESSAGES.scheduledAtInvalid,
+    ],
+    [
+      "a past day",
+      { scheduledAt: "2027-02-09T21:30" },
+      "scheduledAt",
+      MATCH_MESSAGES.scheduledAtPast,
+    ],
+  ] as const)(
+    "refuses %s next to its field, keeping what was typed, and writes nothing",
+    async (_name, overrides, field, message) => {
+      const { store, options } = setup();
+      const fields = matchFields(overrides);
+
+      const result = await newMatchPage(options(post(NEW, fields)));
+
+      expect(result).toMatchObject({ kind: "render", status: 422 });
+      const view = formOf(result);
+      expect(view.errors).toEqual([{ field, message }]);
+      expect(view.values).toEqual(fields);
+      expect(writes(store.calls)).toEqual([]);
+    }
+  );
+
+  it("links a group match in a category without zones to that category's pairs", async () => {
+    const { options } = setup();
+
+    const view = formOf(
+      await newMatchPage(
+        options(post(NEW, matchFields({ categoryId: "cuarta", zone: "" })))
+      )
+    );
+
+    expect(view.errors).toEqual([
+      {
+        field: "stageId",
+        message:
+          "Las parejas de Cuarta no tienen zona. Si juegan en un solo grupo, poneles la zona A en Parejas; si no, elegí otra etapa.",
+      },
+    ]);
+    expect(view.zonesHref).toEqual({
+      href: "/admin/torneos/t/cuarta",
+      categoryName: "Cuarta",
+    });
+    expect(
+      formOf(
+        await newMatchPage(
+          options(
+            post(NEW, {
+              ...matchFields(),
+              [REFRESH_FIELD]: REFRESH_VALUE,
+            })
+          )
+        )
+      ).zonesHref
+    ).toBeUndefined();
+  });
+
+  it("accepts today, at any hour, in Mendoza", async () => {
+    const { options } = setup();
+
+    await expect(
+      newMatchPage(
+        options(post(NEW, matchFields({ scheduledAt: "2027-02-10T08:00" })))
+      )
+    ).resolves.toMatchObject({ kind: "redirect" });
+  });
+
+  it("names a chosen pair of another category in the side select, next to its error", async () => {
+    const { options } = setup();
+
+    const view = formOf(
+      await newMatchPage(options(post(NEW, matchFields({ sideA: "20" }))))
+    );
+
+    expect(view.sides).toContainEqual({
+      value: "20",
+      label: "Eva Ruiz / Ana Díaz (Cuarta)",
+    });
+  });
+
+  describe("the same pairing twice", () => {
+    // Match 2 is Ana Díaz / Beto Paz vs Caro Sosa / Dani Gil, Tercera, Grupo A.
+    const repeated = (overrides: Record<string, string> = {}) =>
+      matchFields({ zone: "A", sideA: "11", sideB: "10", ...overrides });
+
+    it("asks to confirm first, in either order, writing nothing", async () => {
+      const { store, options } = setup();
+
+      const result = await newMatchPage(options(post(NEW, repeated())));
+
+      expect(result).toMatchObject({ kind: "render", status: 409 });
+      const view = formOf(result);
+      expect(view.confirmRepeat).toEqual({
+        matchId: 2,
+        warning:
+          "Ya hay un Ana Díaz / Beto Paz vs Caro Sosa / Dani Gil en Grupo A. ¿Lo agregás igual?",
+      });
+      expect(view.values).toEqual(repeated());
+      expect(view.errors).toEqual([]);
+      expect(writes(store.calls)).toEqual([]);
+    });
+
+    it("adds it once confirmed", async () => {
+      const { store, options } = setup();
+
+      const result = await newMatchPage(
+        options(post(NEW, { ...repeated(), [CONFIRM_REPEAT_FIELD]: "2" }))
+      );
+
+      expect(result).toMatchObject({ kind: "redirect" });
+      expect(store.rows).toHaveLength(4);
+    });
+
+    it("asks again when the confirmation was for another match", async () => {
+      const { options } = setup();
+
+      const result = await newMatchPage(
+        options(post(NEW, { ...repeated(), [CONFIRM_REPEAT_FIELD]: "1" }))
+      );
+
+      expect(formOf(result).confirmRepeat?.matchId).toBe(2);
+    });
+
+    it("asks nothing in another stage, or with a side a definir", async () => {
+      const cases: Record<string, string>[] = [
+        { stageId: "semifinal", zone: "" },
+        { sideB: "" },
+      ];
+      for (const overrides of cases) {
+        const { options } = setup();
+        await expect(
+          newMatchPage(options(post(NEW, repeated(overrides))))
+        ).resolves.toMatchObject({ kind: "redirect" });
+      }
+    });
+  });
+
+  it("shows the plain message when a pair changed category meanwhile", async () => {
+    const { store, options } = setup();
+    store.state.answer = "conflict";
+    // Pair 12 moved to Cuarta after the form's read.
+    const read = store.repository.pairOptions;
+    let reads = 0;
+    store.repository.pairOptions = async slug => {
+      const moved = reads++ > 0;
+      return (await read(slug)).map(pair =>
+        moved && pair.id === 12 ? { ...pair, categoryId: "cuarta" } : pair
+      );
+    };
+
+    const result = await newMatchPage(
+      options(post(NEW, matchFields({ sideA: "12" })))
+    );
+
+    expect(result).toMatchObject({ kind: "render", status: 409 });
+    // Zone B had only that pair, so it is gone from Tercera too.
+    expect(formOf(result).errors).toEqual([
+      { field: "zone", message: MATCH_MESSAGES.zoneUnknown("Tercera") },
+      { field: "sideA", message: MATCH_MESSAGES.sideWrongCategory("Tercera") },
+    ]);
+  });
+
+  it("shows the generic message for a store refusal the checks cannot name", async () => {
+    const { store, options } = setup();
+    store.state.answer = "conflict";
+
+    const view = formOf(await newMatchPage(options(post(NEW, matchFields()))));
+    expect(view.errors).toEqual([]);
+    expect(view.failure).toBe("conflict");
+  });
+
+  it("keeps the form after a lost connection on save, logging no detail", async () => {
+    const { store, options, logs } = setup();
+    store.repository.create = async () => {
+      throw new Error("D1_ERROR: network connection lost");
+    };
+
+    const result = await newMatchPage(options(post(NEW, matchFields())));
+
+    expect(result).toMatchObject({ kind: "render", status: 503 });
+    expect(formOf(result)).toMatchObject({
+      failure: "save",
+      values: matchFields(),
+    });
+    expect(logs).toEqual(["Tournaments admin: add match failed (Error)."]);
+  });
+
+  it("says the tournament changed when it finished between the check and the write", async () => {
+    const { store, options } = setup();
+    store.state.answer = "not-editable";
+
+    const view = formOf(await newMatchPage(options(post(NEW, matchFields()))));
+    expect(view.failure).toBe("changed");
+  });
+
+  it("refuses a finished tournament with its reason, reading no match", async () => {
+    const { store, options } = setup(
+      FIXTURE,
+      tournament({ status: "finished" })
+    );
+
+    const result = await newMatchPage(options(post(NEW, matchFields())));
+
+    expect(result).toMatchObject({
+      kind: "render",
+      status: 409,
+      view: { refused: PERMISSION_REASONS.finished },
+    });
+    expect(store.calls).toEqual([]);
+  });
+});
+
+describe("editMatchPage", () => {
+  const PATH = "/admin/torneos/t/partidos/1?dia=2027-02-13";
+  /** Match 1 as stored, posted back. */
+  const match1 = (overrides: Record<string, string> = {}) => ({
+    ...matchFields({ zone: "A", scheduledAt: "2027-02-13T20:00" }),
+    ...seenFields(1, 1),
+    ...overrides,
+  });
+
+  it("shows the stored match, its number outside the form, and a delete link that keeps the filters", async () => {
+    const { options } = setup();
+
+    const view = formOf(await editMatchPage(options(get(PATH), "1")));
+
+    expect(view.values).toEqual({
+      categoryId: "tercera",
+      stageId: "grupo",
+      zone: "A",
+      scheduledAt: "2027-02-13T20:00",
+      sideA: "",
+      sideB: "",
+      note: "",
+    });
+    expect(view.number).toBe(1);
+    expect(view.seen).toEqual({ version: 1, updatedAt: "", number: 1 });
+    expect(view.sides.map(s => s.value)).toEqual(["", "10", "11"]);
+    expect(view.delete).toEqual({
+      kind: "link",
+      href: "/admin/torneos/t/partidos/1/borrar?dia=2027-02-13",
+    });
+    expect(view.back).toBe("/admin/torneos/t/partidos?dia=2027-02-13");
+  });
+
+  it("assigns a pair to each side later, bumping the version and recording who", async () => {
+    const { store, options } = setup([
+      storedMatch(1, { scheduledAt: "2027-02-13T20:00" }),
+    ]);
+
+    const result = await editMatchPage(
+      options(post(PATH, match1({ sideA: "10", sideB: "11" })), "1")
+    );
+
+    expect(result).toEqual({
+      kind: "redirect",
+      location:
+        "/admin/torneos/t/partidos?dia=2027-02-13&partido=guardado#partido-1",
+    });
+    expect(store.calls).toContain("update t 1 at 1");
+    expect(store.rows[0]).toMatchObject({
+      number: 1,
+      sideA: ANA_BETO,
+      sideB: CARO_DANI,
+      version: 2,
+    });
+    expect(store.written).toEqual([{ id: 1, updatedBy: "u1" }]);
+  });
+
+  it("moves a match to another day when its date changes, and the list reorders", async () => {
+    const { store, options } = setup();
+
+    await editMatchPage(
+      options(post(PATH, match1({ scheduledAt: "2027-02-14T09:00" })), "1")
+    );
+
+    const list = listOf("", store.rows);
+    expect(list.groups.map(g => [g.heading, g.rows.map(r => r.id)])).toEqual([
+      ["Sábado 13 de febrero", [2]],
+      ["Domingo 14 de febrero", [1, 3]],
+    ]);
+  });
+
+  it("edits a past match's other fields, keeping its date, but refuses moving it to another past day", async () => {
+    const past = storedMatch(1, { scheduledAt: "2027-02-01T20:00" });
+
+    const kept = setup([past]);
+    await expect(
+      editMatchPage(
+        kept.options(
+          post(
+            PATH,
+            match1({ scheduledAt: "2027-02-01T20:00", note: "Cancha 3" })
+          ),
+          "1"
+        )
+      )
+    ).resolves.toMatchObject({ kind: "redirect" });
+    expect(kept.store.rows[0].note).toBe("Cancha 3");
+
+    const moved = setup([past]);
+    const result = await editMatchPage(
+      moved.options(
+        post(PATH, match1({ scheduledAt: "2027-02-02T20:00" })),
+        "1"
+      )
+    );
+    expect(formOf(result).errors).toEqual([
+      { field: "scheduledAt", message: MATCH_MESSAGES.scheduledAtPast },
+    ]);
+    expect(writes(moved.store.calls)).toEqual([]);
+  });
+
+  it("drops the Día filter when the match moves to another day, saying where it went", async () => {
+    const { options } = setup();
+    const path =
+      "/admin/torneos/t/partidos/1?dia=2027-02-13&estado=sin-resultado";
+
+    const result = await editMatchPage(
+      options(post(path, match1({ scheduledAt: "2027-02-14T20:00" })), "1")
+    );
+
+    expect(result).toEqual({
+      kind: "redirect",
+      location:
+        "/admin/torneos/t/partidos?estado=sin-resultado&partido=guardado&fuera=dia&cual=1#partido-1",
+    });
+  });
+
+  it("drops the Categoría filter when the match changes category", async () => {
+    const { options } = setup();
+    const path = "/admin/torneos/t/partidos/1?dia=2027-02-13&categoria=tercera";
+
+    const result = await editMatchPage(
+      options(
+        post(
+          path,
+          match1({ categoryId: "cuarta", stageId: "semifinal", zone: "" })
+        ),
+        "1"
+      )
+    );
+
+    expect(result).toEqual({
+      kind: "redirect",
+      location:
+        "/admin/torneos/t/partidos?dia=2027-02-13&partido=guardado&fuera=categoria&cual=1#partido-1",
+    });
+  });
+
+  it("refreshes for another category without checking or writing, even from a stale form", async () => {
+    const { store, options } = setup();
+
+    const result = await editMatchPage(
+      options(
+        post(PATH, {
+          ...match1({ categoryId: "cuarta" }),
+          ...seenFields(0, 1),
+          [REFRESH_FIELD]: REFRESH_VALUE,
+        }),
+        "1"
+      )
+    );
+
+    expect(result).toMatchObject({ kind: "render", status: 200 });
+    expect(formOf(result).sides.map(s => s.value)).toEqual(["", "20"]);
+    expect(writes(store.calls)).toEqual([]);
+  });
+
+  describe("the same pairing twice", () => {
+    it("asks to confirm when new sides repeat another match, then saves", async () => {
+      const { store, options } = setup();
+      const fields = match1({ sideA: "10", sideB: "11" });
+
+      const result = await editMatchPage(options(post(PATH, fields), "1"));
+
+      expect(result).toMatchObject({ kind: "render", status: 409 });
+      expect(formOf(result).confirmRepeat).toEqual({
+        matchId: 2,
+        warning:
+          "Ya hay un Ana Díaz / Beto Paz vs Caro Sosa / Dani Gil en Grupo A. ¿Lo guardás igual?",
+      });
+      expect(writes(store.calls)).toEqual([]);
+
+      await expect(
+        editMatchPage(
+          options(post(PATH, { ...fields, [CONFIRM_REPEAT_FIELD]: "2" }), "1")
+        )
+      ).resolves.toMatchObject({ kind: "redirect" });
+      expect(store.rows[0]).toMatchObject({
+        sideA: ANA_BETO,
+        sideB: CARO_DANI,
+      });
+    });
+
+    it("asks nothing when the sides stay as they are", async () => {
+      const { options } = setup([
+        ...FIXTURE,
+        storedMatch(4, { sideA: ANA_BETO, sideB: CARO_DANI }),
+      ]);
+
+      await expect(
+        editMatchPage(
+          options(
+            post("/admin/torneos/t/partidos/4", {
+              ...matchFields({ zone: "A", scheduledAt: "2027-02-13T22:00" }),
+              sideA: "10",
+              sideB: "11",
+              ...seenFields(1, 4),
+            }),
+            "4"
+          )
+        )
+      ).resolves.toMatchObject({ kind: "redirect" });
+    });
+  });
+
+  it("writes nothing when the match changed since the form was opened", async () => {
+    const { store, options } = setup();
+
+    const result = await editMatchPage(
+      options(post(PATH, match1(seenFields(0, 1))), "1")
+    );
+
+    expect(result).toMatchObject({ kind: "render", status: 409 });
+    expect(formOf(result).failure).toBe("changed");
+    expect(writes(store.calls)).toEqual([]);
+  });
+
+  describe("a match with a result", () => {
+    const path = "/admin/torneos/t/partidos/2";
+    const saving = (overrides: Record<string, string>) =>
+      post(path, {
+        ...matchFields({ zone: "A", scheduledAt: "2027-02-13T18:30" }),
+        sideA: "10",
+        sideB: "11",
+        ...seenFields(1, 2),
+        ...overrides,
+      });
+
+    it("shows its category and sides fixed with the reason, and its delete disabled", async () => {
+      const { options } = setup();
+
+      const view = formOf(await editMatchPage(options(get(path), "2")));
+
+      expect(view.result).toBe("12-8, 12-10");
+      expect(view.locked).toEqual({
+        reason: MATCH_MESSAGES.sidesLocked,
+        categoryId: "tercera",
+        categoryName: "Tercera",
+        sideA: { value: "10", label: "Ana Díaz / Beto Paz" },
+        sideB: { value: "11", label: "Caro Sosa / Dani Gil" },
+      });
+      expect(view.delete).toEqual({
+        kind: "disabled",
+        reason: PERMISSION_REASONS.matchHasResult,
+      });
+    });
+
+    it("saves other edits with the same sides", async () => {
+      const { store, options } = setup();
+
+      const result = await editMatchPage(
+        options(
+          saving({ scheduledAt: "2027-02-13T21:00", note: "Cancha 3" }),
+          "2"
+        )
+      );
+
+      expect(result).toMatchObject({ kind: "redirect" });
+      expect(store.rows[1]).toMatchObject({
+        scheduledAt: "2027-02-13T21:00",
+        note: "Cancha 3",
+        sideA: ANA_BETO,
+        sideB: CARO_DANI,
+      });
+    });
+
+    it.each([
+      ["swapped sides", { sideA: "11", sideB: "10" }, ["sideA", "sideB"]],
+      ["a replaced side", { sideB: "" }, ["sideB"]],
+      [
+        "a category change",
+        { categoryId: "cuarta", stageId: "semifinal", zone: "" },
+        ["categoryId"],
+      ],
+    ] as const)(
+      "refuses %s with the reason, and writes nothing",
+      async (_name, overrides, fields) => {
+        const { store, options } = setup();
+
+        const result = await editMatchPage(options(saving(overrides), "2"));
+
+        expect(result).toMatchObject({ kind: "render", status: 422 });
+        const errors = formOf(result).errors;
+        for (const field of fields)
+          expect(errors).toContainEqual({
+            field,
+            message: MATCH_MESSAGES.sidesLocked,
+          });
+        expect(writes(store.calls)).toEqual([]);
+        expect(store.rows[1]).toMatchObject({
+          categoryId: "tercera",
+          sideA: ANA_BETO,
+          sideB: CARO_DANI,
+        });
+      }
+    );
+  });
+
+  it("writes nothing from a form left open on a match whose id and number now belong to a new one", async () => {
+    // The form saw match 4; it was deleted as the newest, and the next new
+    // match got its id, its number and version 1 again: only `updated_at`
+    // tells them apart.
+    const { store, options } = setup([
+      ...FIXTURE,
+      storedMatch(4, { updatedAt: "2026-12-11T11:00:00.000Z" }),
+    ]);
+
+    const result = await editMatchPage(
+      options(
+        post("/admin/torneos/t/partidos/4", {
+          ...matchFields(),
+          ...seenFields(1, 4, "2026-12-11T10:00:00.000Z"),
+        }),
+        "4"
+      )
+    );
+    expect(result).toMatchObject({ kind: "render", status: 409 });
+    expect(formOf(result).failure).toBe("changed");
+    expect(writes(store.calls)).toEqual([]);
+    expect(MATCH_FAILURES.changed).toContain("No se guardó nada");
+  });
+
+  it("answers 404 for an unknown or malformed match id", async () => {
+    const { options } = setup();
+    for (const id of ["99", "x", "01"]) {
+      await expect(
+        editMatchPage(options(get(`/admin/torneos/t/partidos/${id}`), id))
+      ).resolves.toEqual({ kind: "not-found" });
+    }
+  });
+});
+
+describe("deleteMatchPage", () => {
+  it("asks first, then deletes a match without a result and goes back to the filtered list", async () => {
+    const { store, options } = setup();
+    const path = "/admin/torneos/t/partidos/1/borrar?estado=sin-resultado";
+
+    const confirm = await deleteMatchPage(options(get(path), "1"));
+    expect(confirm).toMatchObject({
+      kind: "render",
+      status: 200,
+      view: {
+        seen: { version: 1, updatedAt: "", number: 1 },
+        cancel: "/admin/torneos/t/partidos/1?estado=sin-resultado",
+      },
+    });
+    expect(writes(store.calls)).toEqual([]);
+
+    const result = await deleteMatchPage(
+      options(post(path, seenFields(1, 1)), "1")
+    );
+    expect(result).toEqual({
+      kind: "redirect",
+      location:
+        "/admin/torneos/t/partidos?estado=sin-resultado&partido=borrado",
+    });
+    expect(store.rows.map(r => r.id)).toEqual([2, 3]);
+  });
+
+  it("refuses a match with a result, also on a direct POST, deleting nothing", async () => {
+    const { store, options } = setup();
+    const path = "/admin/torneos/t/partidos/2/borrar";
+
+    for (const request of [get(path), post(path, seenFields(1, 2))]) {
+      const result = await deleteMatchPage(options(request, "2"));
+      expect(result).toMatchObject({
+        kind: "render",
+        status: 409,
+        view: { refused: PERMISSION_REASONS.matchHasResult },
+      });
+    }
+    expect(writes(store.calls)).toEqual([]);
+    expect(store.rows).toHaveLength(3);
+  });
+
+  it("deletes nothing when the match changed since the confirmation", async () => {
+    const { store, options } = setup();
+
+    const result = await deleteMatchPage(
+      options(post("/admin/torneos/t/partidos/1/borrar", seenFields(0, 1)), "1")
+    );
+
+    expect(result).toMatchObject({
+      kind: "render",
+      status: 409,
+      view: { failure: "notDeleted" },
+    });
+    expect(store.rows).toHaveLength(3);
+    expect(MATCH_FAILURES.notDeleted).toContain("No se borró");
+  });
+
+  it("refuses any match of a finished tournament", async () => {
+    const { store, options } = setup(
+      FIXTURE,
+      tournament({ status: "finished" })
+    );
+
+    const result = await deleteMatchPage(
+      options(post("/admin/torneos/t/partidos/1/borrar", seenFields(1, 1)), "1")
+    );
+
+    expect(result).toMatchObject({
+      kind: "render",
+      status: 409,
+      view: { refused: PERMISSION_REASONS.finished },
+    });
+    expect(writes(store.calls)).toEqual([]);
+  });
+});

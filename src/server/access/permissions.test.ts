@@ -92,6 +92,9 @@ describe("can act on tournaments", () => {
     "edit-tournament-scoring",
     "add-pair",
     "edit-pair",
+    "add-match",
+    "edit-match",
+    "delete-match",
   ] as const satisfies readonly PanelAction["type"][];
 
   it.each(["view-tournaments", "create-tournament"] as const)(
@@ -125,6 +128,69 @@ describe("can act on tournaments", () => {
     "disables %s in a finished tournament, with the reason",
     type => {
       expect(can(admin, { type }, facts("finished"))).toEqual({
+        allowed: false,
+        kind: "not-now",
+        reason: PERMISSION_REASONS.finished,
+      });
+    }
+  );
+
+  it.each([
+    ["add-match", "draft"],
+    ["add-match", "in_progress"],
+    ["edit-match", "draft"],
+    ["edit-match", "in_progress"],
+  ] as const)("lets the admin %s in a tournament in %s", (type, status) => {
+    expect(can(admin, { type }, facts(status, true))).toEqual({
+      allowed: true,
+    });
+  });
+
+  it.each(["draft", "in_progress"] as const)(
+    "lets the admin delete a match without a result in a tournament in %s",
+    status => {
+      expect(
+        can(
+          admin,
+          { type: "delete-match" },
+          { ...facts(status, true), match: { hasResult: false } }
+        )
+      ).toEqual({ allowed: true });
+    }
+  );
+
+  it("disables deleting a match with a result, with the reason", () => {
+    expect(
+      can(
+        admin,
+        { type: "delete-match" },
+        { ...facts("draft", true), match: { hasResult: true } }
+      )
+    ).toEqual({
+      allowed: false,
+      kind: "not-now",
+      reason: PERMISSION_REASONS.matchHasResult,
+    });
+  });
+
+  it("refuses deleting a match without its facts (fails closed)", () => {
+    expect(can(admin, { type: "delete-match" }, facts("draft"))).toEqual({
+      allowed: false,
+      kind: "not-now",
+      reason: PERMISSION_REASONS.unknownMatch,
+    });
+  });
+
+  it.each(["add-match", "edit-match", "delete-match"] as const)(
+    "disables %s in a finished tournament, with the reason",
+    type => {
+      expect(
+        can(
+          admin,
+          { type },
+          { ...facts("finished"), match: { hasResult: false } }
+        )
+      ).toEqual({
         allowed: false,
         kind: "not-now",
         reason: PERMISSION_REASONS.finished,
@@ -170,6 +236,9 @@ describe("can act on tournaments", () => {
     "edit-tournament-scoring",
     "add-pair",
     "edit-pair",
+    "add-match",
+    "edit-match",
+    "delete-match",
   ] as const)(
     "refuses %s without the tournament's facts (fails closed)",
     type => {
