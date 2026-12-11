@@ -54,6 +54,7 @@ describe("validateNewTournament", () => {
       "a".repeat(TOURNAMENT_NAME_MAX_LENGTH + 1),
       TOURNAMENT_MESSAGES.nameTooLong,
     ],
+    ["the slug of a fixed page", "Nuevo", TOURNAMENT_MESSAGES.nameReserved],
   ])("refuses a name that is %s", (_, name, message) => {
     expect(
       validateNewTournament({ name, clubId: "regatas", ...federation }, context)

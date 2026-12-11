@@ -38,6 +38,12 @@ export type TournamentValidation<T> =
 
 export const TOURNAMENT_NAME_MAX_LENGTH = 100;
 
+/**
+ * Slugs a tournament may not take because a fixed admin page has that URL
+ * (`/admin/torneos/nuevo` would hide the screen of a tournament "Nuevo").
+ */
+export const RESERVED_TOURNAMENT_SLUGS: readonly string[] = ["nuevo"];
+
 export const TOURNAMENT_MESSAGES = {
   nameRequired: "Escribí el nombre del torneo.",
   nameTooLong: `El nombre puede tener hasta ${TOURNAMENT_NAME_MAX_LENGTH} caracteres.`,
@@ -45,6 +51,7 @@ export const TOURNAMENT_MESSAGES = {
     "El nombre tiene que tener al menos una letra o un número.",
   nameTaken:
     "Ya existe un torneo con un nombre equivalente. Escribí un nombre distinto, por ejemplo con el año.",
+  nameReserved: "Ese nombre no se puede usar. Escribí un nombre más completo.",
   clubRequired: "Elegí el club donde se juega el torneo.",
   clubUnknown: "Ese club no está en la lista. Elegí uno de la lista.",
 } as const;
@@ -104,6 +111,8 @@ export function validateNewTournament(
   let nameMessages = nameErrors(name);
   if (!nameMessages.length) {
     if (!slug) nameMessages = [TOURNAMENT_MESSAGES.nameWithoutLetters];
+    else if (RESERVED_TOURNAMENT_SLUGS.includes(slug))
+      nameMessages = [TOURNAMENT_MESSAGES.nameReserved];
     else if (context.existingSlugs.includes(slug))
       nameMessages = [TOURNAMENT_MESSAGES.nameTaken];
   }
