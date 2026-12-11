@@ -13,6 +13,9 @@ describe("landingPathFor", () => {
 
   it.each([
     ["/admin", "/admin"],
+    // The Torneos section is open to operators, so the landing keeps the
+    // path. Until issue 21 adds the /admin/torneos routes, Astro matches the
+    // catch-all /admin/[...path], and the middleware answers 403 there.
     ["/admin/torneos/clausura-2027", "/admin/torneos/clausura-2027"],
     ["/admin/clubes", "/admin"],
     ["/admin/jugadores/agustin-flores/editar", "/admin"],
