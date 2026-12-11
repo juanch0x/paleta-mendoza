@@ -169,8 +169,8 @@ describe("panelSectionOf", () => {
 });
 
 describe("panelRouteAccess", () => {
-  const admin = { role: "admin" };
-  const operator = { role: "user" };
+  const admin = { id: "u1", role: "admin" };
+  const operator = { id: "u2", role: "user" };
   const refused = {
     allowed: false,
     kind: "never",
@@ -223,6 +223,21 @@ describe("panelRouteAccess", () => {
       panelRouteAccess(operator, ["/admin/torneos", "/admin/clubes"])
     ).toEqual(refused);
   });
+
+  it.each([
+    "/admin/torneos/x%2F..%2Fclubes",
+    "/admin/torneos/%2e%2e/clubes",
+    "/admin/torneos/./nuevo",
+    "/api/admin/torneos/x%2F..%2F..%2Fapi%2Fadmin%2Fclubes",
+  ])(
+    "refuses an operator on %s, which has a dot segment once decoded",
+    path => {
+      expect(panelSectionOf(path)).toBeUndefined();
+      expect(
+        panelRouteAccess(operator, ["/admin/torneos/[slug]", path])
+      ).toEqual(refused);
+    }
+  );
 
   it("refuses when there is no route to check", () => {
     expect(panelRouteAccess(admin, []).allowed).toBe(false);

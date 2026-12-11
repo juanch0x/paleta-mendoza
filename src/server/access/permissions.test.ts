@@ -5,11 +5,14 @@ import {
   can,
   panelRole,
   PERMISSION_REASONS,
+  type PanelAction,
   type PanelSection,
+  type PermissionContext,
+  type TournamentFacts,
 } from "./permissions";
 
-const admin = { role: "admin" };
-const operator = { role: "user" };
+const admin = { id: "u1", role: "admin" };
+const operator = { id: "u2", role: "user" };
 
 const open = (section: PanelSection) =>
   ({ type: "open-section", section }) as const;
@@ -65,14 +68,111 @@ describe("can open a panel section", () => {
   it.each(sections)(
     "never lets a user with an unknown role open %s",
     section => {
-      expect(can({ role: "superadmin" }, open(section))).toEqual({
+      expect(can({ id: "u3", role: "superadmin" }, open(section))).toEqual({
         allowed: false,
         kind: "never",
         reason: PERMISSION_REASONS.noPanel,
       });
-      expect(can({ role: null }, open(section)).allowed).toBe(false);
+      expect(can({ id: "u4", role: null }, open(section)).allowed).toBe(false);
     }
   );
+});
+
+describe("can act on tournaments", () => {
+  const facts = (
+    status: TournamentFacts["status"],
+    hasResults = false
+  ): PermissionContext => ({ tournament: { status, hasResults } });
+
+  const actions: PanelAction["type"][] = [
+    "view-tournaments",
+    "create-tournament",
+    "edit-tournament-details",
+    "edit-tournament-scoring",
+  ];
+
+  it.each(["view-tournaments", "create-tournament"] as const)(
+    "lets the admin %s",
+    type => {
+      expect(can(admin, { type })).toEqual({ allowed: true });
+    }
+  );
+
+  it.each(["draft", "in_progress"] as const)(
+    "lets the admin edit the name and club of a tournament in %s",
+    status => {
+      expect(
+        can(admin, { type: "edit-tournament-details" }, facts(status, true))
+      ).toEqual({ allowed: true });
+    }
+  );
+
+  it("lets the admin change the scoring of a draft without results", () => {
+    expect(
+      can(admin, { type: "edit-tournament-scoring" }, facts("draft"))
+    ).toEqual({ allowed: true });
+  });
+
+  it.each([
+    ["in_progress", false, PERMISSION_REASONS.scoringNotDraft],
+    ["draft", true, PERMISSION_REASONS.scoringHasResults],
+    ["finished", false, PERMISSION_REASONS.finished],
+  ] as const)(
+    "disables a scoring change in %s (results: %s), with the reason",
+    (status, hasResults, reason) => {
+      expect(
+        can(
+          admin,
+          { type: "edit-tournament-scoring" },
+          facts(status, hasResults)
+        )
+      ).toEqual({ allowed: false, kind: "not-now", reason });
+    }
+  );
+
+  it("disables editing a finished tournament, with the reason", () => {
+    expect(
+      can(admin, { type: "edit-tournament-details" }, facts("finished"))
+    ).toEqual({
+      allowed: false,
+      kind: "not-now",
+      reason: PERMISSION_REASONS.finished,
+    });
+  });
+
+  it.each(["edit-tournament-details", "edit-tournament-scoring"] as const)(
+    "refuses %s without the tournament's facts (fails closed)",
+    type => {
+      expect(can(admin, { type })).toEqual({
+        allowed: false,
+        kind: "not-now",
+        reason: PERMISSION_REASONS.unknownTournament,
+      });
+    }
+  );
+
+  it.each(actions)(
+    "never lets an operator %s until issue 26, whatever the tournament",
+    type => {
+      for (const status of ["draft", "in_progress", "finished"] as const) {
+        expect(can(operator, { type }, facts(status))).toEqual({
+          allowed: false,
+          kind: "never",
+          reason: PERMISSION_REASONS.tournamentsAdminOnly,
+        });
+      }
+    }
+  );
+
+  it.each(actions)("never lets a user with an unknown role %s", type => {
+    expect(
+      can({ id: "u3", role: "superadmin" }, { type }, facts("draft"))
+    ).toEqual({
+      allowed: false,
+      kind: "never",
+      reason: PERMISSION_REASONS.noPanel,
+    });
+  });
 });
 
 describe("buttonState (the button rule)", () => {
