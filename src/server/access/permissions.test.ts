@@ -84,12 +84,12 @@ describe("can act on tournaments", () => {
     hasResults = false
   ): PermissionContext => ({ tournament: { status, hasResults } });
 
-  const actions: PanelAction["type"][] = [
+  const actions = [
     "view-tournaments",
     "create-tournament",
     "edit-tournament-details",
     "edit-tournament-scoring",
-  ];
+  ] as const satisfies readonly PanelAction["type"][];
 
   it.each(["view-tournaments", "create-tournament"] as const)(
     "lets the admin %s",

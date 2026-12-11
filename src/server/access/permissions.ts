@@ -69,8 +69,11 @@ export type Permission =
 /**
  * A signed-in user as the permission check sees them: their stored role,
  * and their id (`user.id`), which the assignment check of issue 26 needs.
+ * The id is absent only where just the role is known (the landing page
+ * after signing in checks a section); an action that needs it must refuse
+ * without it.
  */
-export type PanelUser = { id: string; role: string | null };
+export type PanelUser = { id?: string; role: string | null };
 
 export const PERMISSION_REASONS = {
   adminOnly: "Solo el administrador puede usar esta sección.",
