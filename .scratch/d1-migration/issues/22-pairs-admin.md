@@ -15,13 +15,13 @@
 
 **Status:** ready-for-agent
 
-- [ ] The admin adds a pair in a category and it appears in the list with the players' registry names
-- [ ] The selector does not offer a player already paired in that tournament and category, and does offer them in another category
-- [ ] The same two players in reverse order, the same player twice, or an already-paired player sent straight to the API are refused with a plain message and nothing is written
-- [ ] The pure validation functions have unit tests with no database
-- [ ] Changing the category of a pair used by a match is refused; changing its players is allowed
-- [ ] The "¿No está? Pedile al administrador que lo cargue" copy is shown under the selector
-- [ ] An operator gets 403 on these actions until 26
+- [x] The admin adds a pair in a category and it appears in the list with the players' registry names
+- [x] The selector does not offer a player already paired in that tournament and category, and does offer them in another category
+- [x] The same two players in reverse order, the same player twice, or an already-paired player sent straight to the API are refused with a plain message and nothing is written
+- [x] The pure validation functions have unit tests with no database
+- [x] Changing the category of a pair used by a match is refused; changing its players is allowed
+- [x] The "¿No está? Pedile al administrador que lo cargue" copy is shown under the selector
+- [x] An operator gets 403 on these actions until 26
 - [ ] Checked by hand on `astro dev` against local D1, on a phone-sized screen
 
 **Out of scope:**
@@ -36,3 +36,26 @@
 - **Production database.** Agents never run remote commands against the D1 databases. Test on local D1 and the preview database.
 - **Reads.** The selector searches on the server with a limit, or loads the registry once per page; do not query per keystroke without a limit.
 - **PRs** target `feat/d1`; the body starts with "## Why this way" then "## Scenarios covered". Vitest runs with `--exclude '.claude/**'`.
+
+## Comments
+
+- 2026-12-11 (agent, branch `feat/d1-pairs-admin`): implemented. The open item is the phone-sized browser check (the last box).
+  - **Domain:** `src/domain/pair-validation.ts` has pure functions with no request or database object, for the bulk CLI to reuse. `pairProblems(input, state)` checks: a known category; no category change while a match uses the pair; two different players, both in the registry; not the same two players as another pair of the category, in either order; neither player already in another pair of the category; a zone of one letter or digit. `readPair` resolves the typed names, and `checkPair` runs both and returns at most one error per field. `selectablePlayers` gives the selector its list. `playerLabels` names the players for the selector. A shared name gets the club, then the slug when the club does not separate them, so every label is unique. Typing just the name works when only one player has it (accents and case ignored). Players are keyed by slug and the adapter maps them to the integer ids.
+  - **Data:** `PairAdminRepository` (`types.ts`) and `createD1PairAdminRepository` (`d1.ts`). Each write is a single guarded statement: the tournament exists and is not finished, the pair belongs to it, and the category changes only when no match uses the pair. Otherwise the answer is `not-editable`. A refusal from the database's own rules (CHECK, trigger, unordered unique index, composite FK from `matches`) comes back as `conflict` (`isConstraintError`), never as a raw error. The page then re-runs the checks on what is stored now and shows the same plain message. If nothing turns up, it shows a generic message with no error text.
+  - **Permissions:** `add-pair` and `edit-pair`. The admin may use them in any status except `finished`, which gets the top notice and no controls. An operator gets `never` until 26.
+  - **Screens:** the tournament screen has a "Parejas" section (`pairsSection`, pure). Pairs are grouped by category in category order. Zone subheadings ("Zona A", "Sin zona") appear only when some pair of the category has a zone. Each pair is an `EditableRow` with its registry name ("Ana Díaz / Beto Paz") and "Editar". "Agregar pareja" sits in the section heading. Adding a pair happens in two steps: `/admin/torneos/<slug>/parejas/nueva` lists one tappable row per category with its pair count (the selector depends on the category), then `?categoria=<id>` shows the form. After saving, the screen shows "Se agregó la pareja" with a link to "Agregar otra pareja en <categoría>". Editing a pair is at `/parejas/<id>`. When a match uses the pair, the category is shown as fixed with the reason under it. Pairs are not deleted.
+  - **Selector:** two text inputs share one native `<datalist>` holding the registry minus the players already paired in that category (the edited pair's own players stay in). The browser filters the list as you type, with no JavaScript, and the server resolves and re-checks the names. The registry is read once per form page, with no per-keystroke queries. "¿No está? Pedile al administrador que lo cargue" sits under the players. On an edit, the list follows the pair's current category. If the category select changes, the server catches any clash.
+  - **Routes:** both pages are in `TOURNAMENT_ROUTE_HANDLERS` and go through `tournamentRoute`. That route now also passes `params.pair` and builds the pairs repository. The route test covers them as an operator.
+  - **No migration.**
+  - **Hand check on `astro dev` (local D1, curl):** migrated and seeded local D1, plus 7 players (two named "Juan Pérez" in different clubs) and a draft and a finished tournament, all with SQL; admin and operator on `example.com`. As admin:
+    - The empty screen shows "Todavía no hay parejas cargadas." and "Agregar pareja". Step 1 lists the four categories.
+    - The Tercera form offers all 7 players (the two Juan Pérez as "Juan Pérez (Regatas)" and "Juan Pérez (Villa Emilia)") and shows the "¿No está?" copy.
+    - "ana diaz" / "Beto Paz" with zone "a" was saved as Zona A and listed as "Ana Díaz / Beto Paz", with "Agregar otra pareja en Tercera".
+    - Tercera then no longer offers Ana and Beto, and Primera still does.
+    - Each of these got a 422 with a plain message and nothing written: reverse order, the same player twice, an already-paired player, a plain "Juan Pérez" (ambiguous), an unknown name, and zone "AB".
+    - A twin's label was saved. With a match inserted by SQL, the pair's edit page shows the category as fixed with the reason. A category change was refused (422) and a change of players and zone was saved.
+    - An unknown pair gets a 404. The finished tournament shows the one notice and no "Agregar pareja", and GET and POST of its add page are 409.
+    
+    As operator: GET and POST on the screen, both add steps and the edit page are 403, and nothing was written. Not checked in a real browser on a phone-sized screen (no browser used by the agent): left for the owner, including how the native datalist suggestions feel on iOS and Android.
+  - **Stray `types.ts` change:** its source is `scratchpad/types.py` (Dec 9) in the shared session scratchpad. A python script run from that folder that imports `re`/`enum` loads it in place of the stdlib `types` module, and it edits `src/data/repositories/types.ts` under the cwd. Run scratchpad scripts with `python3 -I` or from a subfolder, or delete that file.
+
