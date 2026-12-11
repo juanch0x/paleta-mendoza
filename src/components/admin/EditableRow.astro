@@ -1,5 +1,5 @@
 ---
-import PencilIcon from "./PencilIcon.astro";
+import RowEditLink from "./RowEditLink.astro";
 import type { EditableRowModel } from "@/server/admin/editable-row";
 
 // One editable fact of an admin screen: label, value (and an optional
@@ -7,8 +7,8 @@ import type { EditableRowModel } from "@/server/admin/editable-row";
 // button rule (src/server/admin/editable-row.ts): a link, a disabled
 // "Editar" with the reason under the row, or nothing. The word carries the
 // meaning; the pencil is decoration. Meant to sit in a list with dividers
-// (`<ul class="divide-y-2 ...">`), on the tournament, pairs and matches
-// screens.
+// (`<ul class="divide-y-2 ...">`), on the tournament and pairs screens; the
+// matches list draws its own rows with the same "Editar" (`RowEditLink`).
 
 export interface Props {
   row: EditableRowModel;
@@ -16,8 +16,6 @@ export interface Props {
 
 const { row } = Astro.props;
 const reasonId = `row-reason-${(row.id ?? row.label).toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
-const editClasses =
-  "inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-lg px-3 text-lg font-semibold";
 ---
 
 <li class="px-4 py-3">
@@ -35,30 +33,7 @@ const editClasses =
         {row.detail && <p class="text-base break-words">{row.detail}</p>}
       </div>
     </div>
-    {
-      row.edit.kind === "link" ? (
-        <a
-          href={row.edit.href}
-          class:list={[
-            editClasses,
-            "text-accent hover:bg-muted underline-offset-4 hover:underline",
-          ]}
-        >
-          <PencilIcon />
-          Editar<span class="sr-only"> {row.editName}</span>
-        </a>
-      ) : row.edit.kind === "disabled" ? (
-        <span
-          role="link"
-          aria-disabled="true"
-          aria-describedby={reasonId}
-          class:list={[editClasses, "text-foreground/50 cursor-not-allowed"]}
-        >
-          <PencilIcon />
-          Editar<span class="sr-only"> {row.editName}</span>
-        </span>
-      ) : null
-    }
+    <RowEditLink edit={row.edit} editName={row.editName} reasonId={reasonId} />
   </div>
   {
     row.edit.kind === "disabled" && (
