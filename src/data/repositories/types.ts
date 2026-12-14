@@ -435,8 +435,9 @@ export type MatchWrite = {
  * writes are guarded in the store: a tournament that finished, or a match
  * that is not in it or changed since it was read (another `version`), is
  * not changed (`"not-editable"`), and a write the store's own rules refuse
- * (a side of another category) is `"conflict"`,
- * never a raw error. A match with a result is never deleted.
+ * (a side of another category, or another match of the tournament at the
+ * same time, `sameTimeMatch`) is `"conflict"`, never a raw error. A match
+ * with a result is never deleted.
  */
 export interface MatchAdminRepository {
   /** Every match of the tournament with its side names, by date and number. */

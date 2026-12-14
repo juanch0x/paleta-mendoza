@@ -265,6 +265,30 @@ describe("checkMatch", () => {
       ).toEqual([sameTime]);
     });
 
+    it("refuses an edit that keeps a past day but moves to a taken minute of it", () => {
+      const past: MatchSlot[] = [
+        {
+          id: 7,
+          scheduledAt: "2027-02-01T18:30",
+          label: "Cuarta · A definir vs A definir",
+        },
+      ];
+      const editing = editingOf({ scheduledAt: "2027-02-01T20:00" });
+      expect(
+        errorsOf(
+          checkMatch(
+            form({ scheduledAt: "2027-02-01T18:30" }),
+            state({ timetable: past, editing })
+          )
+        )
+      ).toEqual([
+        {
+          field: "scheduledAt",
+          message: MATCH_MESSAGES.sameTime("Cuarta · A definir vs A definir"),
+        },
+      ]);
+    });
+
     it("lets an edit that keeps its time save, even if another match was already there", () => {
       const editing = editingOf({ scheduledAt: "2027-02-13T18:30" });
       expect(

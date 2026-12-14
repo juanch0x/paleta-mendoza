@@ -58,6 +58,10 @@ export function fakeMatches(
     row.version === guard.expectedVersion &&
     row.updatedAt === guard.expectedUpdatedAt &&
     row.number === guard.expectedNumber;
+  /** Another match at that time, as the real store's `timeFree` guard. */
+  const timeTaken = (scheduledAt: string | null, exceptId?: number) =>
+    scheduledAt !== null &&
+    rows.some(row => row.id !== exceptId && row.scheduledAt === scheduledAt);
   const side = (id: number | null) =>
     id === null
       ? null
@@ -87,6 +91,7 @@ export function fakeMatches(
       guard(`create ${match.tournamentSlug}`);
       const answer = forced();
       if (answer) return answer;
+      if (timeTaken(match.scheduledAt)) return "conflict";
       const id = Math.max(0, ...rows.map(row => row.id)) + 1;
       rows.push({
         id,
@@ -114,6 +119,11 @@ export function fakeMatches(
       if (answer) return answer;
       const row = rows.find(r => r.id === match.id);
       if (!row || !holds(row, match)) return "not-editable";
+      if (
+        row.scheduledAt !== match.scheduledAt &&
+        timeTaken(match.scheduledAt, row.id)
+      )
+        return "conflict";
       Object.assign(row, {
         categoryId: match.categoryId,
         stageId: match.stageId,

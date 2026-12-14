@@ -163,9 +163,13 @@ export type MatchSlot = {
  * minute), in any category, if any. Matches with no time never clash, and
  * the edited match (`editingId`) does not clash with itself. Pure.
  *
- * V1 assumption (owner, 2026-12-14): one court, so no two matches of a
- * tournament are played at the same time. When a court column appears,
- * this becomes "same time and same court": change only this function.
+ * V1 single-court assumption (owner, 2026-12-14): no two matches of a
+ * tournament are played at the same time. This check names the clashing
+ * match in the form; the store enforces the same rule at write time
+ * (`timeFree` in src/data/repositories/d1.ts, a NOT EXISTS in the INSERT
+ * and the UPDATE, no UNIQUE index), so two near-simultaneous saves cannot
+ * both land. When a court column appears, the rule becomes "same time and
+ * same court": change this function and `timeFree`.
  */
 export function sameTimeMatch<T extends MatchSlot>(
   scheduledAt: string,

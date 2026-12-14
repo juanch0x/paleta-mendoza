@@ -468,7 +468,8 @@ export function createD1PairAdminRepository(
  * `version` (a new match starts at 1, with the next number of its
  * tournament; an edit keeps the number). The constraints (the unique
  * number, the composite foreign keys to `pairs`, the CHECKs) turn a race
- * into `"conflict"`.
+ * into `"conflict"`, and so does a time another match of the tournament
+ * took meanwhile (`timeFree`).
  */
 export function createD1MatchAdminRepository(
   database: D1Database
@@ -483,6 +484,48 @@ export function createD1MatchAdminRepository(
   // imported match has no `updated_at`.
   const guard = (match: MatchGuard) =>
     sql`version = ${match.expectedVersion} AND updated_at IS ${match.expectedUpdatedAt} AND number = ${match.expectedNumber}`;
+
+  /**
+   * No other match of tournament `tournamentId` at `scheduledAt` (any
+   * category; no time never clashes; `exceptId` is the match itself). The
+   * write-time guard of `sameTimeMatch` in src/domain/match-validation.ts,
+   * the V1 single-court rule: no UNIQUE index, so it can become "same time
+   * and same court" here when a court column appears. It uses
+   * `matches_tournament_scheduled_at_idx`.
+   */
+  const timeFree = (
+    tournamentId: SQL,
+    scheduledAt: string | null,
+    exceptId?: SQL
+  ) =>
+    sql`NOT EXISTS (SELECT 1 FROM matches AS other
+      WHERE other.tournament_id = ${tournamentId}
+        AND other.scheduled_at = ${scheduledAt}
+        ${exceptId ? sql`AND other.id <> ${exceptId}` : sql``})`;
+
+  /**
+   * After a guarded write changed no row: `conflict` when the tournament is
+   * still editable (and, for an edit, the match is still what the form saw)
+   * but another match holds the time, else `not-editable`. Only on that
+   * rare path, so the page re-runs its checks and names the match.
+   */
+  async function refusedFor(
+    tournamentSlug: string,
+    scheduledAt: string | null,
+    edited?: { id: number } & MatchGuard
+  ): Promise<"conflict" | "not-editable"> {
+    const rows = await db.all<{ taken: number }>(sql`
+      SELECT 1 AS taken FROM ${editableTournament(tournamentSlug)} AS t
+      WHERE NOT ${timeFree(sql`t.id`, scheduledAt, edited ? sql`${edited.id}` : undefined)}
+        ${
+          edited
+            ? sql`AND EXISTS (SELECT 1 FROM matches
+                WHERE id = ${edited.id} AND tournament_id = t.id
+                  AND ${guard(edited)})`
+            : sql``
+        }`);
+    return rows.length ? "conflict" : "not-editable";
+  }
 
   /** Runs a guarded write: its returned rows, or `conflict` on a constraint. */
   async function write<T>(statement: SQL): Promise<T[] | "conflict"> {
@@ -607,11 +650,14 @@ export function createD1MatchAdminRepository(
             ${match.zone}, ${match.scheduledAt}, ${match.note}, ${match.sideA},
             ${match.sideB}, 1, ${match.updatedBy}, ${now}
           FROM ${editableTournament(match.tournamentSlug)} AS t
+          WHERE ${timeFree(sql`t.id`, match.scheduledAt)}
           RETURNING id`);
       let rows = await insert();
       if (rows === "conflict") rows = await insert();
       if (rows === "conflict") return "conflict";
-      return rows.length ? { created: rows[0].id } : "not-editable";
+      return rows.length
+        ? { created: rows[0].id }
+        : refusedFor(match.tournamentSlug, match.scheduledAt);
     },
     async update(match) {
       const rows = await write(sql`
@@ -629,9 +675,15 @@ export function createD1MatchAdminRepository(
         WHERE id = ${match.id}
           AND tournament_id = ${editableTournament(match.tournamentSlug)}
           AND ${guard(match)}
+          AND (scheduled_at IS ${match.scheduledAt}
+            OR ${timeFree(sql`matches.tournament_id`, match.scheduledAt, sql`matches.id`)})
         RETURNING id`);
       if (rows === "conflict") return "conflict";
-      return rows.length ? "updated" : "not-editable";
+      // As the past-day rule, only a new time is checked (the `IS` above),
+      // so a clash stored before the rule does not block other edits.
+      return rows.length
+        ? "updated"
+        : refusedFor(match.tournamentSlug, match.scheduledAt, match);
     },
     async delete(match) {
       const rows = await db.all(sql`

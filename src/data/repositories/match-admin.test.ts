@@ -143,7 +143,9 @@ describe("D1 MatchAdminRepository", () => {
   it("gives each new match the next number of its tournament, after the highest, keeping gaps", async () => {
     await proxy.env.DB.prepare("DELETE FROM matches WHERE id = 10").run();
     const first = await repository().create(write());
-    const second = await repository().create(write());
+    const second = await repository().create(
+      write({ scheduledAt: "2027-02-14T11:00" })
+    );
     const number = async (outcome: unknown) =>
       (await matchRow((outcome as { created: number }).created))?.number;
 
@@ -194,6 +196,68 @@ describe("D1 MatchAdminRepository", () => {
     await expect(
       repository().create(write({ tournamentSlug: "nada" }))
     ).resolves.toBe("not-editable");
+  });
+
+  describe("two matches at the same time (V1, one court)", () => {
+    /** Match 12 (no date), as stored. */
+    const edit12 = (overrides: Partial<MatchWrite> = {}) => ({
+      ...write(overrides),
+      id: 12,
+      expectedVersion: 0,
+      expectedUpdatedAt: null,
+      expectedNumber: 3,
+    });
+
+    it("refuses a new match at a time another match of the tournament holds, in any category, as a conflict", async () => {
+      await expect(
+        repository().create(
+          write({ categoryId: "cuarta", scheduledAt: "2027-02-13T20:00" })
+        )
+      ).resolves.toBe("conflict");
+      const { results } = await proxy.env.DB.prepare(
+        "SELECT id FROM matches WHERE tournament_id = 1"
+      ).all();
+      expect(results).toHaveLength(3);
+    });
+
+    it("lets a time of another tournament or another minute through", async () => {
+      // Match 40 (finished tournament) is at 2026-12-01T10:00.
+      for (const scheduledAt of ["2026-12-01T10:00", "2027-02-13T20:01"])
+        await expect(
+          repository().create(write({ scheduledAt }))
+        ).resolves.toMatchObject({ created: expect.any(Number) });
+    });
+
+    it("refuses moving a match to a taken time as a conflict, writing nothing", async () => {
+      await expect(
+        repository().update(edit12({ scheduledAt: "2027-02-13T18:30" }))
+      ).resolves.toBe("conflict");
+      expect(await matchRow(12)).toMatchObject({
+        scheduled_at: null,
+        version: 0,
+      });
+    });
+
+    it("saves other fields of a match that keeps its time, even if another match was stored at it", async () => {
+      await proxy.env.DB.prepare(
+        "UPDATE matches SET scheduled_at = '2027-02-13T20:00' WHERE id = 12"
+      ).run();
+
+      await expect(
+        repository().update(
+          edit12({ scheduledAt: "2027-02-13T20:00", note: "Cancha 2" })
+        )
+      ).resolves.toBe("updated");
+    });
+
+    it("still says not-editable for a changed match, even at a taken time", async () => {
+      await expect(
+        repository().update({
+          ...edit12({ scheduledAt: "2027-02-13T18:30" }),
+          expectedVersion: 9,
+        })
+      ).resolves.toBe("not-editable");
+    });
   });
 
   it("assigns pairs to a match, bumps its version and records who", async () => {
