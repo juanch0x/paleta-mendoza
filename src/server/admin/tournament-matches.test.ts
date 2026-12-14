@@ -425,10 +425,14 @@ describe("newMatchPage", () => {
       { value: "A", label: "Zona A" },
       { value: "B", label: "Zona B" },
     ]);
-    expect(view.showZone).toBe(true);
+    // No stage yet: no zone field, and the category's pairs show.
+    expect(view.showZone).toBe(false);
+    expect(view.showSides).toBe(true);
     expect(view.sides.map(s => s.value)).toEqual(["", "10", "11", "12"]);
     expect(view.catalog.categories.tercera.zones).toEqual(["A", "B"]);
     expect(view.catalog.categories.cuarta).toEqual({
+      name: "Cuarta",
+      pairsHref: "/admin/torneos/t/cuarta",
       zones: [],
       pairs: [{ value: "20", label: "Eva Ruiz / Ana Díaz", zone: null }],
     });
@@ -450,7 +454,7 @@ describe("newMatchPage", () => {
     expect(view.showZone).toBe(false);
   });
 
-  it("refreshes the form for another category on «Cambiar categoría», writing nothing", async () => {
+  it("refreshes the form for another category on «Cambiar categoría», clearing a pair of the old one and writing nothing", async () => {
     const { store, options } = setup();
 
     const result = await newMatchPage(
@@ -467,7 +471,8 @@ describe("newMatchPage", () => {
     expect(view.errors).toEqual([]);
     expect(view.showZone).toBe(false);
     expect(view.zones).toEqual([]);
-    expect(view.sides.map(s => s.value)).toEqual(["", "10", "20"]);
+    expect(view.values).toMatchObject({ sideA: "", zone: "" });
+    expect(view.sides.map(s => s.value)).toEqual(["", "20"]);
     expect(writes(store.calls)).toEqual([]);
   });
 
@@ -630,6 +635,115 @@ describe("newMatchPage", () => {
       expect(writes(store.calls)).toEqual([]);
     }
   );
+
+  describe("the fields step by step", () => {
+    const refresh = async (
+      options: ReturnType<typeof setup>["options"],
+      fields: Record<string, string>
+    ) =>
+      formOf(
+        await newMatchPage(
+          options(
+            post(NEW, {
+              ...matchFields(fields),
+              [REFRESH_FIELD]: REFRESH_VALUE,
+            })
+          )
+        )
+      );
+
+    it("shows only Categoría, Etapa and Día y hora until a category is chosen", async () => {
+      const { options } = setup();
+
+      const view = formOf(await newMatchPage(options(get(NEW))));
+
+      expect(view).toMatchObject({ showZone: false, showSides: false });
+      expect(view.zonesHref).toBeUndefined();
+    });
+
+    it("shows the pairs once a category of another stage is chosen", async () => {
+      const { options } = setup();
+
+      const view = await refresh(options, { stageId: "semifinal", zone: "" });
+
+      expect(view).toMatchObject({ showZone: false, showSides: true });
+    });
+
+    it("shows the zone first for a group match, and the pairs only once a zone is chosen", async () => {
+      const { options } = setup();
+
+      expect(await refresh(options, { zone: "" })).toMatchObject({
+        showZone: true,
+        showSides: false,
+      });
+      const zoned = await refresh(options, { zone: "A" });
+      expect(zoned).toMatchObject({ showZone: true, showSides: true });
+      expect(zoned.sides.map(s => s.value)).toEqual(["", "10", "11"]);
+    });
+
+    it("shows the zone A notice, and no zone or pairs, for a group match of a category without zones", async () => {
+      const { options } = setup();
+
+      const view = await refresh(options, { categoryId: "cuarta", zone: "" });
+
+      expect(view).toMatchObject({ showZone: false, showSides: false });
+      expect(view.zonesHref).toEqual({
+        href: "/admin/torneos/t/cuarta",
+        categoryName: "Cuarta",
+      });
+    });
+
+    it("clears a pair of another zone when the zone changes", async () => {
+      const { options } = setup();
+
+      const view = await refresh(options, { zone: "B", sideA: "10" });
+
+      expect(view.values.sideA).toBe("");
+      expect(view.sides.map(s => s.value)).toEqual(["", "12"]);
+    });
+  });
+
+  describe("two matches at the same time", () => {
+    it("refuses a new match at the time of another match of any category, naming it, and writes nothing", async () => {
+      const { store, options } = setup();
+
+      const result = await newMatchPage(
+        options(
+          post(
+            NEW,
+            matchFields({
+              categoryId: "cuarta",
+              stageId: "semifinal",
+              zone: "",
+              scheduledAt: "2027-02-13T18:30",
+            })
+          )
+        )
+      );
+
+      expect(result).toMatchObject({ kind: "render", status: 422 });
+      expect(formOf(result).errors).toEqual([
+        {
+          field: "scheduledAt",
+          message:
+            "Ya hay un partido a esa hora: Tercera · Ana Díaz / Beto Paz vs Caro Sosa / Dani Gil. Elegí otro horario.",
+        },
+      ]);
+      expect(writes(store.calls)).toEqual([]);
+    });
+
+    it("reads no more than the page already reads", async () => {
+      const { store, options } = setup();
+
+      await newMatchPage(
+        options(post(NEW, matchFields({ scheduledAt: "2027-02-13T20:00" })))
+      );
+
+      expect(store.calls.filter(call => call.startsWith("list"))).toEqual([
+        "list t",
+      ]);
+    });
+  });
 
   it("links a group match in a category without zones to that category's pairs", async () => {
     const { options } = setup();
@@ -955,6 +1069,50 @@ describe("editMatchPage", () => {
       kind: "redirect",
       location:
         "/admin/torneos/t/partidos?dia=2027-02-13&partido=guardado&fuera=categoria&cual=1#partido-1",
+    });
+  });
+
+  it("shows every field of the stored match from the start", async () => {
+    const { options } = setup();
+
+    const view = formOf(await editMatchPage(options(get(PATH), "1")));
+
+    expect(view).toMatchObject({ showZone: true, showSides: true });
+  });
+
+  describe("two matches at the same time", () => {
+    it("refuses moving a match to the time of another one", async () => {
+      const { store, options } = setup();
+
+      const result = await editMatchPage(
+        options(post(PATH, match1({ scheduledAt: "2027-02-13T18:30" })), "1")
+      );
+
+      expect(result).toMatchObject({ kind: "render", status: 422 });
+      expect(formOf(result).errors).toEqual([
+        {
+          field: "scheduledAt",
+          message:
+            "Ya hay un partido a esa hora: Tercera · Ana Díaz / Beto Paz vs Caro Sosa / Dani Gil. Elegí otro horario.",
+        },
+      ]);
+      expect(writes(store.calls)).toEqual([]);
+    });
+
+    it("saves other edits of a match that keeps its time, even if another match was stored at that time", async () => {
+      const { options } = setup([
+        ...FIXTURE,
+        storedMatch(4, {
+          categoryId: "cuarta",
+          stageId: "final",
+          zone: null,
+          scheduledAt: "2027-02-13T20:00",
+        }),
+      ]);
+
+      await expect(
+        editMatchPage(options(post(PATH, match1({ note: "Cancha 2" })), "1"))
+      ).resolves.toMatchObject({ kind: "redirect" });
     });
   });
 

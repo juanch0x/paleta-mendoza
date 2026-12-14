@@ -76,6 +76,11 @@ export type MatchState = {
   /** Today in Mendoza, `YYYY-MM-DD` (`mendozaToday`). */
   today: string;
   /**
+   * The tournament's other matches as the same-time check sees them (any
+   * category). The edited match itself may be among them: it is skipped.
+   */
+  timetable: readonly MatchSlot[];
+  /**
    * The match being edited, when editing: its date as stored (a past date
    * may stay), and, with a result, its category and sides as stored, which
    * must stay as they are.
@@ -110,6 +115,8 @@ export const MATCH_MESSAGES = {
     "Esa fecha u hora no existe. Revisá el día, el mes y la hora.",
   timeRequired: "Elegí la hora del partido.",
   scheduledAtPast: "La fecha ya pasó. Elegí hoy o un día que venga.",
+  sameTime: (match: string) =>
+    `Ya hay un partido a esa hora: ${match}. Elegí otro horario.`,
   sideUnknown: "Esa pareja no está en este torneo. Elegí una de la lista.",
   sideWrongCategory: (category: string) =>
     `Esa pareja no es de ${category}. Elegí una pareja de ${category} o «A definir».`,
@@ -142,6 +149,37 @@ function readSide(raw: string): number | null {
   return /^[1-9][0-9]{0,15}$/.test(typed) ? Number(typed) : Number.NaN;
 }
 
+/** A stored match as the same-time check sees it. */
+export type MatchSlot = {
+  id: number;
+  /** `YYYY-MM-DDTHH:MM`, or `null` for a match with no time yet. */
+  scheduledAt: string | null;
+  /** How the message names it: "Tercera · Ana Díaz / Beto Paz vs A definir". */
+  label: string;
+};
+
+/**
+ * Another match of the tournament at exactly `scheduledAt` (same day and
+ * minute), in any category, if any. Matches with no time never clash, and
+ * the edited match (`editingId`) does not clash with itself. Pure.
+ *
+ * V1 assumption (owner, 2026-12-14): one court, so no two matches of a
+ * tournament are played at the same time. When a court column appears,
+ * this becomes "same time and same court": change only this function.
+ */
+export function sameTimeMatch<T extends MatchSlot>(
+  scheduledAt: string,
+  timetable: readonly T[],
+  editingId?: number
+): T | undefined {
+  return timetable.find(
+    other =>
+      other.id !== editingId &&
+      other.scheduledAt !== null &&
+      other.scheduledAt === scheduledAt
+  );
+}
+
 const SCHEDULED_AT = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})$/;
 
 /**
@@ -151,7 +189,8 @@ const SCHEDULED_AT = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})$/;
  * zones (a category without zones has no group matches), any other stage
  * stores no zone; a real date and time in 2000 to 2099, not before today in
  * Mendoza (only when the date is new: an edit that keeps a past date is
- * fine); each side "a definir" or a pair of the match's category (and of
+ * fine); no other match of the tournament at the same day and minute
+ * ({@link sameTimeMatch}; only when the time is new, likewise); each side "a definir" or a pair of the match's category (and of
  * its zone, for a group match) in this tournament; two different sides; a
  * note of at most {@link MATCH_NOTE_MAX_LENGTH} characters. While the match
  * has a result, its category and both sides stay exactly as stored: the
@@ -200,6 +239,16 @@ export function checkMatch(
     fail("scheduledAt", MATCH_MESSAGES.scheduledAtInvalid);
   else if (parts[1] < state.today && parts[1] !== storedDay)
     fail("scheduledAt", MATCH_MESSAGES.scheduledAtPast);
+  else if (scheduledAt !== state.editing?.scheduledAt) {
+    // As the past-day rule: only on create or when the time changes, so a
+    // clash stored before this rule does not block editing other fields.
+    const clash = sameTimeMatch(
+      scheduledAt,
+      state.timetable,
+      state.editing?.id
+    );
+    if (clash) fail("scheduledAt", MATCH_MESSAGES.sameTime(clash.label));
+  }
 
   const sides = { sideA: readSide(form.sideA), sideB: readSide(form.sideB) };
   const { editing } = state;

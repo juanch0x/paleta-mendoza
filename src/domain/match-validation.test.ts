@@ -13,10 +13,12 @@ import {
   checkMatch,
   MATCH_MESSAGES,
   repeatedPairing,
+  sameTimeMatch,
   zonesOf,
   type MatchFormInput,
   type MatchInput,
   type MatchPairing,
+  type MatchSlot,
   type MatchState,
 } from "./match-validation";
 
@@ -38,6 +40,7 @@ const state = (overrides: Partial<MatchState> = {}): MatchState => ({
     { id: 21, categoryId: "cuarta", zone: null },
   ],
   today: "2027-02-10",
+  timetable: [],
   ...overrides,
 });
 
@@ -213,6 +216,66 @@ describe("checkMatch", () => {
       ).toEqual([
         { field: "scheduledAt", message: MATCH_MESSAGES.scheduledAtPast },
       ]);
+    });
+  });
+
+  describe("two matches at the same time", () => {
+    /** One Cuarta match on Saturday at 18:30, and one with no time yet. */
+    const timetable: MatchSlot[] = [
+      {
+        id: 7,
+        scheduledAt: "2027-02-13T18:30",
+        label: "Cuarta · Eva Ruiz / Ana Díaz vs A definir",
+      },
+      { id: 8, scheduledAt: null, label: "Cuarta · A definir vs A definir" },
+    ];
+    const sameTime = {
+      field: "scheduledAt",
+      message:
+        "Ya hay un partido a esa hora: Cuarta · Eva Ruiz / Ana Díaz vs A definir. Elegí otro horario.",
+    };
+
+    it("refuses a new match at the same day and minute as another, of any category", () => {
+      expect(errorsOf(checkMatch(form(), state({ timetable })))).toEqual([
+        sameTime,
+      ]);
+      expect(MATCH_MESSAGES.sameTime(timetable[0].label)).toBe(
+        sameTime.message
+      );
+    });
+
+    it("accepts another minute of the same day", () => {
+      expect(
+        checkMatch(
+          form({ scheduledAt: "2027-02-13T18:31" }),
+          state({ timetable })
+        ).ok
+      ).toBe(true);
+    });
+
+    it("does not compare a match with itself on an edit", () => {
+      const editing = editingOf({ id: 7, scheduledAt: "2027-02-13T20:00" });
+      expect(checkMatch(form(), state({ timetable, editing })).ok).toBe(true);
+    });
+
+    it("refuses an edit that moves a match to a taken time", () => {
+      const editing = editingOf({ scheduledAt: "2027-02-13T20:00" });
+      expect(
+        errorsOf(checkMatch(form(), state({ timetable, editing })))
+      ).toEqual([sameTime]);
+    });
+
+    it("lets an edit that keeps its time save, even if another match was already there", () => {
+      const editing = editingOf({ scheduledAt: "2027-02-13T18:30" });
+      expect(
+        checkMatch(form({ note: "Cancha 3" }), state({ timetable, editing })).ok
+      ).toBe(true);
+    });
+
+    it("never counts a match with no time as a clash", () => {
+      expect(sameTimeMatch("2027-02-13T18:31", timetable)).toBeUndefined();
+      expect(sameTimeMatch("2027-02-13T18:30", timetable)?.id).toBe(7);
+      expect(sameTimeMatch("2027-02-13T18:30", timetable, 7)).toBeUndefined();
     });
   });
 

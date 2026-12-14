@@ -17,6 +17,7 @@ import {
   type MatchFieldError,
   type MatchFormInput,
   type MatchPairing,
+  type MatchSlot,
   type MatchState,
 } from "../../domain/match-validation";
 import { cleanZone } from "../../domain/pair-validation";
@@ -610,6 +611,9 @@ export type MatchCatalog = {
   categories: Record<
     string,
     {
+      name: string;
+      /** The category's pairs page, where a group gets its zones. */
+      pairsHref: string;
       zones: string[];
       pairs: { value: string; label: string; zone: string | null }[];
     }
@@ -650,8 +654,16 @@ export type MatchPageView =
       stages: Option[];
       /** The zones of the form's category ("Zona A"); none: no zone field. */
       zones: Option[];
-      /** Whether the zone field shows (a category with zones, a group or no stage yet). */
+      /** Whether the zone field shows: a group match of a category with zones. */
       showZone: boolean;
+      /**
+       * Whether the side selects and the note show. The form reveals its
+       * fields step by step: first the category, stage and day and time;
+       * the sides once a category is chosen (and, for a group match, a
+       * zone). An edit shows everything. Hidden fields are disabled, so
+       * they are never posted.
+       */
+      showSides: boolean;
       /**
        * A group match in a category whose pairs have no zones: the link to
        * that category's pairs, to give them a zone (A for a single group).
@@ -758,13 +770,14 @@ const todayOf = (options: TournamentPageOptions) =>
 
 const stateOf = (
   options: TournamentPageOptions,
-  data: Pick<MatchData, "categories" | "stages" | "pairs">,
+  data: MatchData,
   editing?: MatchAdminEntry
 ): MatchState => ({
   categories: data.categories,
   stages: data.stages,
   pairs: data.pairs,
   today: todayOf(options),
+  timetable: data.matches.map(match => slotOf(match, data.categories)),
   ...(editing && {
     editing: {
       id: editing.id,
@@ -775,6 +788,20 @@ const stateOf = (
       scheduledAt: editing.scheduledAt,
     },
   }),
+});
+
+/**
+ * A stored match as the same-time check sees it, named for its message:
+ * "Tercera · Ana Díaz / Beto Paz vs A definir". The check reuses the
+ * matches the page already read (no extra query).
+ */
+const slotOf = (
+  match: MatchAdminEntry,
+  categories: readonly Category[]
+): MatchSlot => ({
+  id: match.id,
+  scheduledAt: match.scheduledAt,
+  label: `${categories.find(c => c.id === match.categoryId)?.name ?? match.categoryId} · ${match.sideA?.name ?? A_DEFINIR} vs ${match.sideB?.name ?? A_DEFINIR}`,
 });
 
 /** A stored match as the repeated-pairing check sees it. */
@@ -881,6 +908,7 @@ export function sideOptions(
 
 /** The catalog of the form's inline script. Pure. */
 export function matchCatalog(
+  slug: string,
   categories: readonly Category[],
   pairs: readonly MatchPairOption[]
 ): MatchCatalog {
@@ -890,6 +918,8 @@ export function matchCatalog(
       categories.map(category => [
         category.id,
         {
+          name: category.name,
+          pairsHref: tournamentCategoryPath(slug, category.id),
           zones: zonesOf(pairs, category.id),
           pairs: pairs
             .filter(pair => pair.categoryId === category.id)
@@ -978,7 +1008,7 @@ async function conflictErrors(
       values,
       stateOf(
         options,
-        { ...data, pairs },
+        { ...data, matches, pairs },
         matches.find(match => match.id === editingId)
       )
     );
@@ -988,17 +1018,48 @@ async function conflictErrors(
   }
 }
 
+/**
+ * "Cambiar categoría" (no JavaScript): the zone and sides that no longer
+ * fit the chosen category, stage and zone go back to empty, as the inline
+ * script clears them, so a pair of another category never stays chosen.
+ */
+function fitToChoice(
+  values: MatchFormInput,
+  pairs: readonly MatchPairOption[]
+): MatchFormInput {
+  const categoryId = values.categoryId.trim();
+  const group = values.stageId.trim() === GROUP_STAGE;
+  const zone = formZone(values, pairs);
+  const fits = (side: string) =>
+    pairs.some(
+      pair =>
+        String(pair.id) === side.trim() &&
+        pair.categoryId === categoryId &&
+        (!group || (zone !== null && pair.zone === zone))
+    )
+      ? side
+      : "";
+  return {
+    ...values,
+    zone: group && zone !== null ? values.zone : "",
+    sideA: fits(values.sideA),
+    sideB: fits(values.sideB),
+  };
+}
+
 /** The parts of the form view that follow what is typed. */
 function formParts(
   tournament: TournamentAdminRecord,
   data: MatchData,
-  values: MatchFormInput
+  values: MatchFormInput,
+  mode: "new" | "edit"
 ): Pick<
   Extract<MatchPageView, { step: "form" }>,
   | "categories"
   | "stages"
   | "zones"
   | "showZone"
+  | "showSides"
   | "zonesHref"
   | "sides"
   | "catalog"
@@ -1007,9 +1068,11 @@ function formParts(
   const stageId = values.stageId.trim();
   const zones = zonesOf(data.pairs, categoryId);
   const category = data.categories.find(c => c.id === categoryId);
+  const group = stageId === GROUP_STAGE;
+  const zone = formZone(values, data.pairs);
   return {
     ...(category &&
-      stageId === GROUP_STAGE &&
+      group &&
       zones.length === 0 && {
         zonesHref: {
           href: tournamentCategoryPath(tournament.slug, category.id),
@@ -1019,15 +1082,21 @@ function formParts(
     categories: data.categories.map(c => ({ value: c.id, label: c.name })),
     stages: stageOptions(data.stages),
     zones: zones.map(zone => ({ value: zone, label: zoneLabel(zone) })),
-    showZone: zones.length > 0 && (stageId === "" || stageId === GROUP_STAGE),
+    showZone: category !== undefined && group && zones.length > 0,
+    // A chosen side always shows, next to its error: never dropped unseen.
+    showSides:
+      mode === "edit" ||
+      values.sideA.trim() !== "" ||
+      values.sideB.trim() !== "" ||
+      (category !== undefined && (!group || zone !== null)),
     sides: sideOptions(
       data.pairs,
       categoryId,
-      formZone(values, data.pairs),
+      zone,
       [values.sideA, values.sideB],
       data.categories
     ),
-    catalog: matchCatalog(data.categories, data.pairs),
+    catalog: matchCatalog(tournament.slug, data.categories, data.pairs),
   };
 }
 
@@ -1055,7 +1124,9 @@ export async function newMatchPage(
 
   const posted = isPost(request) ? await readMatchPost(request) : undefined;
   const values: MatchFormInput = posted
-    ? posted.values
+    ? posted.refresh
+      ? fitToChoice(posted.values, data.pairs)
+      : posted.values
     : {
         categoryId: data.categories.some(c => c.id === filters.categoryId)
           ? (filters.categoryId ?? "")
@@ -1083,7 +1154,7 @@ export async function newMatchPage(
       step: "form",
       mode: "new",
       tournament,
-      ...formParts(tournament, data, values),
+      ...formParts(tournament, data, values, "new"),
       values,
       ...(dayFromFilter && { dayFromFilter }),
       errors,
@@ -1187,7 +1258,11 @@ export async function editMatchPage(
   const hasResult = match.sets !== null;
 
   const posted = isPost(request) ? await readMatchPost(request) : undefined;
-  const values = posted ? posted.values : formValuesOf(match);
+  const values = posted
+    ? posted.refresh
+      ? fitToChoice(posted.values, data.pairs)
+      : posted.values
+    : formValuesOf(match);
   const deleteState = buttonState(
     permissionFor(panel, { type: "delete-match" }, tournament, { hasResult })
   );
@@ -1223,7 +1298,7 @@ export async function editMatchPage(
       matchId: match.id,
       number: match.number,
       ...(seen && { seen }),
-      ...formParts(tournament, data, values),
+      ...formParts(tournament, data, values, "edit"),
       values,
       errors,
       failure,
