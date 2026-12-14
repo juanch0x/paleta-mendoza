@@ -1,0 +1,78 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import MatchForm from "@/components/admin/tournaments/MatchForm.astro";
+import {
+  MATCH_FAILURES,
+  matchesPath,
+  newMatchPage,
+} from "@/server/admin/tournament-matches";
+import { tournamentRoute } from "@/server/admin/tournament-route";
+import { TOURNAMENTS_PATH, tournamentPath } from "@/server/admin/tournaments";
+
+// "Agregar partido". Rendered on demand behind src/middleware.ts (session,
+// role, and the same-origin rule for POST). The handler asks the permission
+// helper first (only the admin until issue 26, never in a finished
+// tournament). One screen: with the Categoría filter of the matches page
+// on, the form opens with that category (and the Día filter as its date);
+// otherwise the category is the form's first select. Only POST writes (not
+// "Cambiar categoría"), then goes back to the same filtered list.
+export const prerender = false;
+
+const slug = Astro.params.slug ?? "";
+const outcome = await tournamentRoute(Astro, newMatchPage);
+if (outcome.response) return outcome.response;
+const result = outcome.result;
+Astro.response.status = result.kind === "not-found" ? 404 : result.status;
+
+const view = result.kind === "render" ? result.view : undefined;
+const back = view && "back" in view ? view.back : matchesPath(slug);
+---
+
+<AdminLayout
+  title={result.kind === "not-found"
+    ? "No encontramos ese torneo"
+    : "Agregar partido"}
+  backHref={result.kind === "not-found" ? TOURNAMENTS_PATH : back}
+  backLabel={result.kind === "not-found" ? "Torneos" : "Partidos"}
+>
+  {
+    !view ? (
+      <p class="mt-6">
+        No encontramos ese torneo. Volvé a la lista y elegilo desde ahí.
+      </p>
+    ) : !("tournament" in view) ? (
+      <Alert
+        tone="danger"
+        id="load-failure"
+        title="No se pudo cargar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{MATCH_FAILURES.load}</p>
+        <Button href={Astro.url.pathname + Astro.url.search} class="mt-3">
+          Volver a intentar
+        </Button>
+      </Alert>
+    ) : "refused" in view ? (
+      <Alert
+        tone="warning"
+        id="refused"
+        title="No se puede agregar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{view.refused}</p>
+        <Button href={tournamentPath(slug)} class="mt-3">
+          Volver al torneo
+        </Button>
+      </Alert>
+    ) : (
+      <>
+        <p class="mt-4 break-words">Torneo: {view.tournament.name}</p>
+        <MatchForm view={view} />
+      </>
+    )
+  }
+</AdminLayout>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type {
+  MatchAdminRepository,
   PairAdminRepository,
   TournamentAdminRepository,
 } from "../../data/repositories/types";
@@ -25,6 +26,7 @@ const operator: Panel = {
 const tournaments = {} as TournamentAdminRepository;
 const clubs = { list: async () => [] };
 const pairs = {} as PairAdminRepository;
+const matches = {} as MatchAdminRepository;
 
 function repositories() {
   const made: string[] = [];
@@ -41,6 +43,10 @@ function repositories() {
       made.push("pairs");
       return pairs;
     },
+    async matches() {
+      made.push("matches");
+      return matches;
+    },
   };
   return { value, made };
 }
@@ -51,7 +57,7 @@ const context = (
 ): RouteContext => ({
   locals: { panel },
   request: new Request(`${ORIGIN}${path}`),
-  params: { slug: "x", pair: "7" },
+  params: { slug: "x", pair: "7", match: "9" },
 });
 
 const answering =
@@ -81,10 +87,12 @@ describe("tournamentRoute", () => {
       panel: admin,
       slug: "x",
       pairId: "7",
+      matchId: "9",
       clubs,
     });
     expect(calls[0]?.tournaments).toBe(tournaments);
     expect(calls[0]?.pairs).toBe(pairs);
+    expect(calls[0]?.matches).toBe(matches);
   });
 
   it("turns a redirect into a 303 the page returns as is", async () => {

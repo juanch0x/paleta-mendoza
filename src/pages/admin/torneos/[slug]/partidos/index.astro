@@ -1,0 +1,150 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import FilterToggles from "@/components/admin/tournaments/FilterToggles.astro";
+import MatchRow from "@/components/admin/tournaments/MatchRow.astro";
+import { matchesPage, MATCH_FAILURES } from "@/server/admin/tournament-matches";
+import { tournamentRoute } from "@/server/admin/tournament-route";
+import { TOURNAMENTS_PATH, tournamentPath } from "@/server/admin/tournaments";
+
+// Every match of a tournament, by day and time (matches are not per
+// category). Rendered on demand behind src/middleware.ts; the handler asks
+// the permission helper (only the admin until issue 26) and reads the
+// matches once. The filters (Día, Categoría, Estado) are links that keep
+// the others in the URL query, so they combine without JavaScript. The
+// button rule: a finished tournament gets one notice at the top and no edit
+// controls. Each row is `#partido-<id>`, so a save comes back to it.
+export const prerender = false;
+
+const slug = Astro.params.slug ?? "";
+const outcome = await tournamentRoute(Astro, matchesPage);
+if (outcome.response) return outcome.response;
+const result = outcome.result;
+Astro.response.status = result.kind === "not-found" ? 404 : result.status;
+
+const NOTICE_TITLES = {
+  added: "Se agregó el partido",
+  saved: "Se guardaron los cambios del partido",
+  deleted: "Se borró el partido",
+} as const;
+---
+
+{
+  result.kind === "not-found" ? (
+    <AdminLayout
+      title="No encontramos ese torneo"
+      backHref={TOURNAMENTS_PATH}
+      backLabel="Torneos"
+    >
+      <p class="mt-6">
+        No encontramos ese torneo. Volvé a la lista y elegilo desde ahí.
+      </p>
+    </AdminLayout>
+  ) : "failure" in result.view ? (
+    <AdminLayout
+      title="Partidos"
+      backHref={tournamentPath(slug)}
+      backLabel="Volver al torneo"
+    >
+      <Alert
+        tone="danger"
+        id="load-failure"
+        title="No se pudo cargar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{MATCH_FAILURES.load}</p>
+        <Button href={Astro.url.pathname + Astro.url.search} class="mt-3">
+          Volver a intentar
+        </Button>
+      </Alert>
+    </AdminLayout>
+  ) : (
+    <AdminLayout
+      title={`Partidos · ${result.view.tournament.name}`}
+      backHref={tournamentPath(slug)}
+      backLabel={result.view.tournament.name}
+    >
+      <Fragment slot="heading">
+        <div class="flex items-center gap-3">
+          <h1 class="flex-1 text-3xl font-semibold">Partidos</h1>
+          {result.view.list.add.kind === "link" && (
+            <a
+              href={result.view.list.add.href}
+              class="text-accent hover:bg-muted inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-3 text-lg font-semibold underline-offset-4 hover:underline"
+            >
+              <span aria-hidden="true" class="text-2xl leading-none">
+                +
+              </span>
+              Agregar partido
+            </a>
+          )}
+        </div>
+        <p class="text-foreground/75 mt-1 text-base break-words">
+          {result.view.tournament.name}
+        </p>
+      </Fragment>
+
+      {result.view.notice && (
+        <Alert
+          tone="success"
+          title={NOTICE_TITLES[result.view.notice]}
+          class="mt-6"
+        >
+          {result.view.moved?.map(note => (
+            <p>{note}</p>
+          ))}
+        </Alert>
+      )}
+
+      {result.view.lockNotice && (
+        <Alert tone="warning" title={result.view.lockNotice} class="mt-6" />
+      )}
+
+      {result.view.list.total === 0 ? (
+        <p class="text-foreground/75 mt-6 text-lg">
+          Todavía no hay partidos cargados.
+        </p>
+      ) : (
+        <>
+          <FilterToggles groups={result.view.list.filterGroups} />
+
+          {result.view.list.groups.length === 0 ? (
+            <div class="mt-8">
+              <p class="text-lg">No hay partidos con esos filtros.</p>
+              <a
+                href={result.view.list.clearHref}
+                class="text-accent mt-2 inline-flex min-h-11 items-center text-lg font-semibold underline underline-offset-4"
+              >
+                Ver todos los partidos
+              </a>
+            </div>
+          ) : (
+            result.view.list.groups.map(group => (
+              <section aria-labelledby={`dia-${group.key}`}>
+                <h2 id={`dia-${group.key}`} class="mt-8 text-2xl font-semibold">
+                  {group.heading}
+                </h2>
+                <ul class="border-border divide-border mt-3 divide-y-2 rounded-lg border-2">
+                  {group.rows.map(row => (
+                    <MatchRow row={row} />
+                  ))}
+                </ul>
+              </section>
+            ))
+          )}
+
+          {result.view.list.filtered && result.view.list.groups.length > 0 && (
+            <a
+              href={result.view.list.clearHref}
+              class="text-accent mt-6 inline-flex min-h-11 items-center text-lg font-semibold underline underline-offset-4"
+            >
+              Quitar los filtros
+            </a>
+          )}
+        </>
+      )}
+    </AdminLayout>
+  )
+}

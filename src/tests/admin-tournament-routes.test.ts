@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type {
+  MatchAdminRepository,
   PairAdminRepository,
   TournamentAdminRepository,
 } from "../data/repositories/types";
@@ -102,6 +103,15 @@ function recordingRepositories() {
     create: record("pairs.create"),
     update: record("pairs.update"),
   };
+  const matches: MatchAdminRepository = {
+    list: record("matches.list"),
+    counts: record("matches.counts"),
+    stages: record("matches.stages"),
+    pairOptions: record("matches.pairOptions"),
+    create: record("matches.create"),
+    update: record("matches.update"),
+    delete: record("matches.delete"),
+  };
   const repositories: RouteRepositories = {
     async tournaments() {
       calls.push("tournaments()");
@@ -115,12 +125,16 @@ function recordingRepositories() {
       calls.push("pairs()");
       return pairs;
     },
+    async matches() {
+      calls.push("matches()");
+      return matches;
+    },
   };
   return { repositories, calls };
 }
 
 describe("tournament routes", () => {
-  it("finds the tournament pages of issues 21 and 22", () => {
+  it("finds the tournament pages of issues 21 to 23", () => {
     expect(routes.map(r => r.route)).toEqual(
       expect.arrayContaining([
         "/admin/torneos",
@@ -131,6 +145,10 @@ describe("tournament routes", () => {
         "/admin/torneos/[slug]/parejas/nueva",
         "/admin/torneos/[slug]/parejas/[pair]",
         "/admin/torneos/[slug]/[category]",
+        "/admin/torneos/[slug]/partidos",
+        "/admin/torneos/[slug]/partidos/nuevo",
+        "/admin/torneos/[slug]/partidos/[match]",
+        "/admin/torneos/[slug]/partidos/[match]/borrar",
       ])
     );
   });
@@ -221,6 +239,7 @@ describe("tournament routes", () => {
         const path = route
           .replace("[slug]", "x")
           .replace("[pair]", "1")
+          .replace("[match]", "1")
           .replace("[category]", "tercera");
 
         const outcome = await tournamentRoute(
@@ -238,7 +257,7 @@ describe("tournament routes", () => {
                 }),
               }),
             }),
-            params: { slug: "x", pair: "1" },
+            params: { slug: "x", pair: "1", match: "1" },
           },
           handler,
           repositories

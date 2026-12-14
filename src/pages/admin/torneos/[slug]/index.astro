@@ -19,8 +19,9 @@ import {
 // the refined button rule (src/server/admin/editable-row.ts). Only reads:
 // the edits are on their own pages. Below the rows, a "Categorías" card
 // (issue 22): one row per category with its pair count, a link to the
-// category's page, which lists and edits its pairs. Issues 23 to 26 add the
-// "Partidos" row and the "Acciones del torneo" block below.
+// category's page, which lists and edits its pairs. Then the "Partidos"
+// row (issue 23): two counts, a link to the matches page. Issues 25 and 26
+// add the "Acciones del torneo" block below.
 export const prerender = false;
 
 const slug = Astro.params.slug ?? "";
@@ -139,7 +140,24 @@ const NOTICE_TITLES = {
         </ul>
       </section>
 
-      {/* Issues 23 (matches) and 25-26 ("Acciones del torneo") go here. */}
+      <ul class="border-border divide-border mt-6 divide-y-2 rounded-lg border-2">
+        <li>
+          <a
+            href={result.view.matches.href}
+            class="hover:bg-muted flex min-h-12 items-center gap-3 px-4 py-3 no-underline"
+          >
+            <span class="flex-1 text-xl font-semibold">Partidos</span>
+            <span class="text-foreground/75 text-base">
+              {result.view.matches.countLabel}
+            </span>
+            <span aria-hidden="true" class="text-foreground/75 text-2xl">
+              ›
+            </span>
+          </a>
+        </li>
+      </ul>
+
+      {/* Issues 25-26 ("Acciones del torneo") go here. */}
     </AdminLayout>
   )
 }
