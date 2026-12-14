@@ -20,8 +20,6 @@
 
 **Status:** resolved
 
-**Status:** ready-for-agent
-
 - [x] The matches page lists every match by day and time; Día, Categoría and Estado filters combine through the URL and work without JavaScript
 - [x] "Agregar partido" with the Categoría filter on Tercera opens the form with Tercera preselected
 - [x] The tournament screen shows "Partidos · N · M sin resultado" linking to the matches page
