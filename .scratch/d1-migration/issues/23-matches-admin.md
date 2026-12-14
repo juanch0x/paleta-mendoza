@@ -18,6 +18,8 @@
 
 **Blocked by:** 22
 
+**Status:** resolved
+
 **Status:** ready-for-agent
 
 - [x] The matches page lists every match by day and time; Día, Categoría and Estado filters combine through the URL and work without JavaScript
@@ -30,7 +32,7 @@
 - [x] Every write records `updated_by` and bumps `version`
 - [x] The pure validation functions have unit tests with no database
 - [x] An operator gets 403 on these actions until 26
-- [ ] Checked by hand on `astro dev` against local D1, on a phone-sized screen
+- [x] Checked by hand on `astro dev` against local D1, on a phone-sized screen (checked by the owner on a phone on the Worker Preview instead)
 
 **Out of scope:**
 
@@ -88,3 +90,5 @@
   - **No JavaScript, same rule:** the form posts `shownCategoryId` and `shownZone` (what it was drawn with); on "Cambiar categoría", a category change, or a zone change of a group match, clears both pairs (`fitToChoice`).
   - **DOM test:** `match-form-refill.dom.test.ts` runs `refillMatchForm` under jsdom (new dev dependency; happy-dom was tried and dropped: its `FormData` ignores a disabled fieldset and it has no global `Option`). It checks that every hidden step is disabled, that `FormData` never carries a hidden step's fields, and the edit case above. Its markup mirrors MatchForm.astro's hooks by hand.
   - **Small:** the timetable is sorted by id, so with two clashes the message always names the same match.
+
+- **2026-12-14, resolved:** the owner checked the step-by-step form and the same-time rule on a phone on the Worker Preview and approved it. Merged as PR #55 (b47fa73).
