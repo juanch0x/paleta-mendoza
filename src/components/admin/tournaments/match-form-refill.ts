@@ -47,25 +47,33 @@ export type RefillPlan = {
 /**
  * What the form shows and offers for `choice`, after `changed` changed (or
  * as it is, without `changed`). A new category or zone clears both sides,
- * so a pair that no longer belongs can never stay chosen. Pure.
+ * so a pair that no longer belongs can never stay chosen. As on the server
+ * (`formSteps`), the sides always show on an edit, and while a side is
+ * chosen, so a chosen pair is never hidden and dropped. Pure.
  */
 export function refillPlan(
   catalog: MatchFormCatalog,
   choice: Choice,
-  changed?: ChangedField
+  { mode, changed }: { mode: "new" | "edit"; changed?: ChangedField }
 ): RefillPlan {
   const category = catalog.categories[choice.categoryId];
   const zones = category?.zones ?? [];
   const group = choice.stageId === catalog.groupStage;
   const showZone = category !== undefined && group && zones.length > 0;
   const zone = showZone && zones.includes(choice.zone) ? choice.zone : "";
-  const showSides = category !== undefined && (!group || zone !== "");
   const sides = (category?.pairs ?? [])
     .filter(pair => !showZone || zone === "" || pair.zone === zone)
     .map(pair => ({ value: pair.value, label: pair.label }));
   const clear = changed === "categoryId" || changed === "zone";
   const keep = (side: string) =>
     !clear && sides.some(option => option.value === side) ? side : "";
+  const sideA = keep(choice.sideA);
+  const sideB = keep(choice.sideB);
+  const showSides =
+    mode === "edit" ||
+    sideA !== "" ||
+    sideB !== "" ||
+    (category !== undefined && (!group || zone !== ""));
   return {
     showZone,
     showSides,
@@ -77,8 +85,8 @@ export function refillPlan(
     zones: zones.map(z => ({ value: z, label: `Zona ${z}` })),
     zone,
     sides,
-    sideA: keep(choice.sideA),
-    sideB: keep(choice.sideB),
+    sideA,
+    sideB,
   };
 }
 
@@ -115,6 +123,7 @@ export function refillMatchForm(
   catalog: MatchFormCatalog,
   changed: ChangedField
 ): void {
+  const mode = form.dataset.mode === "edit" ? "edit" : "new";
   const select = (name: string) => {
     const field = form.elements.namedItem(name);
     return field instanceof HTMLSelectElement ? field : undefined;
@@ -135,7 +144,7 @@ export function refillMatchForm(
       sideA: value("sideA"),
       sideB: value("sideB"),
     },
-    changed
+    { mode, changed }
   );
 
   const step = (name: string) =>

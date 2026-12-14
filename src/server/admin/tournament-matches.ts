@@ -664,6 +664,8 @@ export type MatchPageView =
        * they are never posted.
        */
       showSides: boolean;
+      /** Posted back in {@link SHOWN_FIELDS}, for "Cambiar categoría". */
+      shown: MatchShown;
       /**
        * A group match in a category whose pairs have no zones: the link to
        * that category's pairs, to give them a zone (A for a single group).
@@ -777,7 +779,10 @@ const stateOf = (
   stages: data.stages,
   pairs: data.pairs,
   today: todayOf(options),
-  timetable: data.matches.map(match => slotOf(match, data.categories)),
+  // By id, so with two clashes the message always names the same match.
+  timetable: data.matches
+    .map(match => slotOf(match, data.categories))
+    .sort((a, b) => a.id - b.id),
   ...(editing && {
     editing: {
       id: editing.id,
@@ -960,6 +965,8 @@ type MatchPost = {
   confirmedRepeat: number | undefined;
   /** "Cambiar categoría": refresh the form, write nothing. */
   refresh: boolean;
+  /** The category and zone the form was drawn with. */
+  shown: MatchShown;
 };
 
 const readMatchPost = async (request: Request): Promise<MatchPost> => {
@@ -983,6 +990,11 @@ const readMatchPost = async (request: Request): Promise<MatchPost> => {
         : undefined,
     confirmedRepeat: whole.test(confirmed) ? Number(confirmed) : undefined,
     refresh: field(REFRESH_FIELD) === REFRESH_VALUE,
+    // Missing (a hand-made post) reads as drawn with nothing chosen.
+    shown: {
+      categoryId: field(SHOWN_FIELDS.categoryId).trim(),
+      zone: field(SHOWN_FIELDS.zone).trim(),
+    },
   };
 };
 
@@ -1019,23 +1031,51 @@ async function conflictErrors(
 }
 
 /**
- * "Cambiar categoría" (no JavaScript): the zone and sides that no longer
- * fit the chosen category, stage and zone go back to empty, as the inline
- * script clears them, so a pair of another category never stays chosen.
+ * The category and zone the form was drawn with, posted back in hidden
+ * fields, so "Cambiar categoría" knows what changed.
  */
-function fitToChoice(
+export const SHOWN_FIELDS = {
+  categoryId: "shownCategoryId",
+  zone: "shownZone",
+} as const;
+
+export type MatchShown = { categoryId: string; zone: string };
+
+/** The category and zone that narrow the side selects, as drawn. */
+export const shownOf = (
   values: MatchFormInput,
   pairs: readonly MatchPairOption[]
+): MatchShown => ({
+  categoryId: values.categoryId.trim(),
+  zone: formZone(values, pairs) ?? "",
+});
+
+/**
+ * "Cambiar categoría" (no JavaScript), with the same rule as the inline
+ * script: a new category or zone clears both sides, so a pair that no
+ * longer belongs never stays chosen; a zone that no longer fits goes back
+ * to empty; a new stage keeps the sides that still fit.
+ */
+export function fitToChoice(
+  values: MatchFormInput,
+  pairs: readonly MatchPairOption[],
+  shown: MatchShown
 ): MatchFormInput {
   const categoryId = values.categoryId.trim();
   const group = values.stageId.trim() === GROUP_STAGE;
   const zone = formZone(values, pairs);
+  const now = shownOf(values, pairs);
+  // A zone change only counts for a group match: leaving the group stage
+  // keeps the pairs that still fit, as a stage change does in the script.
+  const changed =
+    shown.categoryId !== now.categoryId || (group && shown.zone !== now.zone);
   const fits = (side: string) =>
+    !changed &&
     pairs.some(
       pair =>
         String(pair.id) === side.trim() &&
         pair.categoryId === categoryId &&
-        (!group || (zone !== null && pair.zone === zone))
+        (!group || zone === null || pair.zone === zone)
     )
       ? side
       : "";
@@ -1044,6 +1084,31 @@ function fitToChoice(
     zone: group && zone !== null ? values.zone : "",
     sideA: fits(values.sideA),
     sideB: fits(values.sideB),
+  };
+}
+
+/**
+ * Which steps of the form show, the same rule as the inline script's
+ * `refillPlan`: the zone for a group match of a category with zones; the
+ * sides (and the note) once a category is chosen and, for a group match, a
+ * zone; on an edit, or while a side is chosen, always. Pure.
+ */
+export function formSteps(
+  values: MatchFormInput,
+  categories: readonly Category[],
+  pairs: readonly MatchPairOption[],
+  mode: "new" | "edit"
+): { showZone: boolean; showSides: boolean } {
+  const categoryId = values.categoryId.trim();
+  const known = categories.some(c => c.id === categoryId);
+  const group = values.stageId.trim() === GROUP_STAGE;
+  return {
+    showZone: known && group && zonesOf(pairs, categoryId).length > 0,
+    showSides:
+      mode === "edit" ||
+      values.sideA.trim() !== "" ||
+      values.sideB.trim() !== "" ||
+      (known && (!group || formZone(values, pairs) !== null)),
   };
 }
 
@@ -1060,6 +1125,7 @@ function formParts(
   | "zones"
   | "showZone"
   | "showSides"
+  | "shown"
   | "zonesHref"
   | "sides"
   | "catalog"
@@ -1082,13 +1148,9 @@ function formParts(
     categories: data.categories.map(c => ({ value: c.id, label: c.name })),
     stages: stageOptions(data.stages),
     zones: zones.map(zone => ({ value: zone, label: zoneLabel(zone) })),
-    showZone: category !== undefined && group && zones.length > 0,
     // A chosen side always shows, next to its error: never dropped unseen.
-    showSides:
-      mode === "edit" ||
-      values.sideA.trim() !== "" ||
-      values.sideB.trim() !== "" ||
-      (category !== undefined && (!group || zone !== null)),
+    ...formSteps(values, data.categories, data.pairs, mode),
+    shown: shownOf(values, data.pairs),
     sides: sideOptions(
       data.pairs,
       categoryId,
@@ -1125,7 +1187,7 @@ export async function newMatchPage(
   const posted = isPost(request) ? await readMatchPost(request) : undefined;
   const values: MatchFormInput = posted
     ? posted.refresh
-      ? fitToChoice(posted.values, data.pairs)
+      ? fitToChoice(posted.values, data.pairs, posted.shown)
       : posted.values
     : {
         categoryId: data.categories.some(c => c.id === filters.categoryId)
@@ -1260,7 +1322,7 @@ export async function editMatchPage(
   const posted = isPost(request) ? await readMatchPost(request) : undefined;
   const values = posted
     ? posted.refresh
-      ? fitToChoice(posted.values, data.pairs)
+      ? fitToChoice(posted.values, data.pairs, posted.shown)
       : posted.values
     : formValuesOf(match);
   const deleteState = buttonState(

@@ -16,6 +16,7 @@ import {
   REFRESH_FIELD,
   REFRESH_VALUE,
   SEEN_FIELDS,
+  SHOWN_FIELDS,
   type MatchPageView,
 } from "@/server/admin/tournament-matches";
 
@@ -109,7 +110,14 @@ const saveLabel = view.confirmRepeat
   set:html={catalog}
 />
 
-<form method="post" data-astro-reload novalidate class="mt-2" data-match-form>
+<form
+  method="post"
+  data-astro-reload
+  novalidate
+  class="mt-2"
+  data-match-form
+  data-mode={view.mode}
+>
   {
     view.seen && (
       <>
@@ -131,6 +139,12 @@ const saveLabel = view.confirmRepeat
       </>
     )
   }
+  <input
+    type="hidden"
+    name={SHOWN_FIELDS.categoryId}
+    value={view.shown.categoryId}
+  />
+  <input type="hidden" name={SHOWN_FIELDS.zone} value={view.shown.zone} />
   {
     view.confirmRepeat && (
       <input

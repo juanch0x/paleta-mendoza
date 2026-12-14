@@ -693,6 +693,30 @@ describe("newMatchPage", () => {
       });
     });
 
+    it("clears the pairs on a zone change, even a pair of the new zone, as the script does", async () => {
+      const { options } = setup();
+      const drawn = { shownCategoryId: "tercera" };
+
+      // Drawn for a semifinal (no zone) with pair 10; now Grupo, zone A.
+      const zoned = await refresh(options, {
+        ...drawn,
+        shownZone: "",
+        zone: "A",
+        sideA: "10",
+      });
+      expect(zoned.values).toMatchObject({ zone: "A", sideA: "" });
+      expect(zoned.shown).toEqual({ categoryId: "tercera", zone: "A" });
+
+      // Drawn for zone A with pair 10; now a semifinal: the pair still fits.
+      const staged = await refresh(options, {
+        ...drawn,
+        shownZone: "A",
+        stageId: "semifinal",
+        sideA: "10",
+      });
+      expect(staged.values).toMatchObject({ zone: "", sideA: "10" });
+    });
+
     it("clears a pair of another zone when the zone changes", async () => {
       const { options } = setup();
 
@@ -730,6 +754,49 @@ describe("newMatchPage", () => {
         },
       ]);
       expect(writes(store.calls)).toEqual([]);
+    });
+
+    it("names the match another user saved at that time meanwhile, when the store refuses the write", async () => {
+      const { store, options } = setup();
+      store.state.meanwhile = storedMatch(9, {
+        categoryId: "cuarta",
+        stageId: "final",
+        zone: null,
+        scheduledAt: "2027-02-13T21:30",
+      });
+
+      const result = await newMatchPage(options(post(NEW, matchFields())));
+
+      expect(result).toMatchObject({ kind: "render", status: 409 });
+      expect(formOf(result)).toMatchObject({
+        failure: undefined,
+        errors: [
+          {
+            field: "scheduledAt",
+            message: MATCH_MESSAGES.sameTime("Cuarta · A definir vs A definir"),
+          },
+        ],
+      });
+      expect(store.rows.map(row => row.id)).toEqual([1, 2, 3, 9]);
+    });
+
+    it("names the lowest-id match when two are at that time", async () => {
+      const { options } = setup([
+        storedMatch(5, { categoryId: "cuarta", stageId: "final", zone: null }),
+        ...FIXTURE,
+      ]);
+
+      const view = formOf(
+        await newMatchPage(
+          options(post(NEW, matchFields({ scheduledAt: "2027-02-13T18:30" })))
+        )
+      );
+
+      expect(view.errors[0].message).toBe(
+        MATCH_MESSAGES.sameTime(
+          "Tercera · Ana Díaz / Beto Paz vs Caro Sosa / Dani Gil"
+        )
+      );
     });
 
     it("reads no more than the page already reads", async () => {
@@ -1097,6 +1164,26 @@ describe("editMatchPage", () => {
         },
       ]);
       expect(writes(store.calls)).toEqual([]);
+    });
+
+    it("names the match another user saved at the new time meanwhile, when the store refuses the edit", async () => {
+      const { store, options } = setup();
+      store.state.meanwhile = storedMatch(9, {
+        scheduledAt: "2027-02-13T22:00",
+      });
+
+      const result = await editMatchPage(
+        options(post(PATH, match1({ scheduledAt: "2027-02-13T22:00" })), "1")
+      );
+
+      expect(result).toMatchObject({ kind: "render", status: 409 });
+      expect(formOf(result).errors).toEqual([
+        {
+          field: "scheduledAt",
+          message: MATCH_MESSAGES.sameTime("Tercera · A definir vs A definir"),
+        },
+      ]);
+      expect(store.rows[0].scheduledAt).toBe("2027-02-13T20:00");
     });
 
     it("saves other edits of a match that keeps its time, even if another match was stored at that time", async () => {
