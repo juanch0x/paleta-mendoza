@@ -14,7 +14,8 @@ import { TOURNAMENTS_PATH, tournamentPath } from "@/server/admin/tournaments";
 // matches once. The filters (Día, Categoría, Estado) are links that keep
 // the others in the URL query, so they combine without JavaScript. The
 // button rule: a finished tournament gets one notice at the top and no edit
-// controls. Each row is `#partido-<id>`, so a save comes back to it.
+// controls. Each match is a card (`MatchRow`), `#partido-<id>`, so a save
+// comes back to it.
 export const prerender = false;
 
 const slug = Astro.params.slug ?? "";
@@ -126,7 +127,7 @@ const NOTICE_TITLES = {
                 <h2 id={`dia-${group.key}`} class="mt-8 text-2xl font-semibold">
                   {group.heading}
                 </h2>
-                <ul class="border-border divide-border mt-3 divide-y-2 rounded-lg border-2">
+                <ul class="mt-3 space-y-3">
                   {group.rows.map(row => (
                     <MatchRow row={row} />
                   ))}

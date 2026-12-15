@@ -3,8 +3,8 @@ import {
   dayHeading,
   dayOf,
   isRealDay,
+  mendozaNow,
   mendozaToday,
-  timeOf,
 } from "../../domain/match-schedule";
 import {
   checkMatch,
@@ -35,6 +35,13 @@ import {
   type ButtonState,
 } from "../access/permissions";
 import { rowEdit, type RowEdit } from "./editable-row";
+import {
+  A_DEFINIR,
+  matchAnchor,
+  matchRow,
+  resultText,
+  type MatchRowModel,
+} from "./match-row";
 import { tournamentCategoryPath } from "./tournament-pairs";
 import {
   defaultLog,
@@ -134,7 +141,7 @@ export const deleteMatchPath = (
   `${tournamentPath(slug)}/partidos/${encodeURIComponent(String(id))}/borrar${filterQuery(filters)}`;
 
 /** The anchor of a match's row on the matches page. */
-export const matchAnchor = (id: number) => `partido-${id}`;
+export { matchAnchor };
 
 /** What the matches page confirms after a write. */
 export type MatchNotice = "added" | "saved" | "deleted";
@@ -280,26 +287,7 @@ export function matchesSummary(
 
 // ---------------------------------------------------------------- list
 
-/** One match as a row of the list. */
-export type MatchRowModel = {
-  id: number;
-  /** The row's id, the target of `#partido-<id>`. */
-  anchor: string;
-  /** "18:30", or "Sin hora". */
-  time: string;
-  number: number;
-  /** "Tercera · Zona A", "Tercera · Semifinal". */
-  where: string;
-  /** The pair names, or "A definir". */
-  sideA: string;
-  sideB: string;
-  /** "12-8, 12-10", when the match has a result. */
-  result?: string;
-  note?: string;
-  /** Read after "Editar" by screen readers. */
-  editName: string;
-  edit: RowEdit;
-};
+export type { MatchRowModel };
 
 /** One day of the list. */
 export type MatchDayGroup = {
@@ -337,25 +325,8 @@ export type MatchesList = {
 /** The match actions of the panel user on this tournament. */
 export type MatchActions = { add: ButtonState; edit: ButtonState };
 
-export const A_DEFINIR = "A definir";
+export { A_DEFINIR, resultText };
 export const NO_DATE = "Sin fecha";
-
-/** "Tercera · Zona A" (a group) or "Tercera · Semifinal". */
-export function matchWhere(
-  categoryName: string,
-  stage: { id: string; name: string } | undefined,
-  zone: string | null
-): string {
-  const parts = [categoryName];
-  if (stage && stage.id !== GROUP_STAGE) parts.push(stage.name);
-  if (zone) parts.push(`Zona ${zone}`);
-  else if (!stage) parts.push("Sin etapa");
-  return parts.join(" · ");
-}
-
-/** "12-8, 12-10". */
-export const resultText = (sets: readonly (readonly [number, number])[]) =>
-  sets.map(([a, b]) => `${a}-${b}`).join(", ");
 
 /** The filters without a day or category that has no match. */
 function knownFilters(
@@ -392,7 +363,9 @@ export function matchesList(
   categories: readonly Category[],
   stages: readonly MatchStage[],
   requested: MatchFilters,
-  actions: MatchActions
+  actions: MatchActions,
+  /** Mendoza's local time now (`mendozaNow`), for "Falta resultado". */
+  now: string
 ): MatchesList {
   const { slug } = tournament;
   const locked =
@@ -467,31 +440,17 @@ export function matchesList(
       ]
     : [];
 
-  const row = (match: MatchAdminEntry): MatchRowModel => {
-    const sideA = match.sideA?.name ?? A_DEFINIR;
-    const sideB = match.sideB?.name ?? A_DEFINIR;
-    return {
-      id: match.id,
-      anchor: matchAnchor(match.id),
-      time: timeOf(match.scheduledAt) ?? "Sin hora",
-      number: match.number,
-      where: matchWhere(
-        categoryName(match.categoryId),
-        stages.find(s => s.id === match.stageId),
-        match.zone
-      ),
-      sideA,
-      sideB,
-      ...(match.sets && { result: resultText(match.sets) }),
-      ...(match.note && { note: match.note }),
-      editName: `partido ${match.number}`,
+  const row = (match: MatchAdminEntry): MatchRowModel =>
+    matchRow(match, {
+      categoryName: categoryName(match.categoryId),
+      stage: stages.find(s => s.id === match.stageId),
       edit: rowEdit(
         actions.edit,
         editMatchPath(slug, match.id, filters),
         locked
       ),
-    };
-  };
+      now,
+    });
 
   const groups: MatchDayGroup[] = [];
   for (const match of ordered.filter(matchesFilter(filters))) {
@@ -587,7 +546,8 @@ export async function matchesPage(
         categories,
         stages,
         readMatchFilters(query),
-        matchActionsFor(panel, tournament)
+        matchActionsFor(panel, tournament),
+        mendozaNow(options.now)
       ),
       ...(notice && { notice }),
       ...(moved.length && { moved }),
@@ -1499,7 +1459,8 @@ export async function deleteMatchPage(
     data.categories,
     data.stages,
     {},
-    { add: { state: "hidden" }, edit: { state: "hidden" } }
+    { add: { state: "hidden" }, edit: { state: "hidden" } },
+    mendozaNow(options.now)
   ).groups[0].rows[0];
   const render = (
     status: number,

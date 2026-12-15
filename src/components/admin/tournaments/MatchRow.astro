@@ -1,49 +1,117 @@
 ---
-import RowEditLink from "@/components/admin/RowEditLink.astro";
-import type { MatchRowModel } from "@/server/admin/tournament-matches";
+import PencilIcon from "@/components/admin/PencilIcon.astro";
+import type { MatchRowModel } from "@/server/admin/match-row";
 
-// One match of the matches list: the time large on the left with its
-// number under it, then "Categoría · etapa/zona", the two pairs one per
-// line ("A definir" for an empty side) and the result when it has one, and
-// "Editar" on the right by the button rule. The row's id is its anchor
-// (`#partido-<id>`), so a save comes back positioned on it. The default
-// slot sits under the row, for the result action of issue 24.
+// One match of the matches list as a card (the owner's chosen prototype,
+// variant A; `matchRow` in src/server/admin/match-row.ts decides what it
+// shows). First line: the time, the category and stage badges, then
+// "Falta resultado" and the pencil on the right. Then one line per pair,
+// with each set's games in right-aligned columns, so the two pairs' games
+// line up per set. The whole card body is one link to the edit page (its
+// accessible name is `row.label`); a finished tournament gets no link and
+// no pencil. The card's id is its anchor (`#partido-<id>`), so a save comes
+// back positioned on it. The default slot sits inside the card, under the
+// link, for the result action of issue 24 (a link cannot hold another).
+//
+// Pair names use the system sans-serif (narrower than the site's mono) so
+// "Lucas Ferreyra / Tomás Aguirre" fits one line next to three sets on a
+// 360px phone; they wrap at spaces only (`break-normal`), never mid-word.
 
 export interface Props {
   row: MatchRowModel;
 }
 
 const { row } = Astro.props;
+const isLink = row.edit.kind === "link";
+const Body = isLink ? "a" : "div";
 const reasonId = `row-reason-${row.anchor}`;
+const pill = "rounded-full px-2 text-sm leading-6 whitespace-nowrap";
 ---
 
-<li id={row.anchor} class="scroll-mt-4 px-4 py-3">
-  <div class="flex items-start gap-3">
-    <div class="w-16 shrink-0 pt-0.5">
-      <p class="text-xl font-semibold tabular-nums">{row.time}</p>
-      <p class="text-foreground/75 text-base">N.º {row.number}</p>
+<li
+  id={row.anchor}
+  class="border-border scroll-mt-4 rounded-lg border-2"
+  data-match-row
+>
+  <Body
+    {...row.edit.kind === "link"
+      ? { href: row.edit.href, "aria-label": row.label }
+      : {}}
+    class:list={[
+      "block min-h-11 rounded-md px-3 py-3",
+      isLink && "hover:bg-muted/40 text-foreground no-underline",
+    ]}
+  >
+    <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <span class="text-lg leading-7 font-bold tabular-nums">{row.time}</span>
+      <span class:list={[pill, "bg-muted"]}>{row.category}</span>
+      <span class:list={[pill, "bg-muted"]}>{row.stage}</span>
+      <span class="ml-auto flex items-center gap-2">
+        {
+          row.missingResult && (
+            <span
+              class:list={[
+                pill,
+                "border-warning-border bg-warning-subtle text-warning border font-semibold",
+              ]}
+            >
+              Falta resultado
+            </span>
+          )
+        }
+        {
+          isLink && (
+            <span class="text-accent">
+              <PencilIcon />
+            </span>
+          )
+        }
+      </span>
     </div>
-    <div class="min-w-0 flex-1">
-      <p class="text-foreground/75 text-base break-words">{row.where}</p>
-      <p class="text-lg font-semibold break-words">{row.sideA}</p>
-      <p class="text-foreground/75 text-base">contra</p>
-      <p class="text-lg font-semibold break-words">{row.sideB}</p>
+    <div class="mt-2 space-y-1">
       {
-        row.result ? (
-          <p class="mt-1 text-lg">
-            Resultado: <span class="font-semibold">{row.result}</span>
-          </p>
-        ) : (
-          <p class="text-foreground/75 mt-1 text-base">Sin resultado</p>
-        )
+        row.sides.map(side => (
+          <div class="flex items-baseline gap-2">
+            <span
+              class:list={[
+                "min-w-0 flex-1 font-sans text-[0.9375rem] leading-snug break-normal",
+                side.undecided && "text-foreground/65",
+                side.outcome === "won" && "font-bold",
+                side.outcome === "lost" && "text-foreground/75",
+              ]}
+            >
+              {side.name}
+            </span>
+            {side.sets.length > 0 && (
+              <span aria-hidden="true" class="flex shrink-0">
+                {side.sets.map(set => (
+                  <span
+                    class:list={[
+                      "w-6 text-right text-base tabular-nums",
+                      set.wonSet && "font-bold",
+                    ]}
+                  >
+                    {set.games}
+                  </span>
+                ))}
+              </span>
+            )}
+          </div>
+        ))
       }
-      {row.note && <p class="mt-1 text-base break-words">Nota: {row.note}</p>}
     </div>
-    <RowEditLink edit={row.edit} editName={row.editName} reasonId={reasonId} />
-  </div>
+    {row.result && <span class="sr-only">Resultado: {row.result}</span>}
+    {
+      row.note && (
+        <p class="text-foreground/75 mt-1 text-base break-words">
+          Nota: {row.note}
+        </p>
+      )
+    }
+  </Body>
   {
     row.edit.kind === "disabled" && (
-      <p id={reasonId} class="text-foreground/75 mt-1 text-base">
+      <p id={reasonId} class="text-foreground/75 px-3 pb-3 text-base">
         {row.edit.reason}
       </p>
     )

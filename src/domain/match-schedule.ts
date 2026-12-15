@@ -107,3 +107,11 @@ const MENDOZA_OFFSET_MS = -3 * 60 * 60 * 1000;
  */
 export const mendozaToday = (now: Date = new Date()) =>
   new Date(now.getTime() + MENDOZA_OFFSET_MS).toISOString().slice(0, 10);
+
+/**
+ * Mendoza's local date and time at the instant `now`, written as
+ * `matches.scheduled_at` stores it (`YYYY-MM-DDTHH:MM`), so the two compare
+ * as strings.
+ */
+export const mendozaNow = (now: Date = new Date()) =>
+  new Date(now.getTime() + MENDOZA_OFFSET_MS).toISOString().slice(0, 16);

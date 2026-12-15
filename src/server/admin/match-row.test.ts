@@ -1,0 +1,167 @@
+import { describe, expect, it } from "vitest";
+
+import { mendozaNow } from "../../domain/match-schedule";
+import { storedMatch } from "../../tests/fake-matches";
+import type { RowEdit } from "./editable-row";
+import { matchRow } from "./match-row";
+
+const GROUP = { id: "grupo", name: "Fase de grupos" };
+const SEMI = { id: "semifinal", name: "Semifinal" };
+const LINK: RowEdit = { kind: "link", href: "/admin/torneos/t/partidos/1" };
+const LUCAS_TOMAS = { pairId: 10, name: "Lucas Ferreyra / Tomás Aguirre" };
+const MARTIN_PABLO = { pairId: 11, name: "Martín Videla / Pablo Ortiz" };
+/** Saturday 13 February 2027, 15:00 in Mendoza. */
+const NOW = "2027-02-13T15:00";
+
+const rowOf = (
+  overrides: Parameters<typeof storedMatch>[1] = {},
+  context: Partial<Parameters<typeof matchRow>[1]> = {}
+) =>
+  matchRow(storedMatch(1, { scheduledAt: "2027-02-13T09:00", ...overrides }), {
+    categoryName: "Cuarta",
+    stage: GROUP,
+    edit: LINK,
+    now: NOW,
+    ...context,
+  });
+
+describe("matchRow", () => {
+  it("badges a grupo match with its zone", () => {
+    const row = rowOf({ zone: "A" });
+
+    expect(row).toMatchObject({
+      time: "09:00",
+      category: "Cuarta",
+      stage: "Zona A",
+    });
+  });
+
+  it("badges a knockout match with its stage", () => {
+    const row = rowOf({ stageId: "semifinal", zone: null }, { stage: SEMI });
+
+    expect(row.stage).toBe("Semifinal");
+  });
+
+  it("names an empty side A definir", () => {
+    const row = rowOf({ sideA: LUCAS_TOMAS, sideB: null });
+
+    expect(row.sides).toEqual([
+      { name: "Lucas Ferreyra / Tomás Aguirre", undecided: false, sets: [] },
+      { name: "A definir", undecided: true, sets: [] },
+    ]);
+  });
+
+  it("lines up each set's games, marking the set winners and the match winner", () => {
+    const row = rowOf({
+      sideA: LUCAS_TOMAS,
+      sideB: MARTIN_PABLO,
+      sets: [
+        [12, 8],
+        [9, 12],
+        [7, 5],
+      ],
+    });
+
+    expect(row.sides).toEqual([
+      {
+        name: "Lucas Ferreyra / Tomás Aguirre",
+        undecided: false,
+        outcome: "won",
+        sets: [
+          { games: 12, wonSet: true },
+          { games: 9, wonSet: false },
+          { games: 7, wonSet: true },
+        ],
+      },
+      {
+        name: "Martín Videla / Pablo Ortiz",
+        undecided: false,
+        outcome: "lost",
+        sets: [
+          { games: 8, wonSet: false },
+          { games: 12, wonSet: true },
+          { games: 5, wonSet: false },
+        ],
+      },
+    ]);
+    expect(row.result).toBe("12-8, 9-12, 7-5");
+    expect(row.missingResult).toBe(false);
+  });
+
+  it("marks side B as the winner when it won more sets", () => {
+    const row = rowOf({
+      sets: [
+        [10, 12],
+        [8, 12],
+      ],
+    });
+
+    expect(row.sides.map(side => side.outcome)).toEqual(["lost", "won"]);
+  });
+
+  describe("Falta resultado", () => {
+    it("shows for a past match without a result", () => {
+      expect(rowOf({ scheduledAt: "2027-02-13T09:00" }).missingResult).toBe(
+        true
+      );
+      expect(rowOf({ scheduledAt: "2027-02-12T21:00" }).missingResult).toBe(
+        true
+      );
+    });
+
+    it("does not show for a future match", () => {
+      expect(rowOf({ scheduledAt: "2027-02-13T15:30" }).missingResult).toBe(
+        false
+      );
+      expect(rowOf({ scheduledAt: "2027-02-14T09:00" }).missingResult).toBe(
+        false
+      );
+    });
+
+    it("never shows for a match with no time", () => {
+      const row = rowOf({ scheduledAt: null });
+
+      expect(row.missingResult).toBe(false);
+      expect(row.time).toBe("Sin hora");
+    });
+
+    it("does not show for a past match with a result", () => {
+      const row = rowOf({ sets: [[12, 3]] });
+
+      expect(row.missingResult).toBe(false);
+    });
+
+    it("compares against Mendoza's time, not UTC", () => {
+      // 23:30 UTC is 20:30 in Mendoza: a 21:00 match has not started yet.
+      const now = mendozaNow(new Date("2027-02-13T23:30:00Z"));
+
+      expect(now).toBe("2027-02-13T20:30");
+      expect(
+        rowOf({ scheduledAt: "2027-02-13T21:00" }, { now }).missingResult
+      ).toBe(false);
+      expect(
+        rowOf({ scheduledAt: "2027-02-13T20:00" }, { now }).missingResult
+      ).toBe(true);
+    });
+  });
+
+  it("names the card link by its time, badges, pairs and state", () => {
+    expect(
+      rowOf({ zone: "A", sideA: LUCAS_TOMAS, sideB: MARTIN_PABLO }).label
+    ).toBe(
+      "Editar partido de las 09:00, Cuarta, Zona A: Lucas Ferreyra / Tomás Aguirre contra Martín Videla / Pablo Ortiz. Falta resultado."
+    );
+    expect(
+      rowOf({ scheduledAt: null, zone: "A", sets: [[12, 3]], note: "W.O." })
+        .label
+    ).toBe(
+      "Editar partido sin hora, Cuarta, Zona A: A definir contra A definir. Resultado: 12-3. Nota: W.O."
+    );
+  });
+
+  it("gives a finished tournament's match no link and no pencil", () => {
+    const row = rowOf({}, { edit: { kind: "none" } });
+
+    expect(row.edit).toEqual({ kind: "none" });
+  });
+});
