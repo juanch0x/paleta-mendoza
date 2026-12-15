@@ -21,7 +21,12 @@ import {
   type Permission,
 } from "../access/permissions";
 import { A_DEFINIR, matchWhere } from "./match-row";
-import { ALL_DAYS, matchesPath, resultPath } from "./tournament-matches";
+import {
+  ALL_DAYS,
+  editMatchPath,
+  matchesPath,
+  resultPath,
+} from "./tournament-matches";
 import {
   defaultLog,
   errorKind,
@@ -67,6 +72,13 @@ export const LIFECYCLE_SEGMENTS: Record<Transition, string> = {
 export const lifecyclePath = (slug: string, transition: Transition) =>
   `${tournamentPath(slug)}/${LIFECYCLE_SEGMENTS[transition]}`;
 
+/** The status each transition leaves the tournament in. */
+const TARGET: Record<Transition, TournamentAdminRecord["status"]> = {
+  start: "in_progress",
+  finish: "finished",
+  "return-to-draft": "draft",
+};
+
 /** The notice the tournament screen shows after each transition. */
 const NOTICE: Record<Transition, TournamentNotice> = {
   start: "started",
@@ -75,6 +87,9 @@ const NOTICE: Record<Transition, TournamentNotice> = {
 };
 
 export const LIFECYCLE_MESSAGES = {
+  /** Start refused: the stored scoring cannot be read, so it cannot be fixed. */
+  scoringUnreadable:
+    "No pudimos leer la puntuación del torneo. Volvé a guardarla en Puntuación y después empezalo.",
   busy: (name: string) =>
     `Ya hay un torneo en juego: ${name}. Terminalo o pasalo a borrador antes de empezar este.`,
   changed:
@@ -130,6 +145,7 @@ export const LIFECYCLE_TEXTS: Record<
     effects: [
       "La página del torneo deja de verse en el sitio.",
       "Los resultados cargados se guardan.",
+      "Se borran la demora y el aviso, si había.",
       "Lo podés volver a empezar más adelante.",
     ],
     confirm: "Sí, pasar a borrador",
@@ -254,11 +270,10 @@ async function lifecyclePage(
   options: TournamentPageOptions,
   transition: Transition
 ): Promise<PageResult<LifecycleView>> {
-  // Refused before anything is read when the role can never act on
-  // tournaments; the lifecycle's own admin-only rule follows the read.
-  if (!permissionFor(options.panel, { type: "view-tournaments" }).allowed) {
-    return { kind: "forbidden" };
-  }
+  // Refused before anything is read when the role can never do it (an
+  // operator): the lifecycle is the admin's alone, whatever the tournament.
+  const role = permissionFor(options.panel, ACTION[transition]);
+  if (!role.allowed && role.kind === "never") return { kind: "forbidden" };
 
   const check = await checkTransition(options, transition);
   if (check.kind === "answer") return check.result;
@@ -287,6 +302,9 @@ async function lifecyclePage(
   // to say what; if the checks find nothing, say that it changed.
   const again = await checkTransition(options, transition);
   if (again.kind === "answer") return again.result;
+  (options.log ?? defaultLog)(
+    `Tournaments admin: ${transition} of ${tournament.slug} refused by the store with no check problems (${outcome}).`
+  );
   return confirmPage(again.tournament, transition, 409, "changed");
 }
 
@@ -370,6 +388,18 @@ async function checkTransition(
     return { kind: "answer", result: { kind: "forbidden" } };
   }
 
+  // A repeated POST (a retry, a second tab) of a transition already done
+  // lands where the first one did, with the same notice.
+  if (isPost(options.request) && tournament.status === TARGET[transition]) {
+    return {
+      kind: "answer",
+      result: {
+        kind: "redirect",
+        location: tournamentNoticePath(tournament.slug, NOTICE[transition]),
+      },
+    };
+  }
+
   if (transition === "start") {
     // Refused for its status before the counts are read; only the missing
     // counts themselves are left for the reads below.
@@ -378,6 +408,15 @@ async function checkTransition(
       permission.reason !== PERMISSION_REASONS.unknownFixture
     ) {
       return refusedPage(tournament, transition, permission.reason);
+    }
+    // A scoring the store cannot read would lock in progress unfixable,
+    // and every result would be checked against it.
+    if (!tournament.scoring) {
+      return refusedPage(
+        tournament,
+        transition,
+        LIFECYCLE_MESSAGES.scoringUnreadable
+      );
     }
     let fixture: FixtureFacts;
     let other: { slug: string; name: string } | undefined;
@@ -509,6 +548,20 @@ async function readFinishProblems(
   function describeProblem(
     problem: FinishProblem<CheckedMatch>
   ): FinishProblemView {
+    if (problem.kind === "no-pairs") {
+      return {
+        text: "El torneo no tiene parejas.",
+        href: tournamentPath(slug),
+        linkLabel: "Ver las categorías",
+      };
+    }
+    if (problem.kind === "no-matches") {
+      return {
+        text: "El torneo no tiene partidos.",
+        href: matchesPath(slug, { day: ALL_DAYS }),
+        linkLabel: "Ver los partidos",
+      };
+    }
     if (problem.kind === "no-final") {
       const name = categoryName(problem.categoria);
       return {
@@ -531,6 +584,14 @@ async function readFinishProblems(
     ]
       .filter(Boolean)
       .join(" · ");
+    if (!entry.sideA || !entry.sideB) {
+      // No result can be loaded until both pairs are chosen.
+      return {
+        text: `Faltan las parejas: ${where}, ${sides}.`,
+        href: editMatchPath(slug, entry.id),
+        linkLabel: "Elegir las parejas",
+      };
+    }
     const missing = problem.kind === "no-result";
     return {
       text: `${missing ? "Falta el resultado" : "El resultado no está completo"}: ${where}, ${sides}.`,

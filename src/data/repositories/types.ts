@@ -20,6 +20,8 @@ export type ArchiveRecord = ArchivedTournament & {
   alcance: string;
   /** The host club's logo path, from the D1 `clubs` row. */
   clubLogo?: string;
+  /** Set (true) only while it is being played (`in_progress`). */
+  inProgress?: true;
 };
 
 /** A club as stored data. Its logo mark classes are presentation and stay in code. */
@@ -300,7 +302,8 @@ export interface TournamentAdminRepository {
    * Changes the scoring of a draft and, in the same write, deletes every
    * loaded result of it (sets cleared, matches back to scheduled, `version`
    * bumped, `updated_by` stamped). Only while the tournament still has
-   * exactly `expectedResults` results, the count the admin confirmed;
+   * exactly `expectedResults` results, the count the admin confirmed, or
+   * none at all; `deleted` is how many went (0 when none was left).
    * `"not-editable"` otherwise (not a draft, or the count changed).
    */
   updateScoring(tournament: {
@@ -308,7 +311,7 @@ export interface TournamentAdminRepository {
     scoring: TournamentScoring;
     expectedResults: number;
     updatedBy: string;
-  }): Promise<"updated" | "not-editable">;
+  }): Promise<{ deleted: number } | "not-editable">;
   /** The tournament in progress (there is at most one), or `undefined`. */
   inProgress(): Promise<{ slug: string; name: string } | undefined>;
   /**
@@ -319,13 +322,13 @@ export interface TournamentAdminRepository {
   start(slug: string): Promise<"started" | "not-startable" | "busy">;
   /**
    * `in_progress` to `finished`, clearing the delay and the notice, while
-   * every match has a result and every category (of its pairs or matches)
-   * has a final; `"not-finishable"` otherwise.
+   * it has a pair and a match, every match has a result and every category
+   * (of its pairs or matches) has a final; `"not-finishable"` otherwise.
    */
   finish(slug: string): Promise<"finished" | "not-finishable">;
   /**
-   * `in_progress` to `draft`, keeping every result; `"not-in-progress"`
-   * when it is not in progress.
+   * `in_progress` to `draft`, keeping every result and clearing the delay
+   * and the notice; `"not-in-progress"` when it is not in progress.
    */
   returnToDraft(slug: string): Promise<"returned" | "not-in-progress">;
 }

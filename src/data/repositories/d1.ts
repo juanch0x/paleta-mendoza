@@ -289,8 +289,9 @@ export function createD1TournamentAdminRepository(
       // only while the draft has exactly the count the admin confirmed (an
       // uncorrelated subquery, so it is counted once, before any row
       // changes), then the scoring, only once no result is left. A count
-      // that changed in between leaves both untouched.
-      const [, updated] = await db.batch([
+      // that changed in between leaves both untouched, unless no result is
+      // left at all: then only the scoring changes, and `deleted` is 0.
+      const [deleted, updated] = await db.batch([
         db
           .update(matches)
           .set({
@@ -311,7 +312,8 @@ export function createD1TournamentAdminRepository(
                       = ${tournament.expectedResults})`
               )
             )
-          ),
+          )
+          .returning({ id: matches.id }),
         db
           .update(tournaments)
           .set({ scoring: serializeScoring(tournament.scoring) })
@@ -324,7 +326,7 @@ export function createD1TournamentAdminRepository(
           )
           .returning({ id: tournaments.id }),
       ]);
-      return updated.length ? "updated" : "not-editable";
+      return updated.length ? { deleted: deleted.length } : "not-editable";
     },
     async inProgress() {
       // The partial unique index `tournaments_single_in_progress` holds at
@@ -354,14 +356,17 @@ export function createD1TournamentAdminRepository(
       }
     },
     async finish(slug) {
-      // The two finish rules a concurrent edit can break, checked again in
-      // the write: no match without a result, and a final in every
-      // category of its pairs. A category of the matches needs no check of
-      // its own: a match with a result has both pairs, of its category (the
-      // store's rules), and one without a result is refused already. (A
+      // The finish rules a concurrent edit can break, checked again in the
+      // write, as `finishProblems` (src/domain/tournament-finish.ts) checks
+      // them: at least one pair and one match, no match without a result,
+      // and a final in every category of the pairs and of the matches. (A
       // result's validity under the scoring cannot change while in
       // progress: each result is checked against it when saved, and the
       // scoring is locked.)
+      const hasFinal = (category: SQL) => sql`EXISTS (SELECT 1 FROM matches AS f
+        WHERE f.tournament_id = tournaments.id
+          AND f.category_id = ${category}
+          AND f.stage_id = ${FINAL_STAGE_ID})`;
       const rows = await db.all(sql`
         UPDATE tournaments SET
           status = 'finished',
@@ -369,21 +374,32 @@ export function createD1TournamentAdminRepository(
           notice = NULL,
           notice_updated_at = NULL
         WHERE slug = ${slug} AND status = 'in_progress'
+          AND EXISTS (SELECT 1 FROM pairs AS p
+            WHERE p.tournament_id = tournaments.id)
+          AND EXISTS (SELECT 1 FROM matches AS m
+            WHERE m.tournament_id = tournaments.id)
           AND NOT EXISTS (SELECT 1 FROM matches AS m
             WHERE m.tournament_id = tournaments.id AND m.sets IS NULL)
           AND NOT EXISTS (SELECT 1 FROM pairs AS p
             WHERE p.tournament_id = tournaments.id
-              AND NOT EXISTS (SELECT 1 FROM matches AS f
-                WHERE f.tournament_id = p.tournament_id
-                  AND f.category_id = p.category_id
-                  AND f.stage_id = ${FINAL_STAGE_ID}))
+              AND NOT ${hasFinal(sql`p.category_id`)})
+          AND NOT EXISTS (SELECT 1 FROM matches AS m
+            WHERE m.tournament_id = tournaments.id
+              AND NOT ${hasFinal(sql`m.category_id`)})
         RETURNING id`);
       return rows.length ? "finished" : "not-finishable";
     },
     async returnToDraft(slug) {
+      // The delay and the notice go too, as on finish: a stale notice must
+      // not come back, with its old time, when the tournament starts again.
       const rows = await db
         .update(tournaments)
-        .set({ status: "draft" })
+        .set({
+          status: "draft",
+          delayMinutes: null,
+          notice: null,
+          noticeUpdatedAt: null,
+        })
         .where(
           and(eq(tournaments.slug, slug), eq(tournaments.status, "in_progress"))
         )
@@ -1230,6 +1246,7 @@ export function createD1ArchivedTournamentRepository(
           clubId: tournaments.clubId,
           clubName: sql<string>`${clubs.name}`.as("club_name"),
           clubLogo: clubs.logoPath,
+          status: tournaments.status,
         })
         .from(tournaments)
         .innerJoin(clubs, eq(clubs.id, tournaments.clubId))
@@ -1335,6 +1352,7 @@ export function createD1ArchivedTournamentRepository(
         alcance: tournamentScope({ partidos }),
         parejas: parejasBy.get(row.id) ?? [],
         partidos,
+        ...(row.status === "in_progress" && { inProgress: true }),
       };
     });
   }

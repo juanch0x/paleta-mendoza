@@ -27,19 +27,22 @@ export type FinishCheckTournament<
 
 /**
  * One reason a tournament cannot be finished, as data, so a screen can say
- * it in its own words and link to the fix: a match with no result, a match
+ * it in its own words and link to the fix: no pairs or no matches at all
+ * (an empty tournament never finishes), a match with no result, a match
  * whose result is not a complete one under the scoring, or a category
  * without a final. Generic over the match, so a caller keeps its own facts
  * (a time, the pairs) on each problem.
  */
 export type FinishProblem<M extends FinishCheckMatch = FinishCheckMatch> =
+  | { kind: "no-pairs" }
+  | { kind: "no-matches" }
   | { kind: "no-result"; match: M }
   | { kind: "invalid-result"; match: M }
   | { kind: "no-final"; categoria: string };
 
 /**
- * Every reason the tournament cannot be finished, in this order: the
- * matches without a result, the matches with an invalid result, then the
+ * Every reason the tournament cannot be finished, in this order: no pairs
+ * (only when `parejas` is given), no matches, the matches without a result, the matches with an invalid result, then the
  * categories without a final. Empty when it can be finished.
  */
 export function finishProblems<M extends FinishCheckMatch>(
@@ -54,6 +57,12 @@ export function finishProblems<M extends FinishCheckMatch>(
     return text === null || !parsesUnderRule(text, scoringRule);
   });
   return [
+    ...(tournament.parejas?.length === 0
+      ? [{ kind: "no-pairs" as const }]
+      : []),
+    ...(tournament.partidos.length === 0
+      ? [{ kind: "no-matches" as const }]
+      : []),
     ...unscored.map(match => ({ kind: "no-result" as const, match })),
     // A match with no sets is reported once, as without a result.
     ...invalid

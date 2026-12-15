@@ -744,6 +744,17 @@ export async function editTournamentDetailsPage(
 
 export type ScoringValues = { bestOf: string; targets: string[] };
 
+/** A failed scoring read or write: its step, the slug and the error kind. */
+const scoringFailure = (
+  log: Logger,
+  step: string,
+  slug: string,
+  error: unknown
+) =>
+  log(
+    `Tournaments admin: scoring (${step}) of ${slug} failed (${errorKind(error)}).`
+  );
+
 const sameScoring = (a: TournamentScoring, b: TournamentScoring) =>
   a.bestOf === b.bestOf &&
   a.targets.length === b.targets.length &&
@@ -781,7 +792,7 @@ export async function editTournamentScoringPage(
     try {
       results = await resultCount(options, tournament.slug);
     } catch (error) {
-      logFailure(log, "scoring (counting results)", error);
+      scoringFailure(log, "counting results", tournament.slug, error);
       return { kind: "render", status: 503, view: { failure: "load" } };
     }
   }
@@ -836,7 +847,7 @@ export async function editTournamentScoringPage(
     }
   }
 
-  let outcome: "updated" | "not-editable";
+  let outcome: { deleted: number } | "not-editable";
   try {
     outcome = await options.tournaments.updateScoring({
       slug: tournament.slug,
@@ -845,11 +856,17 @@ export async function editTournamentScoringPage(
       updatedBy: options.panel?.user.id ?? "",
     });
   } catch (error) {
-    logFailure(log, "scoring", error);
+    scoringFailure(log, "write", tournament.slug, error);
     return render(503, [], { failure: "save" });
   }
-  if (outcome === "updated") {
-    return saved(results > 0 ? "scoring-cleared" : "scoring");
+  if (outcome !== "not-editable") {
+    // Results the admin confirmed may already be gone: then nothing was
+    // deleted and the notice says only that the scoring was saved.
+    if (outcome.deleted === 0) return saved("scoring");
+    log(
+      `Tournaments admin: scoring-cleared slug=${tournament.slug} deleted=${outcome.deleted} user=${options.panel?.user.id ?? ""}`
+    );
+    return saved("scoring-cleared");
   }
 
   // Refused: the tournament left draft, or its results changed meanwhile.
@@ -861,7 +878,7 @@ export async function editTournamentScoringPage(
       ? await resultCount(options, tournament.slug)
       : 0;
   } catch (error) {
-    logFailure(log, "scoring (counting results)", error);
+    scoringFailure(log, "counting results", tournament.slug, error);
     return render(503, [], { failure: "save" });
   }
   if (now !== results) {

@@ -218,7 +218,7 @@ describe("D1 TournamentAdminRepository", () => {
   it("changes the scoring of a draft without results", async () => {
     await expect(
       update("clausura-regatas-2027", DEFAULT_SCORING)
-    ).resolves.toBe("updated");
+    ).resolves.toEqual({ deleted: 0 });
     await expect(
       repository().get("clausura-regatas-2027")
     ).resolves.toMatchObject({ scoring: DEFAULT_SCORING });
@@ -230,9 +230,9 @@ describe("D1 TournamentAdminRepository", () => {
     ).run();
     const scoring = { bestOf: 1, targets: [21] };
 
-    await expect(update("otono-regatas-2027", scoring, 2)).resolves.toBe(
-      "updated"
-    );
+    await expect(update("otono-regatas-2027", scoring, 2)).resolves.toEqual({
+      deleted: 2,
+    });
 
     await expect(repository().get("otono-regatas-2027")).resolves.toMatchObject(
       { scoring, hasResults: false }
@@ -249,6 +249,20 @@ describe("D1 TournamentAdminRepository", () => {
     );
     // Another tournament's result is untouched.
     expect((await matchesOf(1))[0].sets).toBe("[[12,8],[12,10]]");
+  });
+
+  it("changes the scoring and deletes nothing when the confirmed results are already gone (expected 2, actual 0)", async () => {
+    await proxy.env.DB.prepare(
+      "UPDATE matches SET sets = NULL WHERE tournament_id = 4"
+    ).run();
+    const scoring = { bestOf: 1, targets: [21] };
+
+    await expect(update("otono-regatas-2027", scoring, 2)).resolves.toEqual({
+      deleted: 0,
+    });
+    await expect(repository().get("otono-regatas-2027")).resolves.toMatchObject(
+      { scoring, hasResults: false }
+    );
   });
 
   it.each([
@@ -358,7 +372,7 @@ describe("D1 TournamentAdminRepository", () => {
       expect((await statusOf("clausura-regatas-2027")).status).toBe("draft");
     });
 
-    it("lets only one of two racing starts win", async () => {
+    it("answers busy to a second draft's start once the first started", async () => {
       await run("UPDATE tournaments SET status = 'draft' WHERE id = 2");
       await run("DELETE FROM matches WHERE tournament_id = 4");
       await run(
@@ -408,8 +422,12 @@ describe("D1 TournamentAdminRepository", () => {
           "a category of the pairs without a final",
           "INSERT INTO pairs (id, tournament_id, category_id, zone, player_1_id, player_2_id) VALUES (22, 2, 'cuarta', NULL, 1, 3)",
         ],
-      ])("does not finish a tournament with %s", async (_, statement) => {
-        await run(statement);
+        [
+          "no pairs and no matches (empty)",
+          "DELETE FROM matches WHERE tournament_id = 2; DELETE FROM pairs WHERE tournament_id = 2",
+        ],
+      ])("does not finish a tournament with %s", async (_, statements) => {
+        for (const statement of statements.split("; ")) await run(statement);
 
         await expect(
           repository().finish("apertura-villa-emilia-2027")
@@ -431,7 +449,10 @@ describe("D1 TournamentAdminRepository", () => {
       });
     });
 
-    it("sends a tournament in progress back to draft, keeping its results", async () => {
+    it("sends a tournament in progress back to draft, keeping its results and clearing its delay and notice", async () => {
+      await run(
+        "UPDATE tournaments SET delay_minutes = 20, notice = 'Llueve', notice_updated_at = '2026-12-15T10:00:00.000Z' WHERE id = 2"
+      );
       await run(
         "INSERT INTO pairs (id, tournament_id, category_id, zone, player_1_id, player_2_id) VALUES (20, 2, 'tercera', NULL, 1, 2), (21, 2, 'tercera', NULL, 3, 4)"
       );
@@ -442,9 +463,12 @@ describe("D1 TournamentAdminRepository", () => {
       await expect(
         repository().returnToDraft("apertura-villa-emilia-2027")
       ).resolves.toBe("returned");
-      expect((await statusOf("apertura-villa-emilia-2027")).status).toBe(
-        "draft"
-      );
+      expect(await statusOf("apertura-villa-emilia-2027")).toEqual({
+        status: "draft",
+        delay: null,
+        notice: null,
+        noticeAt: null,
+      });
       expect((await matchesOf(2))[0]).toMatchObject({
         sets: "[[12,8],[12,10]]",
         version: 0,

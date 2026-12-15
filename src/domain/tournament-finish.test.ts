@@ -180,4 +180,15 @@ describe("finishProblems", () => {
       { kind: "no-final", categoria: "Cuarta" },
     ]);
   });
+  it("finds an empty tournament: no pairs, then no matches", () => {
+    expect(
+      finishProblems({ parejas: [], partidos: [] }, FEDERATION_SCORING_RULE)
+    ).toEqual([{ kind: "no-pairs" }, { kind: "no-matches" }]);
+  });
+
+  it("does not report missing pairs when it was not told the pairs", () => {
+    expect(finishProblems({ partidos: [] }, FEDERATION_SCORING_RULE)).toEqual([
+      { kind: "no-matches" },
+    ]);
+  });
 });

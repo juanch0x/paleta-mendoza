@@ -185,8 +185,11 @@ describe("startTournamentPage", () => {
     expect(db.rows.get("t")?.status).toBe("draft");
   });
 
-  it("says the tournament changed when the store refused and the checks find nothing", async () => {
-    const { db, options } = setup([draft], { pairs: PAIRS, matches: PLAYED });
+  it("says the tournament changed when the store refused and the checks find nothing, logging it", async () => {
+    const { db, options, logs } = setup([draft], {
+      pairs: PAIRS,
+      matches: PLAYED,
+    });
     db.state.answer = "not-startable";
 
     const result = await startTournamentPage(options("POST"));
@@ -195,7 +198,32 @@ describe("startTournamentPage", () => {
       status: 409,
       view: { step: "confirm", failure: "changed" },
     });
+    expect(logs).toEqual([
+      "Tournaments admin: start of t refused by the store with no check problems (not-startable).",
+    ]);
   });
+
+  it.each(["GET", "POST"] as const)(
+    "refuses on %s a draft whose stored scoring cannot be read, writing nothing",
+    async method => {
+      const { db, options } = setup([{ ...draft, scoring: undefined }], {
+        pairs: PAIRS,
+        matches: PLAYED,
+      });
+
+      const result = await startTournamentPage(options(method));
+
+      expect(result).toMatchObject({
+        status: 409,
+        view: {
+          step: "refused",
+          reason: LIFECYCLE_MESSAGES.scoringUnreadable,
+        },
+      });
+      expect(tournamentWrites(db.calls)).toEqual([]);
+      expect(db.rows.get("t")?.status).toBe("draft");
+    }
+  );
 
   it("keeps the confirmation when the write fails, logging no data", async () => {
     const { db, options, logs } = setup([draft], {
@@ -220,7 +248,7 @@ describe("startTournamentPage", () => {
   it("refuses a tournament in progress", async () => {
     const { options } = setup([inProgress], { pairs: PAIRS, matches: PLAYED });
 
-    await expect(startTournamentPage(options("POST"))).resolves.toMatchObject({
+    await expect(startTournamentPage(options("GET"))).resolves.toMatchObject({
       status: 409,
       view: { step: "refused", reason: PERMISSION_REASONS.startNotDraft },
     });
@@ -279,6 +307,55 @@ describe("finishTournamentPage", () => {
     });
     expect(tournamentWrites(db.calls)).toEqual([]);
     expect(db.rows.get("t")?.status).toBe("in_progress");
+  });
+
+  it("refuses an empty tournament: no pairs and no matches", async () => {
+    const { db, options } = setup([inProgress]);
+
+    const result = await finishTournamentPage(options("POST"));
+
+    expect(result).toMatchObject({
+      status: 409,
+      view: {
+        step: "refused",
+        reason: "Antes de terminar el torneo hay que resolver estas 2 cosas:",
+        problems: [
+          {
+            text: "El torneo no tiene parejas.",
+            href: "/admin/torneos/t",
+            linkLabel: "Ver las categorías",
+          },
+          {
+            text: "El torneo no tiene partidos.",
+            href: "/admin/torneos/t/partidos?dia=todos",
+            linkLabel: "Ver los partidos",
+          },
+        ],
+      },
+    });
+    expect(tournamentWrites(db.calls)).toEqual([]);
+  });
+
+  it("says a match without its pairs needs them, linking to the match, not to its result", async () => {
+    const { options } = setup([inProgress], {
+      pairs: PAIRS,
+      matches: [PLAYED[1], storedMatch(3, { sideA: ANA_BETO })],
+    });
+
+    const result = await finishTournamentPage(options("GET"));
+
+    expect(result).toMatchObject({
+      status: 409,
+      view: {
+        problems: [
+          {
+            text: "Faltan las parejas: Tercera · Zona A · Sáb 13 feb 18:30, Ana Díaz / Beto Paz contra A definir.",
+            href: "/admin/torneos/t/partidos/3",
+            linkLabel: "Elegir las parejas",
+          },
+        ],
+      },
+    });
   });
 
   it("lists a result that is not complete under the scoring", async () => {
@@ -360,7 +437,7 @@ describe("returnToDraftPage", () => {
   it("refuses a draft", async () => {
     const { db, options } = setup([draft]);
 
-    await expect(returnToDraftPage(options("POST"))).resolves.toMatchObject({
+    await expect(returnToDraftPage(options("GET"))).resolves.toMatchObject({
       status: 409,
       view: { step: "refused", reason: PERMISSION_REASONS.notInProgress },
     });
@@ -374,8 +451,50 @@ const handlers = {
   returnToDraftPage,
 };
 
-describe.each(Object.entries(handlers))("%s", (_, handler) => {
-  it.each(["GET", "POST"] as const)(
+describe.each([
+  [
+    "start",
+    startTournamentPage,
+    draft,
+    "in_progress",
+    "/admin/torneos/t?empezado=1",
+  ],
+  [
+    "finish",
+    finishTournamentPage,
+    inProgress,
+    "finished",
+    "/admin/torneos/t?terminado=1",
+  ],
+  [
+    "return-to-draft",
+    returnToDraftPage,
+    inProgress,
+    "draft",
+    "/admin/torneos/t?borrador=1",
+  ],
+] as const)("a repeated %s POST", (_, handler, from, target, location) => {
+  it(`lands on the same notice when the tournament is already ${target}, writing nothing`, async () => {
+    const { db, options } = setup([{ ...from, status: target }], {
+      pairs: PAIRS,
+      matches: PLAYED,
+    });
+
+    const result = await handler(options("POST"));
+
+    expect(result).toEqual({ kind: "redirect", location });
+    expect(tournamentWrites(db.calls)).toEqual([]);
+  });
+});
+
+describe.each(Object.entries(handlers))("%s", (name, handler) => {
+  // A POST of finish on a finished tournament is a repeated finish: it
+  // lands on the finish notice (above), so only GET is refused here.
+  it.each(
+    name === "finishTournamentPage"
+      ? (["GET"] as const)
+      : (["GET", "POST"] as const)
+  )(
     "never moves a finished tournament on %s, writing nothing",
     async method => {
       const { db, options } = setup([finished], {

@@ -34,7 +34,7 @@ export function fakeTournaments(
   const calls: string[] = [];
   const state: {
     fails: boolean;
-    /** The next lifecycle or scoring write's answer, whatever the rows say. */
+    /** The next lifecycle or scoring write's refusal, whatever the rows say. */
     answer?: string;
     /** Applied to the rows just before that forced answer. */
     meanwhile?: () => void;
@@ -96,18 +96,20 @@ export function fakeTournaments(
       guard(
         `updateScoring ${tournament.slug} (${tournament.expectedResults} results, by ${tournament.updatedBy})`
       );
-      const answer = forced<"updated" | "not-editable">();
+      const answer = forced<"not-editable">();
       if (answer) return answer;
       const row = rows.get(tournament.slug);
       if (!row || row.status !== "draft") return "not-editable";
-      if (row.hasResults !== tournament.expectedResults > 0)
+      // Results the admin did not confirm stop it; confirmed ones that are
+      // already gone do not (nothing is deleted then).
+      if (row.hasResults && tournament.expectedResults === 0)
         return "not-editable";
       rows.set(tournament.slug, {
         ...row,
         scoring: tournament.scoring,
         hasResults: false,
       });
-      return "updated";
+      return { deleted: row.hasResults ? tournament.expectedResults : 0 };
     },
     async inProgress() {
       guard("inProgress");

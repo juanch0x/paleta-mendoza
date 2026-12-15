@@ -826,6 +826,73 @@ describe("editTournamentScoringPage in a draft with results (issue 25)", () => {
     });
   });
 
+  it("logs who deleted how many results of which tournament", async () => {
+    const { options } = withResults();
+    logs.length = 0;
+
+    await editTournamentScoringPage(
+      options({
+        request: post("/admin/torneos/t/puntuacion", {
+          ...changedScoring,
+          [RESULTS_CONFIRM_FIELDS.confirm]: "si",
+          [RESULTS_CONFIRM_FIELDS.count]: "2",
+        }),
+        slug: "t",
+      })
+    );
+
+    expect(logs).toEqual([
+      "Tournaments admin: scoring-cleared slug=t deleted=2 user=u1",
+    ]);
+  });
+
+  it("says only that the scoring was saved when the confirmed results were already gone (expected 2, actual 0)", async () => {
+    const { db, options } = withResults();
+    db.repository.updateScoring = async () => ({ deleted: 0 });
+    logs.length = 0;
+
+    const result = await editTournamentScoringPage(
+      options({
+        request: post("/admin/torneos/t/puntuacion", {
+          ...changedScoring,
+          [RESULTS_CONFIRM_FIELDS.confirm]: "si",
+          [RESULTS_CONFIRM_FIELDS.count]: "2",
+        }),
+        slug: "t",
+      })
+    );
+
+    expect(result).toEqual({
+      kind: "redirect",
+      location: "/admin/torneos/t?puntuacion=1",
+    });
+    expect(logs).toEqual([]);
+  });
+
+  it("keeps the form when the write fails, logging the slug and the error kind", async () => {
+    const { db, options } = withResults();
+    db.repository.updateScoring = async () => {
+      throw new Error("D1_ERROR: network connection lost");
+    };
+    logs.length = 0;
+
+    const result = await editTournamentScoringPage(
+      options({
+        request: post("/admin/torneos/t/puntuacion", {
+          ...changedScoring,
+          [RESULTS_CONFIRM_FIELDS.confirm]: "si",
+          [RESULTS_CONFIRM_FIELDS.count]: "2",
+        }),
+        slug: "t",
+      })
+    );
+
+    expect(result).toMatchObject({ status: 503, view: { failure: "save" } });
+    expect(logs).toEqual([
+      "Tournaments admin: scoring (write) of t failed (Error, D1_ERROR).",
+    ]);
+  });
+
   it("writes nothing, and deletes nothing, when the scoring is the same", async () => {
     const { db, options } = withResults();
 
