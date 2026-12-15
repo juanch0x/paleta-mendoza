@@ -8,8 +8,9 @@ import {
 import type { SetScore } from "./types";
 
 // The result form of a match (issue 24): a scoreboard, one row per pair and
-// one column per set, with a number input per side and set. Pure and free of server code, so the browser runs the same checks
-// before sending anything (the modal on the matches page) and the server
+// one column per set, with a number input per side and set. Pure and free
+// of server code, so the browser runs the same checks before sending
+// anything (the modal on the matches page) and the server
 // runs them again before writing. The rules themselves live in
 // ./parse-sets.ts (`isFinishedSet`, `setsProblem`, `parseSets`); this module
 // only reads the typed numbers, ties each problem to its set and words it
@@ -186,13 +187,21 @@ export function setWinner(
  * or 12 in a set to 12, so it waits; "8", "0" or "12" cannot grow). The
  * form moves on to the next input only then. Pure.
  */
-export function gamesComplete(value: string, target: number): boolean {
+export function gamesComplete(
+  value: string,
+  target: number | undefined
+): boolean {
+  // No target (a set the scoring does not have): never complete.
+  if (target === undefined || !Number.isFinite(target)) return false;
   if (!/^[0-9]+$/.test(value)) return false;
   const games = Number(value);
   return games === 0 || games * 10 > target;
 }
 
-/** "Sets a 12 games.", or by set when they differ: "Sets 1 y 2 a 12 games; set 3 a 7.". */
+/**
+ * The scoring in one line: "Sets a 12 games.", or by set when the targets
+ * differ: "Sets 1 y 2 a 12 games; set 3 a 7.".
+ */
 export function scoringHint(rule: ScoringRule): string {
   const targets = rule.tantos.slice(0, rule.mejorDe);
   if (targets.every(target => target === targets[0]))
@@ -209,7 +218,7 @@ export function scoringHint(rule: ScoringRule): string {
       { length: run.to - run.from + 1 },
       (_, index) => run.from + index
     );
-    return `sets ${numbers.slice(0, -1).join(", ")} y ${numbers[numbers.length - 1]}`;
+    return `sets ${listed(numbers)}`;
   };
   const text = runs
     .map((run, index) =>
@@ -221,7 +230,43 @@ export function scoringHint(rule: ScoringRule): string {
   return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
 }
 
-/** A walkover as the form takes it, the maximum in each set needed: "12-0 12-0". */
+/** "2", "2 y 3", "2, 3 y 4". */
+const listed = (numbers: readonly number[]) =>
+  numbers.length === 1
+    ? String(numbers[0])
+    : `${numbers.slice(0, -1).join(", ")} y ${numbers[numbers.length - 1]}`;
+
+/**
+ * Why set `set` (1-based) takes no games yet, for screen readers: a set a
+ * side needs to win waits for the one before it; a later one only plays
+ * while nobody has won ("Solo si quedan 1 a 1" for the third of a best of
+ * 3). Pure.
+ */
+export function disabledSetReason(set: number, rule: ScoringRule): string {
+  const setsToWin = setsToWinOf(rule);
+  if (set <= setsToWin) return `Se habilita al terminar el set ${set - 1}`;
+  if (set === rule.mejorDe)
+    return `Solo si quedan ${setsToWin - 1} a ${setsToWin - 1}`;
+  return "Solo si nadie ganó todavía";
+}
+
+/**
+ * The line under the scoreboard while disabled sets still hold games (the
+ * form keeps them, in case the change before them is a slip, but does not
+ * send them): "El set 3 no se va a guardar.", "Los sets 2 y 3 no se van a
+ * guardar.". Empty when there are none. Pure.
+ */
+export function skippedSetsText(sets: readonly number[]): string {
+  if (sets.length === 0) return "";
+  return sets.length === 1
+    ? `El set ${sets[0]} no se va a guardar.`
+    : `Los sets ${listed(sets)} no se van a guardar.`;
+}
+
+/**
+ * A walkover as the form takes it, the maximum in each set needed:
+ * "12-0 12-0".
+ */
 export function walkoverText(rule: ScoringRule): string {
   return rule.tantos
     .slice(0, setsToWinOf(rule))

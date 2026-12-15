@@ -3,7 +3,12 @@ import Alert from "@/components/admin/Alert.astro";
 import ErrorSummary from "@/components/admin/ErrorSummary.astro";
 import TextField from "@/components/admin/TextField.astro";
 import { MATCH_NOTE_MAX_LENGTH } from "@/domain/match-validation";
-import { scoringHint, setWinner, walkoverText } from "@/domain/result-entry";
+import {
+  disabledSetReason,
+  scoringHint,
+  setWinner,
+  walkoverText,
+} from "@/domain/result-entry";
 import {
   MISSING_SIDES,
   NOTE_FIELD,
@@ -287,6 +292,15 @@ const summary =
                     ]}
                   >
                     <legend class="sr-only">Set {at}</legend>
+                    {rule && at > 1 && (
+                      <span
+                        id={`${setLineId(at)}-reason`}
+                        data-set-reason
+                        class="sr-only"
+                      >
+                        {disabledSetReason(at, rule)}
+                      </span>
+                    )}
                     <span
                       aria-hidden="true"
                       class="text-center text-sm font-semibold"
@@ -330,6 +344,12 @@ const summary =
               </p>
             );
           })}
+          {/* With JavaScript: disabled sets that still hold games. */}
+          <p
+            data-skipped-sets
+            aria-live="polite"
+            class="mt-2 text-base font-semibold empty:mt-0"
+          />
           {rule && (
             <p class="text-foreground/75 mt-2 text-base">{scoringHint(rule)}</p>
           )}

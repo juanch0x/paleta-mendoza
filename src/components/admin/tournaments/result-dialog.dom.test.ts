@@ -131,6 +131,7 @@ const resultPage = (
           ${values.map(([a, b], index) => setLine(index + 1, a, b)).join("")}
         </div>
         ${values.map((_, index) => `<p data-set-error="${index + 1}" hidden></p>`).join("")}
+        <p data-skipped-sets aria-live="polite"></p>
         <input name="note" value="">
         <button type="submit" name="accion" value="guardar" data-busy-label="Guardando…">Guardar</button>
       </form>
@@ -372,6 +373,37 @@ describe("the result dialog", () => {
     await vi.waitFor(() => expect(requests).toHaveLength(2));
     const body = new URLSearchParams(String(requests[1].init?.body));
     expect(body.get("set2a")).toBe("12");
+    expect(body.has("set3a")).toBe(false);
+    expect(body.has("set3b")).toBe(false);
+  });
+
+  it("sends no games of a set that no longer plays, and says so first", async () => {
+    const { slot } = await openOn(
+      1,
+      resultPage({
+        values: [
+          ["12", "5"],
+          ["5", "12"],
+          ["12", "3"],
+        ],
+      })
+    );
+    // Set 1 becomes 5-12: B won 2-0, so set 3 no longer plays.
+    type(slot, "set1a", "5");
+    type(slot, "set1b", "12");
+    expect(slot.querySelector("[data-skipped-sets]")?.textContent).toBe(
+      "El set 3 no se va a guardar."
+    );
+    expect(
+      slot.querySelector<HTMLInputElement>('input[name="set3a"]')!.value
+    ).toBe("12");
+    answers.push(savedAnswer({ next: 4 }));
+
+    save(slot);
+
+    await vi.waitFor(() => expect(requests).toHaveLength(2));
+    const body = new URLSearchParams(String(requests[1].init?.body));
+    expect([body.get("set1a"), body.get("set1b")]).toEqual(["5", "12"]);
     expect(body.has("set3a")).toBe(false);
     expect(body.has("set3b")).toBe(false);
   });

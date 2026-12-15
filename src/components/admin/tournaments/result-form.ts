@@ -4,6 +4,7 @@ import {
   enabledSets,
   gamesComplete,
   setWinner,
+  skippedSetsText,
   type ResultError,
   type SetInput,
 } from "../../../domain/result-entry";
@@ -20,14 +21,18 @@ import {
 //
 // - Only the sets that make sense take games (`enabledSets`): set 2 once
 //   set 1 is valid, set 3 only at one set each. The others stay visible,
-//   dimmed and disabled (so they are never posted).
+//   dimmed and disabled (so they are never posted), each described by why;
+//   a disabled set that still holds games is named in one polite line,
+//   "El set 3 no se va a guardar.", and kept as typed.
 // - A set's winner shows bold, as on the match card (`setWinner`).
-// - Focus moves on by itself only when a field that was empty is complete
-//   and cannot grow (`gamesComplete`: "8" or "12" in a set to 12, never a
-//   lone "1"); correcting a filled field never moves it. Focusing a field
+// - Focus moves on by itself, to the first empty field in A1, B1, A2, …
+//   order, only when a field that was empty is complete and cannot grow
+//   (`gamesComplete`: "8" or "12" in a set to 12, never a lone "1");
+//   correcting a filled field never moves it. Focusing a field
 //   selects what it holds, so typing replaces it. Enter (Android's "Next")
 //   goes to the next field; on the last one ("done") it closes the
-//   keyboard. Once the result has a winner, the keyboard closes too, so
+//   keyboard (deliberately: a hardware keyboard reaches "Guardar" with
+//   Tab). Once the result has a winner, the keyboard closes too, so
 //   "Guardar" shows.
 // - On "Guardar", a refused result shows its errors under the scoreboard,
 //   naming each set, and sends nothing.
@@ -57,8 +62,11 @@ export function readSets(form: HTMLFormElement): SetInput[] {
 }
 
 /**
- * Enables the sets that take games now and disables (dims) the rest, marks
- * each set's winner bold, and gives the last enabled input the keyboard's
+ * Enables the sets that take games now and disables (dims) the rest, each
+ * disabled one described by why (its `data-set-reason`), marks each set's
+ * winner bold, says which disabled sets still hold games and so will not be
+ * saved (kept, never cleared: the change before them may be a slip, such as
+ * typing over "12"), and gives the last enabled input the keyboard's
  * "done". Returns how many sets are enabled.
  */
 export function refreshSets(form: HTMLFormElement): number {
@@ -66,13 +74,27 @@ export function refreshSets(form: HTMLFormElement): number {
   const typed = readSets(form);
   const enabled = enabledSets(typed, rule);
   const lines = linesOf(form);
+  const skipped: number[] = [];
   lines.forEach((line, index) => {
-    line.disabled = index >= enabled;
+    const disabled = index >= enabled;
+    line.disabled = disabled;
+    const reason = line.querySelector<HTMLElement>("[data-set-reason]");
+    const described = [
+      `${line.id}-error`,
+      ...(disabled && reason ? [reason.id] : []),
+    ];
+    line.setAttribute("aria-describedby", described.join(" "));
+    if (disabled && (typed[index].a.trim() || typed[index].b.trim()))
+      skipped.push(index + 1);
     const winner = setWinner(typed[index], rule.tantos[index]);
     const [a, b] = inputsOf(line);
     a?.toggleAttribute("data-won", winner === "a");
     b?.toggleAttribute("data-won", winner === "b");
   });
+  const notice = form.querySelector<HTMLElement>("[data-skipped-sets]");
+  const text = skippedSetsText(skipped);
+  // Only on a change, so the polite announcement is not repeated.
+  if (notice && notice.textContent !== text) notice.textContent = text;
   const open = lines.slice(0, enabled).flatMap(inputsOf);
   open.forEach((input, index) => {
     input.setAttribute(
@@ -162,6 +184,13 @@ function nextAfter(form: HTMLFormElement, input: HTMLInputElement) {
   return open[open.indexOf(input) + 1];
 }
 
+/**
+ * Where focus goes after a complete value: the first empty enabled input in
+ * A1, B1, A2, B2… order (B1 typed first goes back to A1), if any.
+ */
+const firstEmpty = (form: HTMLFormElement) =>
+  openInputs(form).find(input => input.value.trim() === "");
+
 /** Wires a result form: the sets follow what is typed; the checks run before sending. */
 export function enhanceResultForm(
   form: HTMLFormElement,
@@ -199,7 +228,7 @@ export function enhanceResultForm(
       input.blur();
       return;
     }
-    if (startedEmpty.get(input)) nextAfter(form, input)?.focus();
+    if (startedEmpty.get(input)) firstEmpty(form)?.focus();
   });
   form.addEventListener("keydown", event => {
     if (event.key !== "Enter" || !isGames(event.target)) return;

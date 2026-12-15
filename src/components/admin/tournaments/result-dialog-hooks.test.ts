@@ -48,14 +48,30 @@ describe("the result dialog's data- hooks", () => {
   });
 });
 
+/**
+ * The source of the `<div>` that carries `attribute`, up to its own closing
+ * tag (nested `<div>`s counted), so markup elsewhere never counts.
+ */
+function elementWith(source: string, attribute: string): string {
+  const start = source.lastIndexOf("<div", source.indexOf(attribute));
+  const tags = /<div\b|<\/div>/g;
+  tags.lastIndex = start;
+  let depth = 0;
+  for (let tag = tags.exec(source); tag; tag = tags.exec(source)) {
+    depth += tag[0] === "</div>" ? -1 : 1;
+    if (depth === 0) return source.slice(start, tags.lastIndex);
+  }
+  throw new Error(`no closing tag for ${attribute}`);
+}
+
 describe("the result screen without JavaScript", () => {
   it("draws no disabled set or input on the scoreboard (the script disables them)", () => {
-    const panel = read("./ResultPanel.astro");
-    const scoreboard = panel.slice(
-      panel.indexOf("data-scoreboard"),
-      panel.indexOf("data-set-error")
+    const scoreboard = elementWith(
+      read("./ResultPanel.astro"),
+      "data-scoreboard"
     );
     expect(scoreboard).toContain("data-set-line");
+    expect(scoreboard).toContain("data-games");
     // `disabled:opacity-40` is the dimmed style, not the attribute.
     expect(scoreboard).not.toMatch(/\bdisabled\b(?!:)/);
   });

@@ -6,10 +6,12 @@ import {
   nextPendingId,
   RESULT_MESSAGES,
   resultInputs,
+  disabledSetReason,
   enabledSets,
   gamesComplete,
   scoringHint,
   setWinner,
+  skippedSetsText,
   walkoverText,
   type SetInput,
 } from "./result-entry";
@@ -210,6 +212,11 @@ describe("gamesComplete", () => {
       expect(gamesComplete(value, 12)).toBe(true);
   });
 
+  it("is never complete for a set the scoring does not have", () => {
+    expect(gamesComplete("8", undefined)).toBe(false);
+    expect(gamesComplete("8", Number.NaN)).toBe(false);
+  });
+
   it("goes by the set's real target", () => {
     expect(gamesComplete("1", 7)).toBe(true);
     expect(gamesComplete("1", 21)).toBe(false);
@@ -266,5 +273,28 @@ describe("nextPendingId", () => {
 
   it("never goes back to a pending match before the saved one", () => {
     expect(nextPendingId(list, 5)).toBeUndefined();
+  });
+});
+
+describe("disabledSetReason and skippedSetsText", () => {
+  it("says why a set takes no games yet", () => {
+    expect(disabledSetReason(2, FEDERATION)).toBe(
+      "Se habilita al terminar el set 1"
+    );
+    expect(disabledSetReason(3, FEDERATION)).toBe("Solo si quedan 1 a 1");
+    expect(disabledSetReason(3, BEST_OF_5)).toBe(
+      "Se habilita al terminar el set 2"
+    );
+    expect(disabledSetReason(4, BEST_OF_5)).toBe("Solo si nadie ganó todavía");
+    expect(disabledSetReason(5, BEST_OF_5)).toBe("Solo si quedan 2 a 2");
+  });
+
+  it("names the sets that will not be saved", () => {
+    expect(skippedSetsText([])).toBe("");
+    expect(skippedSetsText([3])).toBe("El set 3 no se va a guardar.");
+    expect(skippedSetsText([2, 3])).toBe("Los sets 2 y 3 no se van a guardar.");
+    expect(skippedSetsText([3, 4, 5])).toBe(
+      "Los sets 3, 4 y 5 no se van a guardar."
+    );
   });
 });

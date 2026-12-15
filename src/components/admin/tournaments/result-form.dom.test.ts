@@ -1,39 +1,58 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { disabledSetReason } from "../../../domain/result-entry";
 import { enhanceResultForm } from "./result-form";
 
 // The result form's scoreboard in the browser: which sets take games, and
 // where the focus goes as games are typed. The markup mirrors
-// ResultPanel.astro (a column per set, side A's input then side B's), with
-// the federation scoring (best of 3, sets to 12, 12 and 7).
+// ResultPanel.astro (a column per set, side A's input then side B's, with
+// the same input attributes, the sr-only reason of each later set, the
+// error slots and the "not saved" line). By default the federation scoring:
+// best of 3, sets to 12, 12 and 7.
+
+const SIDES = ["Ana Díaz / Beto Paz", "Caro Sosa / Dani Gil"];
 
 function draw(
   values: [string, string][] = [
     ["", ""],
     ["", ""],
     ["", ""],
-  ]
+  ],
+  targets: number[] = [12, 12, 7]
 ) {
+  const bestOf = targets.length;
+  const rule = { mejorDe: bestOf, tantos: targets };
+  const field = (set: number, side: "a" | "b", value: string, last: boolean) =>
+    `<input id="set${set}${side}" name="set${set}${side}" value="${value}"
+      type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3"
+      autocomplete="off" enterkeyhint="${last ? "done" : "next"}"
+      aria-label="${SIDES[side === "a" ? 0 : 1]}, set ${set}" data-games>`;
   document.body.innerHTML = `
-    <form data-result-form data-best-of="3" data-targets="12,12,7">
+    <form data-result-form data-best-of="${bestOf}" data-targets="${targets.join(",")}">
       <div data-scoreboard>
         ${values
-          .map(
-            ([a, b], index) => `
-          <fieldset id="set-${index + 1}" data-set-line="${index + 1}">
-            <legend>Set ${index + 1}</legend>
-            <input name="set${index + 1}a" value="${a}" data-games>
-            <input name="set${index + 1}b" value="${b}" data-games>
-          </fieldset>`
-          )
+          .map(([a, b], index) => {
+            const set = index + 1;
+            const last = set === values.length;
+            return `
+          <fieldset id="set-${set}" data-set-line="${set}" aria-describedby="set-${set}-error">
+            <legend>Set ${set}</legend>
+            ${set > 1 ? `<span id="set-${set}-reason" data-set-reason>${disabledSetReason(set, rule)}</span>` : ""}
+            <span aria-hidden="true">Set ${set}</span>
+            ${field(set, "a", a, false)}
+            ${field(set, "b", b, last)}
+          </fieldset>`;
+          })
           .join("")}
       </div>
-      ${values.map((_, index) => `<p data-set-error="${index + 1}" hidden></p>`).join("")}
+      ${values.map((_, index) => `<p id="set-${index + 1}-error" data-set-error="${index + 1}" hidden></p>`).join("")}
+      <p data-skipped-sets aria-live="polite"></p>
       <input name="note">
       <button type="submit" name="accion" value="guardar">Guardar</button>
     </form>`;
   const form = document.querySelector<HTMLFormElement>("form")!;
+  enhanceResultForm(form);
   return form;
 }
 
@@ -41,8 +60,10 @@ const input = (name: string) =>
   document.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
 const line = (set: number) =>
   document.querySelector<HTMLFieldSetElement>(`[data-set-line="${set}"]`)!;
-const enabled = () =>
-  [1, 2, 3].map(set => !line(set).disabled) as [boolean, boolean, boolean];
+const enabled = (sets = 3) =>
+  Array.from({ length: sets }, (_, index) => !line(index + 1).disabled);
+const skippedLine = () =>
+  document.querySelector<HTMLElement>("[data-skipped-sets]")!.textContent;
 
 /** Types `value` one character at a time into `name`, as a keyboard does. */
 function typeInto(name: string, value: string) {
@@ -55,11 +76,23 @@ function typeInto(name: string, value: string) {
   }
 }
 
-let form: HTMLFormElement;
+/** Pastes `value` into `name` in one go, replacing what focus selected. */
+function pasteInto(name: string, value: string) {
+  const field = input(name);
+  field.focus();
+  field.value = value;
+  field.dispatchEvent(
+    new InputEvent("input", { bubbles: true, inputType: "insertFromPaste" })
+  );
+}
+
+const enter = (name: string) =>
+  input(name).dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+  );
 
 beforeEach(() => {
-  form = draw();
-  enhanceResultForm(form);
+  draw();
 });
 
 describe("which sets take games", () => {
@@ -87,6 +120,26 @@ describe("which sets take games", () => {
     expect(enabled()).toEqual([true, true, true]);
   });
 
+  it("tells screen readers why a set is disabled, and drops it once enabled", () => {
+    expect(line(2).getAttribute("aria-describedby")).toBe(
+      "set-2-error set-2-reason"
+    );
+    expect(document.getElementById("set-2-reason")?.textContent).toBe(
+      "Se habilita al terminar el set 1"
+    );
+    expect(document.getElementById("set-3-reason")?.textContent).toBe(
+      "Solo si quedan 1 a 1"
+    );
+
+    typeInto("set1a", "12");
+    typeInto("set1b", "8");
+
+    expect(line(2).getAttribute("aria-describedby")).toBe("set-2-error");
+    expect(line(3).getAttribute("aria-describedby")).toBe(
+      "set-3-error set-3-reason"
+    );
+  });
+
   it("marks each set's winner bold, as on the card", () => {
     typeInto("set1a", "12");
     typeInto("set1b", "8");
@@ -102,12 +155,76 @@ describe("which sets take games", () => {
     expect(input("set1b").getAttribute("enterkeyhint")).toBe("next");
     expect(input("set2b").getAttribute("enterkeyhint")).toBe("done");
   });
+
+  it("follows a non-default scoring: best of 1 to 9", () => {
+    draw([["", ""]], [9]);
+    expect(enabled(1)).toEqual([true]);
+
+    typeInto("set1a", "9");
+    expect(document.activeElement).toBe(input("set1b"));
+    typeInto("set1b", "4");
+    // 9-4 wins the match: the keyboard closes.
+    expect(document.activeElement).toBe(document.body);
+  });
+});
+
+describe("sets that will not be saved", () => {
+  /** A stored 12-5, 5-12, 12-3. */
+  const stored: [string, string][] = [
+    ["12", "5"],
+    ["5", "12"],
+    ["12", "3"],
+  ];
+
+  it("keeps a disabled set's games and says, politely, that it will not be saved", () => {
+    draw(stored);
+    expect(skippedLine()).toBe("");
+
+    // Set 1 becomes 5-12: B won 2-0, so set 3 no longer plays.
+    typeInto("set1a", "5");
+    typeInto("set1b", "12");
+
+    expect(enabled()).toEqual([true, true, false]);
+    expect(input("set3a").value).toBe("12");
+    expect(skippedLine()).toBe("El set 3 no se va a guardar.");
+    expect(
+      document.querySelector("[data-skipped-sets]")?.getAttribute("aria-live")
+    ).toBe("polite");
+    // The form posts without them.
+    const posted = new FormData(document.querySelector("form")!);
+    expect(posted.has("set3a")).toBe(false);
+    expect(posted.has("set3b")).toBe(false);
+  });
+
+  it("names both sets while typing over set 1, and clears the line once it applies no more", () => {
+    draw(stored);
+
+    // Mid-edit: "1" on the way to "12" leaves set 1 unfinished.
+    typeInto("set1a", "1");
+    expect(skippedLine()).toBe("Los sets 2 y 3 no se van a guardar.");
+    expect(input("set2a").value).toBe("5");
+
+    typeInto("set1a", "12");
+    expect(skippedLine()).toBe("");
+  });
 });
 
 describe("where the focus goes", () => {
   it("waits on a lone 1, which could still be 10, 11 or 12", () => {
     typeInto("set1a", "1");
     expect(document.activeElement).toBe(input("set1a"));
+  });
+
+  it("moves on after a lone 1 in a set to 7", () => {
+    typeInto("set1a", "12");
+    typeInto("set1b", "8");
+    typeInto("set2a", "8");
+    typeInto("set2b", "12");
+    expect(document.activeElement).toBe(input("set3a"));
+
+    typeInto("set3a", "1");
+
+    expect(document.activeElement).toBe(input("set3b"));
   });
 
   it("moves on after 12, and after a single 8", () => {
@@ -126,13 +243,17 @@ describe("where the focus goes", () => {
     expect(document.activeElement).toBe(input("set2b"));
   });
 
+  it("goes back to an empty partner first: B1 typed before A1 moves to A1", () => {
+    typeInto("set1b", "8");
+    expect(document.activeElement).toBe(input("set1a"));
+  });
+
   it("never moves on when correcting a field that already had games", () => {
-    form = draw([
+    draw([
       ["12", "8"],
       ["", ""],
       ["", ""],
     ]);
-    enhanceResultForm(form);
 
     typeInto("set1b", "9");
 
@@ -140,17 +261,33 @@ describe("where the focus goes", () => {
   });
 
   it("selects what a field holds on focus, so typing replaces it", () => {
-    form = draw([
+    draw([
       ["12", "8"],
       ["", ""],
       ["", ""],
     ]);
-    enhanceResultForm(form);
 
     input("set1a").focus();
 
     const field = input("set1a");
     expect([field.selectionStart, field.selectionEnd]).toEqual([0, 2]);
+  });
+
+  it("moves on after pasting 12 into an empty field, but not over a filled one, nor after letters", () => {
+    pasteInto("set1a", "12");
+    expect(document.activeElement).toBe(input("set1b"));
+
+    draw([
+      ["8", ""],
+      ["", ""],
+      ["", ""],
+    ]);
+    pasteInto("set1a", "12");
+    expect(document.activeElement).toBe(input("set1a"));
+
+    draw();
+    pasteInto("set1a", "ab");
+    expect(document.activeElement).toBe(input("set1a"));
   });
 
   it("closes the keyboard once the result has a winner", () => {
@@ -164,26 +301,33 @@ describe("where the focus goes", () => {
     expect(document.activeElement).toBe(document.body);
   });
 
-  it("goes to the next field on Enter, and closes the keyboard on the last one", () => {
-    input("set1a").focus();
-    input("set1a").dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
-    );
-    expect(document.activeElement).toBe(input("set1b"));
-    input("set1b").dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
-    );
-    expect(document.activeElement).toBe(document.body);
-  });
-});
+  it("keeps the keyboard open while a field is incomplete, even if the result already reads as a win", () => {
+    draw([
+      ["12", "8"],
+      ["12", "10"],
+      ["", ""],
+    ]);
 
-describe("without JavaScript", () => {
-  it("leaves every set's input enabled until the script runs", () => {
-    draw();
-    expect(
-      [...document.querySelectorAll<HTMLInputElement>("input[data-games]")].map(
-        field => field.disabled
-      )
-    ).toEqual([false, false, false, false, false, false]);
+    // Correcting 10 to 11: "1" alone already makes 12-1, a winning set.
+    typeInto("set2b", "1");
+
+    expect(document.activeElement).toBe(input("set2b"));
+  });
+
+  it("goes to the next field on Enter", () => {
+    input("set1a").focus();
+    enter("set1a");
+    expect(document.activeElement).toBe(input("set1b"));
+  });
+
+  it("closes the keyboard on Enter in the last field that takes games (on purpose: Tab reaches Guardar)", () => {
+    typeInto("set1a", "12");
+    typeInto("set1b", "8");
+    input("set2b").focus();
+    expect(input("set2b").getAttribute("enterkeyhint")).toBe("done");
+
+    enter("set2b");
+
+    expect(document.activeElement).toBe(document.body);
   });
 });
