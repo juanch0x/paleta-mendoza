@@ -8,10 +8,11 @@ import {
 
 // One match of the matches list as a card (the owner's chosen prototype,
 // variant A; `matchRow` in src/server/admin/match-row.ts decides what it
-// shows). First line: the time, the category and stage badges, then
-// "Falta resultado" and the pencil on the right. Then one line per pair,
-// with each set's games in right-aligned columns, so the two pairs' games
-// line up per set. The whole card body is one link to the edit page (its
+// shows). First line: the time, the category and stage badges, and the
+// pencil on the right. A missing result turns the border red and puts a
+// red "!" after the time (decoration: the link's name says it). Then one
+// line per pair, with each set's games in right-aligned columns, so the two
+// pairs' games line up per set. The whole card body is one link to the edit page (its
 // accessible name is `row.label`); a finished tournament gets no link and
 // no pencil. The card's id is its anchor (`#partido-<id>`), so a save comes
 // back positioned on it. The default slot sits inside the card, under the
@@ -34,7 +35,10 @@ const pill = "rounded-full px-2 text-sm leading-6 whitespace-nowrap";
 
 <li
   id={row.anchor}
-  class="border-border scroll-mt-4 rounded-lg border-2"
+  class:list={[
+    "scroll-mt-4 rounded-lg border-2",
+    row.missingResult ? "border-danger-border" : "border-border",
+  ]}
   data-match-row
 >
   <Body
@@ -46,21 +50,20 @@ const pill = "rounded-full px-2 text-sm leading-6 whitespace-nowrap";
   >
     <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
       <span class="text-lg leading-7 font-bold tabular-nums">{row.time}</span>
+      {
+        row.missingResult && (
+          <span
+            aria-hidden="true"
+            data-missing-result
+            class="bg-danger text-background inline-flex size-4.5 shrink-0 items-center justify-center rounded-full text-xs leading-none font-bold"
+          >
+            !
+          </span>
+        )
+      }
       <span class:list={[pill, "bg-muted"]}>{row.category}</span>
       <span class:list={[pill, "bg-muted"]}>{row.stage}</span>
       <span class="ml-auto flex items-center gap-2">
-        {
-          row.missingResult && (
-            <span
-              class:list={[
-                pill,
-                "border-warning-border bg-warning-subtle text-warning border font-semibold",
-              ]}
-            >
-              Falta resultado
-            </span>
-          )
-        }
         {
           isLink && (
             <span class="text-accent">

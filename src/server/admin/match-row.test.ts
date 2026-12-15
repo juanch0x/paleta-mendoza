@@ -112,10 +112,10 @@ describe("matchRow", () => {
       );
     });
 
-    it("does not show for a future match", () => {
-      expect(rowOf({ scheduledAt: "2027-02-13T15:30" }).missingResult).toBe(
-        false
-      );
+    it("does not show for a future match: no red border, no circle, nothing in the name", () => {
+      const future = rowOf({ scheduledAt: "2027-02-13T15:30" });
+      expect(future.missingResult).toBe(false);
+      expect(future.label).not.toContain("Falta");
       expect(rowOf({ scheduledAt: "2027-02-14T09:00" }).missingResult).toBe(
         false
       );
@@ -152,7 +152,7 @@ describe("matchRow", () => {
     expect(
       rowOf({ zone: "A", sideA: LUCAS_TOMAS, sideB: MARTIN_PABLO }).label
     ).toBe(
-      "Editar partido de las 09:00, Cuarta, Zona A: Lucas Ferreyra / Tomás Aguirre contra Martín Videla / Pablo Ortiz. Falta resultado."
+      "Editar partido de las 09:00, Cuarta, Zona A: Lucas Ferreyra / Tomás Aguirre contra Martín Videla / Pablo Ortiz. Falta cargar el resultado."
     );
     expect(
       rowOf({ scheduledAt: null, zone: "A", sets: [[12, 3]], note: "W.O." })
@@ -231,7 +231,7 @@ describe("matchRow", () => {
       const html = String(spreadAttributes(cardAttributes(row)));
 
       expect(html).toContain(
-        'aria-label="Editar partido de las 09:00, Cuarta, Zona A: Ana &quot;La <Zurda>&quot; &amp; Beto contra A definir. Falta resultado. Nota: Cambio: &quot;Ceci&quot; <por> Ana &amp; Beto"'
+        'aria-label="Editar partido de las 09:00, Cuarta, Zona A: Ana &quot;La <Zurda>&quot; &amp; Beto contra A definir. Falta cargar el resultado. Nota: Cambio: &quot;Ceci&quot; <por> Ana &amp; Beto"'
       );
       expect(html).not.toContain('"La');
     });
@@ -262,6 +262,41 @@ describe("matchRow", () => {
   });
 });
 
+describe("the missing result marker in MatchRow", () => {
+  // Source checks (see "escaping" above for why it is not rendered here).
+  const card = () =>
+    readFile(
+      new URL(
+        "../../components/admin/tournaments/MatchRow.astro",
+        import.meta.url
+      ),
+      "utf8"
+    );
+
+  it("turns the border red only for a missing result, with a danger token", async () => {
+    const source = await card();
+
+    expect(source).toContain(
+      'row.missingResult ? "border-danger-border" : "border-border"'
+    );
+    expect(source).not.toContain("Falta resultado");
+  });
+
+  it("draws the red ! only for a missing result, hidden and not focusable", async () => {
+    const source = await card();
+    const circle = source.match(
+      /row\.missingResult && \(\s*(<span[^>]*>)\s*!\s*<\/span>/
+    );
+
+    expect(circle).not.toBeNull();
+    const tag = circle![1];
+    expect(tag).toContain('aria-hidden="true"');
+    expect(tag).toContain("bg-danger");
+    expect(tag).not.toMatch(/tabindex|role=|onclick|href/i);
+    expect(source.match(/data-missing-result/g)).toHaveLength(1);
+  });
+});
+
 describe("Falta resultado at the start minute", () => {
   it("is not flagged at exactly now, and is one minute after", () => {
     expect(rowOf({ scheduledAt: NOW }).missingResult).toBe(false);
@@ -273,7 +308,7 @@ describe("Falta resultado at the start minute", () => {
 
     expect(row.missingResult).toBe(true);
     expect(row.result).toBeUndefined();
-    expect(row.label).toContain("Falta resultado.");
+    expect(row.label).toContain("Falta cargar el resultado.");
   });
 });
 
