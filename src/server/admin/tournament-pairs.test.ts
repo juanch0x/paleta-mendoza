@@ -1011,6 +1011,32 @@ describe("the pair pages as an operator (issue 26)", () => {
     }
   );
 
+  it("lets an in-flight write land when the admin removes the operator meanwhile, and refuses their next request (the accepted race)", async () => {
+    const record = assignedIn("draft");
+    const { store, options } = setup([], record);
+    const create = store.repository.create;
+    // The admin's "Quitar" lands between this request's check and its write:
+    // single statements, no transaction holds the assignment (spec, issue 26).
+    store.repository.create = async pair => {
+      record.operatorIds = [];
+      return create(pair);
+    };
+
+    const inFlight = await newPairPage({
+      ...options(post(NEW, pairFields("Ana Díaz", "Beto Paz"))),
+      panel: operator,
+    });
+    expect(inFlight).toMatchObject({ kind: "redirect" });
+    expect(writes(store.calls)).toEqual(["create t (only in draft)"]);
+
+    const next = await newPairPage({
+      ...options(post(NEW, pairFields("Caro Sosa", "Dani Gil"))),
+      panel: operator,
+    });
+    expect(next).toEqual({ kind: "forbidden" });
+    expect(writes(store.calls)).toEqual(["create t (only in draft)"]);
+  });
+
   it("still lets the admin edit a pair in progress, as the exception", async () => {
     const { store, options } = setup(
       [storedPair(1, "caro-sosa", "dani-gil")],

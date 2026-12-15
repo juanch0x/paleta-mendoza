@@ -181,12 +181,34 @@ const FORM = {
   setB1: "0",
 };
 
+const admin: Panel = {
+  role: "admin",
+  user: {
+    id: "u1",
+    name: "Admin",
+    email: "admin@example.com",
+    role: "admin",
+  },
+};
+
 /** Runs `route` as the operator, on GET or POST, for the tournament `x`. */
 function asOperator(
   route: string,
   method: string,
   stored?: TournamentAdminRecord,
   slug = "x"
+) {
+  return asPanel(operator, route, method, stored, slug);
+}
+
+/** Runs `route` as `panel`, on GET or POST, for the tournament `slug`. */
+function asPanel(
+  panel: Panel,
+  route: string,
+  method: string,
+  stored?: TournamentAdminRecord,
+  slug = "x",
+  form: Record<string, string> = {}
 ) {
   const { repositories, calls } = recordingRepositories(stored);
   const handler: (
@@ -200,10 +222,12 @@ function asOperator(
     .replace("[category]", "tercera");
   const outcome = tournamentRoute(
     {
-      locals: { panel: operator },
+      locals: { panel },
       request: new Request(`https://paleta.example.com${path}`, {
         method,
-        ...(method === "POST" && { body: new URLSearchParams(FORM) }),
+        ...(method === "POST" && {
+          body: new URLSearchParams({ ...FORM, ...form }),
+        }),
       }),
       params: { slug, pair: "1", match: "1", category: "tercera" },
     },
@@ -403,6 +427,162 @@ describe("tournament routes", () => {
 
       expect((await outcome).response?.status).toBe(403);
       expect(calls).toEqual([]);
+    }
+  );
+});
+
+/**
+ * Every tournament write endpoint (issue 26 review): who may post to it, in
+ * which status. "403" never reads more than the tournament and writes
+ * nothing; "409" is the "not now" refusal with its reason, writing
+ * nothing; "redirect" goes back to the screen without writing (assigning
+ * in a finished tournament, a lifecycle move already made); "through" passes the permission check and
+ * reaches the store (whose methods here throw, so nothing lands either).
+ */
+const WRITE_ENDPOINTS = [
+  ["create a pair", "/admin/torneos/[slug]/parejas/nueva", {}],
+  ["edit a pair", "/admin/torneos/[slug]/parejas/[pair]", {}],
+  ["create a match", "/admin/torneos/[slug]/partidos/nuevo", {}],
+  ["edit a match", "/admin/torneos/[slug]/partidos/[match]", {}],
+  ["delete a match", "/admin/torneos/[slug]/partidos/[match]/borrar", {}],
+  [
+    "save a result",
+    "/admin/torneos/[slug]/partidos/[match]/resultado",
+    { accion: "" },
+  ],
+  [
+    "clear a result",
+    "/admin/torneos/[slug]/partidos/[match]/resultado",
+    { accion: "borrar-confirmado" },
+  ],
+  ["start", "/admin/torneos/[slug]/empezar", {}],
+  ["finish", "/admin/torneos/[slug]/terminar", {}],
+  ["back to draft", "/admin/torneos/[slug]/volver-a-borrador", {}],
+  ["change the scoring", "/admin/torneos/[slug]/puntuacion", {}],
+  ["edit name and club", "/admin/torneos/[slug]/editar", {}],
+  ["assign operators", "/admin/torneos/[slug]/operadores", {}],
+] as const;
+
+type Who = "admin" | "assigned operator" | "unassigned operator";
+type Answer = "through" | "403" | "409" | "redirect";
+type Status = TournamentAdminRecord["status"];
+
+/** The admin-only endpoints: every operator, assigned or not, gets 403. */
+const ADMIN_ONLY_WRITES = new Set([
+  "start",
+  "finish",
+  "back to draft",
+  "change the scoring",
+  "edit name and club",
+  "assign operators",
+]);
+
+function expected(action: string, who: Who, status: Status): Answer {
+  if (who === "unassigned operator") return "403";
+  if (who === "assigned operator") {
+    if (status === "finished" || ADMIN_ONLY_WRITES.has(action)) return "403";
+    if (status === "in_progress" && action.endsWith("a pair")) return "409";
+    return "through";
+  }
+  // The admin. The lifecycle by status: a move already made (a double
+  // tap) goes back to the screen as done; one that cannot be made is 409.
+  const lifecycle: Partial<Record<string, Record<Status, Answer>>> = {
+    start: { draft: "through", in_progress: "redirect", finished: "409" },
+    finish: { draft: "409", in_progress: "through", finished: "redirect" },
+    "back to draft": {
+      draft: "redirect",
+      in_progress: "through",
+      finished: "409",
+    },
+  };
+  const move = lifecycle[action];
+  if (move) return move[status];
+  if (action === "change the scoring") {
+    return status === "draft" ? "through" : "409";
+  }
+  if (status !== "finished") return "through";
+  if (action === "assign operators") return "redirect";
+  // Deleting reads the match first (whether it has a result decides the
+  // reason), so here it reaches the store; with a real store it is a 409
+  // ("refuses any match of a finished tournament", tournament-matches).
+  if (action === "delete a match") return "through";
+  return "409";
+}
+
+const MATRIX = WRITE_ENDPOINTS.flatMap(([action, route, form]) =>
+  (["admin", "assigned operator", "unassigned operator"] as const).flatMap(
+    who =>
+      (["draft", "in_progress", "finished"] as const).map(
+        status => [action, who, status, route, form] as const
+      )
+  )
+);
+
+describe("the write endpoints by role and status (issue 26)", () => {
+  it.each(MATRIX)(
+    "%s as the %s in %s",
+    async (action, who, status, route, form) => {
+      const panel = who === "admin" ? admin : operator;
+      const operatorIds = who === "assigned operator" ? [OPERATOR_ID] : [];
+      const { outcome, calls } = asPanel(
+        panel,
+        route,
+        "POST",
+        tournamentRecord("x", { status, operatorIds }),
+        "x",
+        form
+      );
+      const settled = await outcome.then(
+        value => ({ value }),
+        // A store method reached (they throw here): past every check.
+        () => ({ value: undefined })
+      );
+      const { response, result } = settled.value ?? {};
+      const answer: Answer =
+        settled.value === undefined
+          ? "through"
+          : response?.status === 403
+            ? "403"
+            : response?.status === 303
+              ? calls.some(call => call !== "get")
+                ? "through"
+                : "redirect"
+              : result?.kind === "render" && result.status === 409
+                ? "409"
+                : "through";
+
+      expect(answer).toBe(expected(action, who, status));
+      if (answer !== "through") {
+        expect(calls.filter(call => call !== "get")).toEqual([]);
+        expect(writes(calls)).toEqual([]);
+      }
+    }
+  );
+
+  it.each(WRITE_ENDPOINTS)(
+    "%s: an unknown slug is a 403 to an operator and a 404 to the admin, writing nothing",
+    async (_, route, form) => {
+      const asOp = asPanel(
+        operator,
+        route,
+        "POST",
+        undefined,
+        "no-existe",
+        form
+      );
+      expect((await asOp.outcome).response?.status).toBe(403);
+      expect(writes(asOp.calls)).toEqual([]);
+
+      const asAdmin = asPanel(
+        admin,
+        route,
+        "POST",
+        undefined,
+        "no-existe",
+        form
+      );
+      expect((await asAdmin.outcome).result).toEqual({ kind: "not-found" });
+      expect(writes(asAdmin.calls)).toEqual([]);
     }
   );
 });
