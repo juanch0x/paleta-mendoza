@@ -556,45 +556,99 @@ export function createD1MatchAdminRepository(
   const side = (id: number | null, name: string | null) =>
     id === null ? null : { pairId: id, name: name ?? "" };
 
+  /** The columns of a match as the admin reads it, with its side names. */
+  const entryColumns = sql`m.id AS id, m.number AS number,
+    m.category_id AS categoryId, m.stage_id AS stageId, m.zone AS zone,
+    m.scheduled_at AS scheduledAt, m.note AS note, m.sets AS sets,
+    m.version AS version, m.updated_at AS updatedAt,
+    m.side_a_pair_id AS sideAId, a1.name || ' / ' || a2.name AS sideAName,
+    m.side_b_pair_id AS sideBId, b1.name || ' / ' || b2.name AS sideBName`;
+  const entryJoins = sql`JOIN tournaments AS t ON t.id = m.tournament_id
+    LEFT JOIN pairs AS pa ON pa.id = m.side_a_pair_id
+    LEFT JOIN players AS a1 ON a1.id = pa.player_1_id
+    LEFT JOIN players AS a2 ON a2.id = pa.player_2_id
+    LEFT JOIN pairs AS pb ON pb.id = m.side_b_pair_id
+    LEFT JOIN players AS b1 ON b1.id = pb.player_1_id
+    LEFT JOIN players AS b2 ON b2.id = pb.player_2_id`;
+  const entryOf = (row: ListRow) => ({
+    id: row.id,
+    number: row.number,
+    categoryId: row.categoryId,
+    stageId: row.stageId,
+    zone: row.zone,
+    scheduledAt: row.scheduledAt,
+    note: row.note,
+    sideA: side(row.sideAId, row.sideAName),
+    sideB: side(row.sideBId, row.sideBName),
+    // Scores stored as text ("6") are read as numbers, as elsewhere.
+    sets:
+      row.sets === null
+        ? null
+        : (JSON.parse(row.sets) as [unknown, unknown][]).map(
+            ([a, b]): [number, number] => [Number(a), Number(b)]
+          ),
+    version: row.version,
+    updatedAt: row.updatedAt,
+  });
+
   return {
     async list(tournamentSlug) {
       const rows = await db.all<ListRow>(sql`
-        SELECT m.id AS id, m.number AS number, m.category_id AS categoryId,
-          m.stage_id AS stageId, m.zone AS zone, m.scheduled_at AS scheduledAt,
-          m.note AS note, m.sets AS sets, m.version AS version,
-          m.updated_at AS updatedAt,
-          m.side_a_pair_id AS sideAId, a1.name || ' / ' || a2.name AS sideAName,
-          m.side_b_pair_id AS sideBId, b1.name || ' / ' || b2.name AS sideBName
+        SELECT ${entryColumns}
         FROM matches AS m
-        JOIN tournaments AS t ON t.id = m.tournament_id
-        LEFT JOIN pairs AS pa ON pa.id = m.side_a_pair_id
-        LEFT JOIN players AS a1 ON a1.id = pa.player_1_id
-        LEFT JOIN players AS a2 ON a2.id = pa.player_2_id
-        LEFT JOIN pairs AS pb ON pb.id = m.side_b_pair_id
-        LEFT JOIN players AS b1 ON b1.id = pb.player_1_id
-        LEFT JOIN players AS b2 ON b2.id = pb.player_2_id
+        ${entryJoins}
         WHERE t.slug = ${tournamentSlug}
         ORDER BY m.scheduled_at IS NULL, m.scheduled_at, m.number`);
-      return rows.map(row => ({
-        id: row.id,
-        number: row.number,
-        categoryId: row.categoryId,
-        stageId: row.stageId,
-        zone: row.zone,
-        scheduledAt: row.scheduledAt,
-        note: row.note,
-        sideA: side(row.sideAId, row.sideAName),
-        sideB: side(row.sideBId, row.sideBName),
-        // Scores stored as text ("6") are read as numbers, as elsewhere.
-        sets:
-          row.sets === null
-            ? null
-            : (JSON.parse(row.sets) as [unknown, unknown][]).map(
-                ([a, b]): [number, number] => [Number(a), Number(b)]
-              ),
-        version: row.version,
-        updatedAt: row.updatedAt,
-      }));
+      return rows.map(entryOf);
+    },
+    async get(tournamentSlug, id) {
+      const [row] = await db.all<
+        ListRow & { categoryName: string; stageName: string }
+      >(sql`
+        SELECT ${entryColumns}, c.name AS categoryName, s.name AS stageName
+        FROM matches AS m
+        ${entryJoins}
+        JOIN categories AS c ON c.id = m.category_id
+        JOIN stages AS s ON s.id = m.stage_id
+        WHERE t.slug = ${tournamentSlug} AND m.id = ${id}`);
+      return row
+        ? {
+            ...entryOf(row),
+            categoryName: row.categoryName,
+            stageName: row.stageName,
+          }
+        : undefined;
+    },
+    // A result write is one conditional statement, guarded as the match
+    // edits are (`guard`: a reused id never takes a result meant for the
+    // deleted match), and it stamps `updated_at` with the same clock.
+    async saveResult(result) {
+      const rows = await db.all(sql`
+        UPDATE matches SET
+          sets = ${JSON.stringify(result.sets)},
+          note = ${result.note},
+          version = version + 1,
+          updated_by = ${result.updatedBy},
+          updated_at = ${now}
+        WHERE id = ${result.id}
+          AND tournament_id = ${editableTournament(result.tournamentSlug)}
+          AND ${guard(result)}
+          AND side_a_pair_id IS NOT NULL AND side_b_pair_id IS NOT NULL
+        RETURNING id`);
+      return rows.length ? "saved" : "not-editable";
+    },
+    async clearResult(match) {
+      const rows = await db.all(sql`
+        UPDATE matches SET
+          sets = NULL,
+          version = version + 1,
+          updated_by = ${match.updatedBy},
+          updated_at = ${now}
+        WHERE id = ${match.id}
+          AND tournament_id = ${editableTournament(match.tournamentSlug)}
+          AND ${guard(match)}
+        RETURNING id`);
+      return rows.length ? "cleared" : "not-editable";
     },
     async counts(tournamentSlug) {
       const [row] = await db.all<{ total: number; withoutResult: number }>(sql`

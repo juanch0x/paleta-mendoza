@@ -401,6 +401,29 @@ export type MatchGuard = {
   expectedNumber: number;
 };
 
+/**
+ * One match as its result screen reads it: the admin entry plus the names
+ * of its category and stage, so the screen (and the card it sends back to
+ * the list) needs no other read.
+ */
+export type MatchResultEntry = MatchAdminEntry & {
+  categoryName: string;
+  stageName: string;
+};
+
+/**
+ * A match's final result to write (issue 24): its sets, as `parseSets`
+ * accepts them for the tournament's scoring, and its note. `updatedBy` is
+ * the user's id.
+ */
+export type ResultWrite = MatchGuard & {
+  tournamentSlug: string;
+  id: number;
+  sets: [number, number][];
+  note: string | null;
+  updatedBy: string;
+};
+
 /** A match stage, in tournament order. */
 export type MatchStage = { id: string; name: string; sortOrder: number };
 
@@ -461,4 +484,25 @@ export interface MatchAdminRepository {
   delete(
     match: { tournamentSlug: string; id: number } & MatchGuard
   ): Promise<"deleted" | "not-deletable">;
+  /** The match `id` of the tournament, or `undefined`. One row. */
+  get(
+    tournamentSlug: string,
+    id: number
+  ): Promise<MatchResultEntry | undefined>;
+  /**
+   * Writes the match's result and note while it still is what the form saw
+   * and has both pairs, in one conditional statement (no transaction).
+   */
+  saveResult(result: ResultWrite): Promise<"saved" | "not-editable">;
+  /**
+   * Clears the match's result (`sets` back to NULL: scheduled again, and
+   * its pairs can change) while it still is what the form saw.
+   */
+  clearResult(
+    match: MatchGuard & {
+      tournamentSlug: string;
+      id: number;
+      updatedBy: string;
+    }
+  ): Promise<"cleared" | "not-editable">;
 }

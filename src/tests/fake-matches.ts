@@ -5,6 +5,7 @@ import type {
   MatchPairOption,
   MatchStage,
 } from "../data/repositories/types";
+import { FAKE_CATEGORIES } from "./fake-pairs";
 
 // An in-memory matches store for handler tests: it records every call, can
 // fail like a lost connection, can answer a write with a store refusal
@@ -148,6 +149,52 @@ export function fakeMatches(
       if (index < 0) return "not-deletable";
       rows.splice(index, 1);
       return "deleted";
+    },
+    async get(slug, id) {
+      guard(`get ${slug} ${id}`);
+      const row = rows.find(r => r.id === id);
+      if (!row) return undefined;
+      return {
+        ...row,
+        categoryName:
+          FAKE_CATEGORIES.find(c => c.id === row.categoryId)?.name ??
+          row.categoryId,
+        stageName: FAKE_STAGES.find(s => s.id === row.stageId)?.name ?? "",
+      };
+    },
+    async saveResult(result) {
+      guard(
+        `saveResult ${result.tournamentSlug} ${result.id} at ${result.expectedVersion}`
+      );
+      const answer = forced();
+      if (answer) return "not-editable";
+      const row = rows.find(r => r.id === result.id);
+      if (!row || !holds(row, result) || !row.sideA || !row.sideB)
+        return "not-editable";
+      Object.assign(row, {
+        sets: result.sets.map(([a, b]) => [a, b]),
+        note: result.note,
+        version: row.version + 1,
+        updatedAt: now(),
+      });
+      written.push({ id: row.id, updatedBy: result.updatedBy });
+      return "saved";
+    },
+    async clearResult(match) {
+      guard(
+        `clearResult ${match.tournamentSlug} ${match.id} at ${match.expectedVersion}`
+      );
+      const answer = forced();
+      if (answer) return "not-editable";
+      const row = rows.find(r => r.id === match.id);
+      if (!row || !holds(row, match)) return "not-editable";
+      Object.assign(row, {
+        sets: null,
+        version: row.version + 1,
+        updatedAt: now(),
+      });
+      written.push({ id: row.id, updatedBy: match.updatedBy });
+      return "cleared";
     },
   };
   return { repository, rows, calls, state, written };
