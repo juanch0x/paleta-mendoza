@@ -15,18 +15,18 @@
 
 **Blocked by:** 24
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Start is disabled with its reason on a draft with no pairs or no matches, and a direct POST is refused
-- [ ] Starting a draft makes its page and `/api/torneos/<slug>.json` public, and the scoring can no longer be changed
-- [ ] Starting while another tournament is in progress is refused with the message naming it, also when two starts race (index rejection mapped)
-- [ ] Finishing with a match without a result or a category without a final lists the problems and leaves the tournament in progress
-- [ ] Finishing a complete tournament sets `finished` and clears delay and notice
-- [ ] Back to draft makes the page and endpoint answer 404 and keeps every result
-- [ ] No action moves a finished tournament to another status
-- [ ] Changing the scoring of a draft with results shows the warning with the count; confirming deletes all its results; a direct POST without the confirmation is refused
-- [ ] An operator never sees the "Acciones del torneo" block and gets 403 on every lifecycle endpoint
-- [ ] Checked by hand on `astro dev` against local D1, on a phone-sized screen
+- [x] Start is disabled with its reason on a draft with no pairs or no matches, and a direct POST is refused
+- [x] Starting a draft makes its page and `/api/torneos/<slug>.json` public, and the scoring can no longer be changed
+- [x] Starting while another tournament is in progress is refused with the message naming it, also when two starts race (index rejection mapped)
+- [x] Finishing with a match without a result or a category without a final lists the problems and leaves the tournament in progress
+- [x] Finishing a complete tournament sets `finished` and clears delay and notice
+- [x] Back to draft makes the page and endpoint answer 404 and keeps every result
+- [x] No action moves a finished tournament to another status
+- [x] Changing the scoring of a draft with results shows the warning with the count; confirming deletes all its results; a direct POST without the confirmation is refused
+- [x] An operator never sees the "Acciones del torneo" block and gets 403 on every lifecycle endpoint
+- [x] Checked by hand on `astro dev` against local D1, on a phone-sized screen (checked by the owner on a phone on the Worker Preview instead)
 
 **Out of scope:**
 
@@ -50,3 +50,4 @@
   - **Data:** `TournamentAdminRepository` gains `inProgress`, `start`, `finish` and `returnToDraft` (one conditional statement each), and `updateScoring` takes `expectedResults` and `updatedBy` and deletes the results in the same batch. The public repository (`PublishedTournamentRepository`, was `FinishedTournamentRepository`) serves `in_progress` too in `summaries`, `summary` and `get`; `list` and `playerSlugs` stay finished-only. `TournamentSummary` gains `inProgress`.
   - **Screens:** the block on the tournament screen (no extra read), three confirmation pages (`LifecycleScreen.astro`), the warning and checkbox on the scoring page, and notices on the tournament screen after each change. Public: "En curso" / "Ver torneo →" on `/torneos`, "Torneo en curso" on the tournament page.
   - **Checked on local D1 with `astro dev`** (curl, not a phone): disabled start with its reason and a refused direct POST; start makes the page and endpoint answer 200; scoring refused in progress; finish lists the missing result and refuses; back to draft makes both answer 404; the scoring change with results is refused without the tick and clears the results with it; start then finish with every result works, and a finished tournament has no block and refuses a start.
+- **2026-12-15, resolved:** the owner checked the lifecycle actions on a phone on the Worker Preview and approved them. Merged as PR #59 (99fbcef).
