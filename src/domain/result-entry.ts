@@ -7,8 +7,8 @@ import {
 } from "./parse-sets";
 import type { SetScore } from "./types";
 
-// The result form of a match (issue 24): one line per set with two number
-// inputs. Pure and free of server code, so the browser runs the same checks
+// The result form of a match (issue 24): a scoreboard, one row per pair and
+// one column per set, with a number input per side and set. Pure and free of server code, so the browser runs the same checks
 // before sending anything (the modal on the matches page) and the server
 // runs them again before writing. The rules themselves live in
 // ./parse-sets.ts (`isFinishedSet`, `setsProblem`, `parseSets`); this module
@@ -143,31 +143,90 @@ export function checkResult(
 }
 
 /**
- * How many set lines the form shows (with JavaScript): the sets a side
- * needs to win, then one more set at a time while the sets before it are
- * all decided and nobody has won yet, up to the scoring's sets. Best of 3:
- * two sets, and the third only when the first two are split. Pure.
+ * How many sets, from the first, take games now (the form's scoreboard,
+ * with JavaScript): the first set always, and each next one only while
+ * every set before it is a finished set of its target (`isFinishedSet`)
+ * and nobody has won the match yet. Best of 3: set 2 once set 1 is valid,
+ * set 3 only at one set each. Pure.
  */
-export function visibleSets(
+export function enabledSets(
   inputs: readonly SetInput[],
   rule: ScoringRule
 ): number {
   const typed = normalized(inputs, rule);
   const setsToWin = setsToWinOf(rule);
-  let shown = Math.min(setsToWin, rule.mejorDe);
-  while (shown < rule.mejorDe) {
-    let winsA = 0;
-    let winsB = 0;
-    for (const set of typed.slice(0, shown)) {
-      const score = scoreOf(set);
-      if (!score || score[0] === score[1]) return shown;
-      if (score[0] > score[1]) winsA++;
-      else winsB++;
-    }
-    if (Math.max(winsA, winsB) >= setsToWin) return shown;
-    shown++;
+  const wins = [0, 0];
+  let enabled = Math.min(1, rule.mejorDe);
+  while (enabled < rule.mejorDe) {
+    const score = scoreOf(typed[enabled - 1]);
+    if (!score || !isFinishedSet(score, rule.tantos[enabled - 1])) break;
+    wins[score[0] > score[1] ? 0 : 1]++;
+    if (Math.max(...wins) >= setsToWin) break;
+    enabled++;
   }
-  return shown;
+  return enabled;
+}
+
+/**
+ * Which side won a set, when it is a finished set of `target` (its games
+ * show bold, as on the match card); `undefined` while it is not. Pure.
+ */
+export function setWinner(
+  set: SetInput,
+  target: number
+): "a" | "b" | undefined {
+  const score = scoreOf({ a: set.a.trim(), b: set.b.trim() });
+  if (!score || !isFinishedSet(score, target)) return undefined;
+  return score[0] > score[1] ? "a" : "b";
+}
+
+/**
+ * Whether a side's games, as typed so far, are complete: no further digit
+ * could still make a score of a set to `target` ("1" could become 10, 11
+ * or 12 in a set to 12, so it waits; "8", "0" or "12" cannot grow). The
+ * form moves on to the next input only then. Pure.
+ */
+export function gamesComplete(value: string, target: number): boolean {
+  if (!/^[0-9]+$/.test(value)) return false;
+  const games = Number(value);
+  return games === 0 || games * 10 > target;
+}
+
+/** "Sets a 12 games.", or by set when they differ: "Sets 1 y 2 a 12 games; set 3 a 7.". */
+export function scoringHint(rule: ScoringRule): string {
+  const targets = rule.tantos.slice(0, rule.mejorDe);
+  if (targets.every(target => target === targets[0]))
+    return `Sets a ${targets[0]} games.`;
+  const runs: { from: number; to: number; target: number }[] = [];
+  targets.forEach((target, index) => {
+    const last = runs[runs.length - 1];
+    if (last && last.target === target) last.to = index + 1;
+    else runs.push({ from: index + 1, to: index + 1, target });
+  });
+  const named = (run: (typeof runs)[number]) => {
+    if (run.from === run.to) return `set ${run.from}`;
+    const numbers = Array.from(
+      { length: run.to - run.from + 1 },
+      (_, index) => run.from + index
+    );
+    return `sets ${numbers.slice(0, -1).join(", ")} y ${numbers[numbers.length - 1]}`;
+  };
+  const text = runs
+    .map((run, index) =>
+      index === 0
+        ? `${named(run)} a ${run.target} games`
+        : `${named(run)} a ${run.target}`
+    )
+    .join("; ");
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
+}
+
+/** A walkover as the form takes it, the maximum in each set needed: "12-0 12-0". */
+export function walkoverText(rule: ScoringRule): string {
+  return rule.tantos
+    .slice(0, setsToWinOf(rule))
+    .map(target => `${target}-0`)
+    .join(" ");
 }
 
 /** A stored result as the form shows it: one line per set of the scoring. */

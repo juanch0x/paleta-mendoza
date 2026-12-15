@@ -183,7 +183,7 @@ const PATH = "/admin/torneos/t/partidos/1/resultado";
 
 describe("matchResultPage", () => {
   describe("the screen", () => {
-    it("shows one line per set with both pair names, reading only the tournament and the match", async () => {
+    it("shows the scoreboard with each pair's players and the card's badges, reading only the tournament and the match", async () => {
       const { store, reads, options } = setup();
 
       const view = formOf(
@@ -192,8 +192,13 @@ describe("matchResultPage", () => {
 
       expect(view).toMatchObject({
         sides: ["Ana Díaz / Beto Paz", "Caro Sosa / Dani Gil"],
-        when: "Sábado 13 de febrero · 18:30",
-        where: "Tercera · Zona A",
+        players: [
+          ["Ana Díaz", "Beto Paz"],
+          ["Caro Sosa", "Dani Gil"],
+        ],
+        when: "Sáb 13 feb · 18:30",
+        category: "Tercera",
+        stage: "Zona A",
         bestOf: 3,
         targets: [12, 12, 7],
         values: [

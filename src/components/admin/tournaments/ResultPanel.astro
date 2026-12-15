@@ -3,6 +3,7 @@ import Alert from "@/components/admin/Alert.astro";
 import ErrorSummary from "@/components/admin/ErrorSummary.astro";
 import TextField from "@/components/admin/TextField.astro";
 import { MATCH_NOTE_MAX_LENGTH } from "@/domain/match-validation";
+import { scoringHint, setWinner, walkoverText } from "@/domain/result-entry";
 import {
   MISSING_SIDES,
   NOTE_FIELD,
@@ -20,10 +21,15 @@ import { SEEN_FIELDS } from "@/server/admin/tournament-matches";
 // the "Borrar resultado" confirmation, or "Faltan las parejas". The page
 // draws it under its heading; with JavaScript the matches page's dialog
 // loads the page and keeps only this (`data-result-panel`), so both show
-// the same markup. Mobile first: one line per set, "Set 1: [Pareja A] __ –
-// __ [Pareja B]", with large numeric inputs (at least 44px) and both pair
-// names spelled out. Every set shows; with JavaScript only the sets needed
-// for a winner do (result-form.ts).
+// the same markup. Mobile first, as a scoreboard (the owner's "Tablero"
+// prototype): one row per pair, its players one per line in the card's
+// sans font, written once; one column per set ("Set 1", "Set 2", …) with a
+// 52px numeric input per side. Each column (`data-set-line`) holds side A's
+// input then side B's, so the DOM order is A1, B1, A2, B2, … even though it
+// reads as a grid. When the columns do not fit (large text, best of 5),
+// only the scoreboard scrolls sideways, with the names column fixed. The
+// errors and the scoring hint go once, under it. Every input is enabled;
+// with JavaScript only the sets that make sense take games (result-form.ts).
 
 type Screen = Extract<
   ResultPageView,
@@ -40,7 +46,16 @@ const primary =
 const secondary =
   "inline-flex min-h-12 items-center justify-center gap-2 rounded-lg border-2 border-accent bg-background px-6 py-2 text-lg font-semibold text-accent no-underline hover:bg-muted disabled:opacity-60";
 const editLink =
-  "text-accent mt-6 inline-flex min-h-11 items-center text-lg font-semibold underline underline-offset-4";
+  "text-accent mt-4 inline-flex min-h-11 items-center text-base font-semibold underline underline-offset-4";
+const pill = "bg-muted rounded-full px-2 text-sm leading-6 whitespace-nowrap";
+/** One row of the scoreboard: the set header, then side A, then side B. */
+const rows = "grid grid-rows-[1.5rem_3.25rem_3.25rem] gap-y-2";
+const games =
+  "border-foreground/40 bg-background text-foreground size-13 rounded-lg border-2 text-center text-xl font-normal tabular-nums data-won:font-bold aria-[invalid=true]:border-danger";
+const rule =
+  view.step === "form"
+    ? { mejorDe: view.bestOf, tantos: view.targets }
+    : undefined;
 const errorOf = (set: number) =>
   view.step === "form"
     ? view.errors.find(error => error.set === set)?.message
@@ -60,8 +75,11 @@ const summary =
 ---
 
 <div data-result-panel data-match-id={view.matchId}>
-  <p class="mt-2 text-lg font-semibold">{view.when}</p>
-  <p class="text-foreground/75 text-base">{view.where}</p>
+  <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+    <span class="text-lg leading-7 font-bold tabular-nums">{view.when}</span>
+    <span class={pill}>{view.category}</span>
+    <span class={pill}>{view.stage}</span>
+  </div>
 
   {
     view.step === "no-sides" && (
@@ -234,90 +252,98 @@ const summary =
             value={String(view.seenSides[1])}
           />
 
-          {view.values.map((set, index) => {
+          <div class="mt-4 overflow-x-auto" data-scoreboard>
+            <div
+              class="grid w-max min-w-full gap-x-2"
+              style={`grid-template-columns: minmax(7.5rem, 1fr) repeat(${view.bestOf}, 3.25rem)`}
+            >
+              <div
+                aria-hidden="true"
+                class:list={[rows, "bg-background sticky left-0 z-10 pr-1"]}
+              >
+                <span />
+                {view.players.map(players => (
+                  <span class="flex flex-col justify-center font-sans text-[0.9375rem] leading-tight break-normal">
+                    {players.map(player => (
+                      <span>{player}</span>
+                    ))}
+                  </span>
+                ))}
+              </div>
+              {view.values.map((set, index) => {
+                const at = index + 1;
+                const winner = rule
+                  ? setWinner(set, view.targets[index])
+                  : undefined;
+                const last = index === view.values.length - 1;
+                return (
+                  <fieldset
+                    id={setLineId(at)}
+                    data-set-line={at}
+                    aria-describedby={`${setLineId(at)}-error`}
+                    class:list={[
+                      rows,
+                      "m-0 min-w-0 scroll-mt-20 border-0 p-0 disabled:opacity-40",
+                    ]}
+                  >
+                    <legend class="sr-only">Set {at}</legend>
+                    <span
+                      aria-hidden="true"
+                      class="text-center text-sm font-semibold"
+                    >
+                      Set {at}
+                    </span>
+                    {(["a", "b"] as const).map((side, sideIndex) => (
+                      <input
+                        id={setFieldName(index, side)}
+                        name={setFieldName(index, side)}
+                        value={side === "a" ? set.a : set.b}
+                        type="text"
+                        inputmode="numeric"
+                        pattern="[0-9]*"
+                        maxlength={3}
+                        autocomplete="off"
+                        enterkeyhint={last && side === "b" ? "done" : "next"}
+                        aria-label={`${view.sides[sideIndex]}, set ${at}`}
+                        aria-invalid={errorOf(at) ? "true" : undefined}
+                        data-games
+                        data-won={winner === side ? "" : undefined}
+                        class={games}
+                      />
+                    ))}
+                  </fieldset>
+                );
+              })}
+            </div>
+          </div>
+          {view.values.map((_, index) => {
             const at = index + 1;
             const error = errorOf(at);
-            const errorId = `${setLineId(at)}-error`;
-            const input =
-              "border-foreground/40 bg-background text-foreground h-14 w-16 shrink-0 rounded-lg border-2 text-center text-2xl font-bold tabular-nums aria-[invalid=true]:border-danger";
             return (
-              <fieldset
-                id={setLineId(at)}
-                data-set-line={at}
-                class="mt-6 scroll-mt-20"
-                aria-describedby={errorId}
+              <p
+                id={`${setLineId(at)}-error`}
+                data-set-error={at}
+                hidden={!error}
+                class="text-danger mt-2 text-base font-semibold"
               >
-                <legend class="text-lg font-semibold">
-                  Set {at}{" "}
-                  <span class="text-foreground/75 text-base font-normal">
-                    (a {view.targets[index]})
-                  </span>
-                </legend>
-                <div class="mt-2 grid grid-cols-[minmax(0,1fr)_auto_auto_auto_minmax(0,1fr)] items-center gap-2">
-                  <label
-                    for={setFieldName(index, "a")}
-                    class="text-right font-sans text-[0.9375rem] leading-snug break-normal"
-                  >
-                    {view.sides[0]}
-                  </label>
-                  <input
-                    id={setFieldName(index, "a")}
-                    name={setFieldName(index, "a")}
-                    value={set.a}
-                    type="text"
-                    inputmode="numeric"
-                    pattern="[0-9]*"
-                    maxlength={3}
-                    autocomplete="off"
-                    data-games
-                    aria-invalid={error ? "true" : undefined}
-                    class={input}
-                  />
-                  <span aria-hidden="true" class="text-2xl">
-                    –
-                  </span>
-                  <input
-                    id={setFieldName(index, "b")}
-                    name={setFieldName(index, "b")}
-                    value={set.b}
-                    type="text"
-                    inputmode="numeric"
-                    pattern="[0-9]*"
-                    maxlength={3}
-                    autocomplete="off"
-                    data-games
-                    aria-invalid={error ? "true" : undefined}
-                    class={input}
-                  />
-                  <label
-                    for={setFieldName(index, "b")}
-                    class="font-sans text-[0.9375rem] leading-snug break-normal"
-                  >
-                    {view.sides[1]}
-                  </label>
-                </div>
-                <p
-                  id={errorId}
-                  data-set-error
-                  hidden={!error}
-                  class="text-danger mt-1 text-base font-semibold"
-                >
-                  {error}
-                </p>
-              </fieldset>
+                {error && `Set ${at}: ${error}`}
+              </p>
             );
           })}
+          {rule && (
+            <p class="text-foreground/75 mt-2 text-base">{scoringHint(rule)}</p>
+          )}
 
           <TextField
             name={NOTE_FIELD}
             label="Nota"
             value={view.note}
-            hint="Por ejemplo, un W.O. o un cambio de jugador. Un W.O. se carga con el máximo, como 12-0 12-0."
+            hint={`Ej.: W.O. (se carga ${rule ? walkoverText(rule) : ""})`}
             error={view.noteError}
             maxlength={MATCH_NOTE_MAX_LENGTH}
           />
 
-          <div class="mt-8 flex flex-col gap-3 sm:flex-row">
+          <div class="mt-6">
             <button
               type="submit"
               name={RESULT_ACTION_FIELD}
@@ -327,12 +353,9 @@ const summary =
             >
               Guardar
             </button>
-            <a href={view.back} class={secondary} data-result-cancel>
-              Cancelar
-            </a>
           </div>
           {view.hasResult && (
-            <div class="border-muted mt-8 border-t-2 pt-6">
+            <div class="border-muted mt-6 border-t-2 pt-4">
               <button
                 type="submit"
                 name={RESULT_ACTION_FIELD}

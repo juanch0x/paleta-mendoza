@@ -272,7 +272,7 @@ export function setUpResultDialog() {
     const alert = slot.querySelector<HTMLElement>("[autofocus]");
     const invalid = slot.querySelector<HTMLElement>('[aria-invalid="true"]');
     const first = slot.querySelector<HTMLElement>(
-      "fieldset:not([hidden]) input[data-games]"
+      "fieldset:not([disabled]) input[data-games]"
     );
     (alert ?? invalid ?? first)?.focus();
   }

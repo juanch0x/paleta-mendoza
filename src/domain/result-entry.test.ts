@@ -6,7 +6,11 @@ import {
   nextPendingId,
   RESULT_MESSAGES,
   resultInputs,
-  visibleSets,
+  enabledSets,
+  gamesComplete,
+  scoringHint,
+  setWinner,
+  walkoverText,
   type SetInput,
 } from "./result-entry";
 
@@ -158,34 +162,74 @@ describe("checkResult", () => {
       errors: [{ set: 1 }],
     });
     expect(checkResult(sets(["", ""]), bestOf1)).toMatchObject({ ok: false });
-    expect(visibleSets(sets(["9", "4"]), bestOf1)).toBe(1);
+    expect(enabledSets(sets(["9", "4"]), bestOf1)).toBe(1);
   });
 });
 
-describe("visibleSets", () => {
-  it("shows two sets of a best of 3 until the first two are split", () => {
-    expect(visibleSets([], FEDERATION)).toBe(2);
-    expect(visibleSets(sets(["12", "8"], ["12", "10"]), FEDERATION)).toBe(2);
-    expect(visibleSets(sets(["12", "8"], ["8", "12"]), FEDERATION)).toBe(3);
-    expect(visibleSets(sets(["12", "8"], ["8", ""]), FEDERATION)).toBe(2);
-    expect(visibleSets(sets(["12", "8"], ["8", "8"]), FEDERATION)).toBe(2);
+describe("enabledSets", () => {
+  it("takes set 2 once set 1 is valid, and set 3 only at one set each", () => {
+    expect(enabledSets([], FEDERATION)).toBe(1);
+    expect(enabledSets(sets(["11", "8"]), FEDERATION)).toBe(1);
+    expect(enabledSets(sets(["12", "8"]), FEDERATION)).toBe(2);
+    expect(enabledSets(sets(["12", "8"], ["12", "10"]), FEDERATION)).toBe(2);
+    expect(enabledSets(sets(["12", "8"], ["8", "12"]), FEDERATION)).toBe(3);
+    expect(enabledSets(sets(["12", "8"], ["8", ""]), FEDERATION)).toBe(2);
+    expect(enabledSets(sets(["12", "8"], ["8", "8"]), FEDERATION)).toBe(2);
   });
 
-  it("shows the sets needed until a winner is possible, up to best of 5", () => {
-    expect(visibleSets([], BEST_OF_5)).toBe(3);
+  it("follows each set's own target, up to best of 5", () => {
+    expect(enabledSets([], BEST_OF_5)).toBe(1);
+    expect(enabledSets(sets(["12", "1"]), BEST_OF_5)).toBe(1);
     expect(
-      visibleSets(sets(["6", "1"], ["6", "1"], ["6", "1"]), BEST_OF_5)
+      enabledSets(sets(["6", "1"], ["6", "1"], ["6", "1"]), BEST_OF_5)
     ).toBe(3);
     expect(
-      visibleSets(sets(["6", "1"], ["1", "6"], ["6", "1"]), BEST_OF_5)
-    ).toBe(4);
-    expect(
-      visibleSets(
+      enabledSets(
         sets(["6", "1"], ["1", "6"], ["6", "1"], ["1", "6"]),
         BEST_OF_5
       )
     ).toBe(5);
-    expect(visibleSets([], { mejorDe: 1, tantos: [10] })).toBe(1);
+    expect(enabledSets([], { mejorDe: 1, tantos: [10] })).toBe(1);
+  });
+});
+
+describe("setWinner", () => {
+  it("names the side of a finished set only", () => {
+    expect(setWinner({ a: "12", b: "8" }, 12)).toBe("a");
+    expect(setWinner({ a: "5", b: "7" }, 7)).toBe("b");
+    expect(setWinner({ a: "11", b: "8" }, 12)).toBeUndefined();
+    expect(setWinner({ a: "12", b: "" }, 12)).toBeUndefined();
+  });
+});
+
+describe("gamesComplete", () => {
+  it("waits on a lone 1 in a set to 12, and not on 0, 2-9 or two digits", () => {
+    expect(gamesComplete("1", 12)).toBe(false);
+    expect(gamesComplete("", 12)).toBe(false);
+    for (const value of ["0", "2", "8", "9", "10", "12"])
+      expect(gamesComplete(value, 12)).toBe(true);
+  });
+
+  it("goes by the set's real target", () => {
+    expect(gamesComplete("1", 7)).toBe(true);
+    expect(gamesComplete("1", 21)).toBe(false);
+    expect(gamesComplete("2", 21)).toBe(false);
+    expect(gamesComplete("3", 21)).toBe(true);
+  });
+});
+
+describe("scoringHint and walkoverText", () => {
+  it("words the scoring once, by set only when the targets differ", () => {
+    expect(scoringHint({ mejorDe: 3, tantos: [12, 12, 12] })).toBe(
+      "Sets a 12 games."
+    );
+    expect(scoringHint(FEDERATION)).toMatch(/^Sets 1 y 2 a 12 games; set 3 a /);
+    expect(scoringHint({ mejorDe: 1, tantos: [9] })).toBe("Sets a 9 games.");
+  });
+
+  it("writes a walkover as the maximum in each set needed", () => {
+    expect(walkoverText(FEDERATION)).toBe("12-0 12-0");
+    expect(walkoverText(BEST_OF_5)).toBe("6-0 6-0 6-0");
   });
 });
 

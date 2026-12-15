@@ -1,5 +1,5 @@
 import {
-  dayHeading,
+  dayShort,
   dayOf,
   mendozaNow,
   timeOf,
@@ -29,7 +29,7 @@ import {
   A_DEFINIR,
   matchAnchor,
   matchRow,
-  matchWhere,
+  stageBadge,
   NO_TIME,
   resultText,
   type MatchRowModel,
@@ -135,12 +135,16 @@ export const MISSING_SIDES =
 type ResultScreen = {
   tournament: TournamentAdminRecord;
   matchId: number;
-  /** "Sábado 13 de febrero · 18:30", or "Sin fecha". */
+  /** "Sáb 13 feb · 18:30", or "Sin fecha". */
   when: string;
-  /** "Tercera · Zona A". */
-  where: string;
+  /** The category badge, as on the match card: "Tercera". */
+  category: string;
+  /** The stage badge, as on the match card: "Zona A" or "Semifinal". */
+  stage: string;
   /** Side A's and side B's names ("A definir" when empty). */
   sides: [string, string];
+  /** Each side's players, one per line ("Ana Díaz", "Beto Paz"). */
+  players: [string[], string[]];
   /** "Editar fecha, parejas o nota": the edit page, with the filters. */
   edit: string;
   /** "Cancelar": the list with the same filters, at this match. */
@@ -312,6 +316,10 @@ const sameSets = (
   a.length === b.length &&
   a.every(([x, y], index) => x === b[index][0] && y === b[index][1]);
 
+/** A pair's players, one per line: "Ana Díaz / Beto Paz" in two. */
+const playersOf = (name: string | undefined) =>
+  name ? name.split(" / ") : [A_DEFINIR];
+
 const matchIdOf = (value: string | undefined) =>
   /^[1-9][0-9]{0,15}$/.test(value ?? "") ? Number(value) : undefined;
 
@@ -388,14 +396,15 @@ export async function matchResultPage(
       tournament,
       matchId: stored.id,
       when: day
-        ? `${dayHeading(day)} · ${timeOf(stored.scheduledAt) ?? NO_TIME}`
+        ? `${dayShort(day)} · ${timeOf(stored.scheduledAt) ?? NO_TIME}`
         : "Sin fecha",
-      where: matchWhere(
-        stored.categoryName,
+      category: stored.categoryName,
+      stage: stageBadge(
         { id: stored.stageId, name: stored.stageName },
         stored.zone
       ),
       sides: [stored.sideA?.name ?? A_DEFINIR, stored.sideB?.name ?? A_DEFINIR],
+      players: [playersOf(stored.sideA?.name), playersOf(stored.sideB?.name)],
       edit: editMatchPath(slug, stored.id, filters),
       back: `${matchesPath(slug, filters)}#${matchAnchor(stored.id)}`,
       seenSides: [stored.sideA?.pairId ?? 0, stored.sideB?.pairId ?? 0],

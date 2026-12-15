@@ -97,12 +97,12 @@ function drawList(ids: number[] = [1, 4]) {
   };
 }
 
-const setLine = (set: number, a = "", b = "", error = "") => `
+/** One set's column of the scoreboard: side A's input, then side B's. */
+const setLine = (set: number, a = "", b = "") => `
   <fieldset id="set-${set}" data-set-line="${set}">
     <legend>Set ${set}</legend>
     <input name="set${set}a" value="${a}" data-games>
     <input name="set${set}b" value="${b}" data-games>
-    <p data-set-error ${error ? "" : "hidden"}>${error}</p>
   </fieldset>`;
 
 /** The result screen as the page draws it, around ResultPanel's markup. */
@@ -127,14 +127,24 @@ const resultPage = (
         <input type="hidden" name="seenVersion" value="1">
         <input type="hidden" name="seenUpdatedAt" value="">
         <input type="hidden" name="seenNumber" value="${id}">
-        ${values.map(([a, b], index) => setLine(index + 1, a, b)).join("")}
+        <div data-scoreboard>
+          ${values.map(([a, b], index) => setLine(index + 1, a, b)).join("")}
+        </div>
+        ${values.map((_, index) => `<p data-set-error="${index + 1}" hidden></p>`).join("")}
         <input name="note" value="">
         <button type="submit" name="accion" value="guardar" data-busy-label="Guardando…">Guardar</button>
-        <a href="/admin/torneos/t/partidos?dia=2027-02-13#partido-${id}" data-result-cancel>Cancelar</a>
       </form>
       <a href="/admin/torneos/t/partidos/${id}?dia=2027-02-13" data-result-edit>Editar fecha, parejas o nota</a>
     </div></main></body></html>`;
 };
+
+/** "Faltan las parejas", as ResultPanel draws it. */
+const noSidesPage = () => `<!DOCTYPE html><html><body><main>
+  <div data-result-panel data-match-id="1">
+    <p>Faltan las parejas.</p>
+    <a href="/admin/torneos/t/partidos/1?dia=2027-02-13" data-result-edit>Editar fecha, parejas o nota</a>
+    <a href="/admin/torneos/t/partidos?dia=2027-02-13#partido-1" data-result-cancel>Volver a los partidos</a>
+  </div></main></body></html>`;
 
 /** "Borrar resultado"'s confirmation, as ResultPanel draws it. */
 const confirmClearPage = () => `<!DOCTYPE html><html><body><main>
@@ -302,17 +312,18 @@ describe("the result dialog", () => {
     expect(slot.querySelector("[data-result-edit]")?.textContent).toContain(
       "Editar fecha, parejas o nota"
     );
-    // Sets 1 and 2 show; the third waits for a split.
+    // Every set shows; only set 1 takes games until it is valid.
     const lines = [
       ...slot.querySelectorAll<HTMLFieldSetElement>("[data-set-line]"),
     ];
-    expect(lines.map(line => line.hidden)).toEqual([false, false, true]);
+    expect(lines.map(line => line.hidden)).toEqual([false, false, false]);
+    expect(lines.map(line => line.disabled)).toEqual([false, true, true]);
     // Its own entry, keeping the list's state (Astro's router reads it).
     expect(entryOf()).toEqual(expect.any(String));
     expect((history.state as { list?: boolean }).list).toBe(true);
   });
 
-  it("shows the third set once the first two are split", async () => {
+  it("enables the third set once the first two are split", async () => {
     const { slot } = await openOn(1);
     typeResult(slot, [
       ["12", "8"],
@@ -322,11 +333,10 @@ describe("the result dialog", () => {
     const third = slot.querySelector<HTMLFieldSetElement>(
       '[data-set-line="3"]'
     )!;
-    expect(third.hidden).toBe(false);
     expect(third.disabled).toBe(false);
   });
 
-  it("shows a refused result next to its set at once, sending nothing", async () => {
+  it("shows a refused result under the scoreboard, naming its set, sending nothing", async () => {
     const { dialog, slot } = await openOn(1);
     typeResult(slot, [
       ["11", "9"],
@@ -335,11 +345,9 @@ describe("the result dialog", () => {
 
     save(slot);
 
-    const error = slot.querySelector<HTMLElement>(
-      '[data-set-line="1"] [data-set-error]'
-    )!;
+    const error = slot.querySelector<HTMLElement>('[data-set-error="1"]')!;
     expect(error.hidden).toBe(false);
-    expect(error.textContent).toBe(RESULT_MESSAGES.target(12));
+    expect(error.textContent).toBe(`Set 1: ${RESULT_MESSAGES.target(12)}`);
     expect(requests).toHaveLength(1);
     expect(dialog.open).toBe(true);
   });
@@ -830,8 +838,13 @@ describe("the result dialog", () => {
       window.removeEventListener("popstate", routed);
     });
 
-    it("closes on Cancelar, back on the list's own entry", async () => {
-      const { dialog, slot } = await openOn(1);
+    it("closes on Volver a los partidos (a match without its pairs), back on the list's own entry", async () => {
+      answers.push(noSidesPage());
+      const { dialog, slot } = drawList();
+      tap(1);
+      await vi.waitFor(() =>
+        expect(slot.querySelector("[data-result-cancel]")).not.toBeNull()
+      );
       const href = location.href;
 
       slot.querySelector<HTMLAnchorElement>("[data-result-cancel]")!.click();

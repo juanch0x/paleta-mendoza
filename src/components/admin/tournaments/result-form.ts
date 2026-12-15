@@ -1,22 +1,36 @@
 import type { ScoringRule } from "../../../domain/parse-sets";
 import {
   checkResult,
-  visibleSets,
+  enabledSets,
+  gamesComplete,
+  setWinner,
   type ResultError,
   type SetInput,
 } from "../../../domain/result-entry";
 
 // The result form in the browser (ResultPanel.astro draws it), on its own
-// page and inside the matches page's dialog. It runs the same pure checks
-// as the server (src/domain/result-entry.ts, over the parse-sets rules):
-// the tournament's scoring reaches it as two attributes the server writes
-// on the form, `data-best-of` and `data-targets` ("12,12,7"). Without
-// JavaScript none of this runs: every set shows, and the server checks.
+// page and inside the matches page's dialog: a scoreboard with one row per
+// pair and one column per set (`data-set-line`), each column holding side
+// A's input then side B's, so the DOM order (and Tab, and Android's "Next")
+// goes A1, B1, A2, B2, A3, B3. Every rule comes from the shared pure code
+// (src/domain/result-entry.ts over parse-sets.ts); the tournament's scoring
+// reaches it as `data-best-of` and `data-targets` ("12,12,7"). Without
+// JavaScript none of this runs: every input stays enabled and the server
+// checks.
 //
-// - Only the sets needed until a winner is possible show (`visibleSets`);
-//   the others are hidden and disabled, so they are never posted.
-// - On "Guardar", a refused result shows its errors next to each set at
-//   once and sends nothing.
+// - Only the sets that make sense take games (`enabledSets`): set 2 once
+//   set 1 is valid, set 3 only at one set each. The others stay visible,
+//   dimmed and disabled (so they are never posted).
+// - A set's winner shows bold, as on the match card (`setWinner`).
+// - Focus moves on by itself only when a field that was empty is complete
+//   and cannot grow (`gamesComplete`: "8" or "12" in a set to 12, never a
+//   lone "1"); correcting a filled field never moves it. Focusing a field
+//   selects what it holds, so typing replaces it. Enter (Android's "Next")
+//   goes to the next field; on the last one ("done") it closes the
+//   keyboard. Once the result has a winner, the keyboard closes too, so
+//   "Guardar" shows.
+// - On "Guardar", a refused result shows its errors under the scoreboard,
+//   naming each set, and sends nothing.
 
 /** The scoring the server wrote on the form. */
 export function ruleOf(form: HTMLFormElement): ScoringRule {
@@ -25,7 +39,7 @@ export function ruleOf(form: HTMLFormElement): ScoringRule {
   return { mejorDe: bestOf, tantos: targets };
 }
 
-/** The set lines (`data-set-line`), in order. */
+/** The set columns (`data-set-line`), in order. */
 const linesOf = (form: HTMLFormElement) => [
   ...form.querySelectorAll<HTMLFieldSetElement>("[data-set-line]"),
 ];
@@ -34,7 +48,7 @@ const inputsOf = (line: HTMLElement) => [
   ...line.querySelectorAll<HTMLInputElement>("input[data-games]"),
 ];
 
-/** Every set as typed, hidden ones included. */
+/** Every set as typed, disabled ones included. */
 export function readSets(form: HTMLFormElement): SetInput[] {
   return linesOf(form).map(line => {
     const [a, b] = inputsOf(line);
@@ -42,33 +56,58 @@ export function readSets(form: HTMLFormElement): SetInput[] {
   });
 }
 
-/** Shows the sets needed until a winner is possible; hides the rest. */
-export function showNeededSets(form: HTMLFormElement): number {
-  const shown = visibleSets(readSets(form), ruleOf(form));
-  linesOf(form).forEach((line, index) => {
-    const show = index < shown;
-    line.hidden = !show;
-    line.disabled = !show;
+/**
+ * Enables the sets that take games now and disables (dims) the rest, marks
+ * each set's winner bold, and gives the last enabled input the keyboard's
+ * "done". Returns how many sets are enabled.
+ */
+export function refreshSets(form: HTMLFormElement): number {
+  const rule = ruleOf(form);
+  const typed = readSets(form);
+  const enabled = enabledSets(typed, rule);
+  const lines = linesOf(form);
+  lines.forEach((line, index) => {
+    line.disabled = index >= enabled;
+    const winner = setWinner(typed[index], rule.tantos[index]);
+    const [a, b] = inputsOf(line);
+    a?.toggleAttribute("data-won", winner === "a");
+    b?.toggleAttribute("data-won", winner === "b");
   });
-  return shown;
+  const open = lines.slice(0, enabled).flatMap(inputsOf);
+  open.forEach((input, index) => {
+    input.setAttribute(
+      "enterkeyhint",
+      index === open.length - 1 ? "done" : "next"
+    );
+  });
+  return enabled;
 }
 
-/** One set line's error, or none. */
-function setLineError(line: HTMLElement, message: string | undefined) {
-  const slot = line.querySelector<HTMLElement>("[data-set-error]");
+/** The error slot of set `set` (1-based), under the scoreboard. */
+const errorSlotOf = (form: HTMLFormElement, set: number) =>
+  form.querySelector<HTMLElement>(`[data-set-error="${set}"]`);
+
+/** One set's error, or none. */
+function setLineError(
+  form: HTMLFormElement,
+  set: number,
+  message: string | undefined
+) {
+  const slot = errorSlotOf(form, set);
   if (slot) {
-    slot.textContent = message ?? "";
+    slot.textContent = message ? `Set ${set}: ${message}` : "";
     slot.hidden = !message;
   }
-  for (const input of inputsOf(line)) {
+  const line = linesOf(form)[set - 1];
+  for (const input of line ? inputsOf(line) : []) {
     if (message) input.setAttribute("aria-invalid", "true");
     else input.removeAttribute("aria-invalid");
   }
 }
 
 /**
- * Shows each error next to its set (and clears the others). Returns the
- * first input to fix.
+ * Shows each error under the scoreboard (and clears the others). Returns
+ * the first input to fix.
  */
 export function showErrors(
   form: HTMLFormElement,
@@ -77,7 +116,7 @@ export function showErrors(
   let first: HTMLInputElement | undefined;
   linesOf(form).forEach((line, index) => {
     const error = errors.find(e => e.set === index + 1);
-    setLineError(line, error?.message);
+    setLineError(form, index + 1, error?.message);
     if (error && !first) {
       first =
         inputsOf(line).find(input => input.value.trim() === "") ??
@@ -87,10 +126,10 @@ export function showErrors(
   return first;
 }
 
-/** The result as the visible sets hold it, checked as the server will. */
+/** The result as the enabled sets hold it, checked as the server will. */
 export function checkForm(form: HTMLFormElement) {
-  const shown = showNeededSets(form);
-  return checkResult(readSets(form).slice(0, shown), ruleOf(form));
+  const enabled = refreshSets(form);
+  return checkResult(readSets(form).slice(0, enabled), ruleOf(form));
 }
 
 export type ResultFormOptions = {
@@ -108,20 +147,70 @@ export type ResultFormOptions = {
 /** The button that submits the result (not "Borrar resultado"). */
 const SAVE_ACTION = "guardar";
 
-/** Wires a result form: the visible sets follow what is typed; the checks run before sending. */
+const isGames = (target: EventTarget | null): target is HTMLInputElement =>
+  target instanceof HTMLInputElement && target.hasAttribute("data-games");
+
+/** The enabled games inputs, in order (A1, B1, A2, …). */
+const openInputs = (form: HTMLFormElement) =>
+  linesOf(form)
+    .filter(line => !line.disabled)
+    .flatMap(inputsOf);
+
+/** The enabled games input after `input`, if any. */
+function nextAfter(form: HTMLFormElement, input: HTMLInputElement) {
+  const open = openInputs(form);
+  return open[open.indexOf(input) + 1];
+}
+
+/** Wires a result form: the sets follow what is typed; the checks run before sending. */
 export function enhanceResultForm(
   form: HTMLFormElement,
   options: ResultFormOptions = {}
 ) {
   if (form.dataset.enhanced) return;
   form.dataset.enhanced = "true";
-  showNeededSets(form);
+  refreshSets(form);
+  /** Whether each input was empty when the user went into it. */
+  const startedEmpty = new WeakMap<HTMLInputElement, boolean>();
+
+  form.addEventListener("focusin", event => {
+    if (!isGames(event.target)) return;
+    const input = event.target;
+    startedEmpty.set(input, input.value === "");
+    input.select();
+  });
   form.addEventListener("input", event => {
-    showNeededSets(form);
+    const enabled = refreshSets(form);
     const line = (event.target as HTMLElement).closest<HTMLElement>(
       "[data-set-line]"
     );
-    if (line) setLineError(line, undefined);
+    const index = line
+      ? linesOf(form).indexOf(line as HTMLFieldSetElement)
+      : -1;
+    if (index >= 0) setLineError(form, index + 1, undefined);
+    if (!isGames(event.target)) return;
+    const input = event.target;
+    const rule = ruleOf(form);
+    // Still growing ("1" on the way to "10"): nothing moves yet, even if
+    // the result already reads as a win (12-1).
+    if (!gamesComplete(input.value.trim(), rule.tantos[index])) return;
+    if (checkResult(readSets(form).slice(0, enabled), rule).ok) {
+      // A winner with valid sets: close the keyboard, so "Guardar" shows.
+      input.blur();
+      return;
+    }
+    if (startedEmpty.get(input)) nextAfter(form, input)?.focus();
+  });
+  form.addEventListener("keydown", event => {
+    if (event.key !== "Enter" || !isGames(event.target)) return;
+    event.preventDefault();
+    const input = event.target;
+    const next =
+      input.getAttribute("enterkeyhint") === "done"
+        ? undefined
+        : nextAfter(form, input);
+    if (next) next.focus();
+    else input.blur();
   });
   form.addEventListener("submit", event => {
     const submitter =

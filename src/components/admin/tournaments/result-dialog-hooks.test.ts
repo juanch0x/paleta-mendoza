@@ -47,3 +47,16 @@ describe("the result dialog's data- hooks", () => {
     expect(SIGN_IN).toEqual({ path: SIGN_IN_PATH, returnParam: RETURN_PARAM });
   });
 });
+
+describe("the result screen without JavaScript", () => {
+  it("draws no disabled set or input on the scoreboard (the script disables them)", () => {
+    const panel = read("./ResultPanel.astro");
+    const scoreboard = panel.slice(
+      panel.indexOf("data-scoreboard"),
+      panel.indexOf("data-set-error")
+    );
+    expect(scoreboard).toContain("data-set-line");
+    // `disabled:opacity-40` is the dimmed style, not the attribute.
+    expect(scoreboard).not.toMatch(/\bdisabled\b(?!:)/);
+  });
+});
