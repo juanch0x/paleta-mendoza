@@ -42,3 +42,27 @@
 - **Production database.** Agents never run remote commands against the D1 databases; the owner applies remote migrations after a backup into `.wrangler/backups/`.
 - **Portability.** The assignment reads go through the repository adapter; the user table is Better Auth's, referenced by id only.
 - **PRs** target `feat/d1`; the body starts with "## Why this way" then "## Scenarios covered". Vitest runs with `--exclude '.claude/**'`.
+
+## Comments
+
+- 2026-12-15: Implemented in [PR #60](https://github.com/juanch0x/paleta-mendoza/pull/60), which targets `feat/d1`. Waiting for the owner's migration, then review and merge.
+  - `drizzle/0009_tournament_operators.sql` was generated with `pnpm db:generate` and checked by hand: one new table (composite primary key, RESTRICT foreign keys to `tournaments` and `user`, no `expires_at`) and `tournament_operators_user_id_idx`. It touches no existing rows. Applied to local D1 only.
+  - Decisions the issue left open:
+    - An operator gets 403 for an unknown slug too (the admin keeps 404), so draft slugs cannot be probed.
+    - An operator's pair edit in `in_progress` answers 409 with "Las parejas no se cambian con el torneo en juego" (the button rule's "not now"), not 403. On the category page the pair links are not shown, "Agregar pareja" is disabled and the reason shows once at the top.
+    - The operator's pair writes carry a `status = 'draft'` SQL guard, so a write that races the admin's "Iniciar" is refused.
+    - The assignment endpoint is `/admin/torneos/<slug>/operadores` (`operadores` is now a reserved section); assigning twice is a no-op with a notice; nothing is assigned or removed once the tournament is finished.
+    - `edit-delay-and-notice` is a permission key only (scope, not finished, `in_progress`), for issue 27.
+    - Accepted race: an operator removed between their request's check and its write still lands that one write (single statements, no transactions). Their next request is a 403.
+  - Not done: the hand check on `astro dev` as admin and operator on a phone-sized screen.
+  - Owner commands (not run by the agent). Back up first, then preview, then production:
+    ```sh
+    mkdir -p .wrangler/backups && npx wrangler d1 export paleta-mendoza --remote --output .wrangler/backups/backup-paleta-mendoza-$(date +%Y%m%d).sql
+    npx wrangler d1 export paleta-mendoza-preview --remote --config wrangler.preview-db.jsonc --output .wrangler/backups/backup-paleta-mendoza-preview-$(date +%Y%m%d).sql
+    npx wrangler d1 migrations list paleta-mendoza-preview --remote --config wrangler.preview-db.jsonc   # expect 0009_tournament_operators pending
+    npx wrangler d1 migrations apply paleta-mendoza-preview --remote --config wrangler.preview-db.jsonc
+    npx wrangler d1 migrations list paleta-mendoza --remote   # expect 0009_tournament_operators pending
+    npx wrangler d1 migrations apply paleta-mendoza --remote
+    npx wrangler d1 migrations list paleta-mendoza --remote   # expect nothing pending
+    npx wrangler d1 execute paleta-mendoza --remote --command "SELECT name FROM pragma_table_info('tournament_operators')"   # tournament_id, user_id
+    ```
