@@ -202,6 +202,17 @@ export const NOTICE_VALUES: Record<MatchNotice, string> = {
   "result-cleared": "resultado-borrado",
 };
 
+/** The notice's title on the matches page (and in the dialog's answer). */
+export const MATCH_NOTICE_TITLES: Record<MatchNotice, string> = {
+  added: "Se agregó el partido",
+  saved: "Se guardaron los cambios del partido",
+  deleted: "Se borró el partido",
+  "result-saved": "Se guardó el resultado",
+  "result-last":
+    "Se guardó el resultado. No quedan partidos sin resultado en esta lista.",
+  "result-cleared": "Se borró el resultado",
+};
+
 /** A filter, by its field in {@link MatchFilters}. */
 export type FilterName = keyof MatchFilters;
 const FILTER_NAMES: readonly FilterName[] = ["day", "categoryId", "missing"];

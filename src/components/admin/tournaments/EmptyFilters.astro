@@ -1,0 +1,22 @@
+---
+// The matches list when the filters leave no match: the page draws it, and
+// the result dialog shows the same markup (from a `<template>`) when a save
+// takes the last card out of the list.
+
+export interface Props {
+  /** "Quitar los filtros": the list without them. */
+  clearHref: string;
+}
+
+const { clearHref } = Astro.props;
+---
+
+<div class="mt-8" data-empty-filters>
+  <p class="text-lg">No hay partidos con esos filtros.</p>
+  <a
+    href={clearHref}
+    class="text-accent mt-2 inline-flex min-h-11 items-center text-lg font-semibold underline underline-offset-4"
+  >
+    Quitar los filtros
+  </a>
+</div>

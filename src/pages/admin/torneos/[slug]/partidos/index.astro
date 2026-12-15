@@ -5,7 +5,12 @@ import Button from "@/components/admin/Button.astro";
 import MatchFilterBar from "@/components/admin/tournaments/MatchFilterBar.astro";
 import MatchRow from "@/components/admin/tournaments/MatchRow.astro";
 import ResultDialog from "@/components/admin/tournaments/ResultDialog.astro";
-import { matchesPage, MATCH_FAILURES } from "@/server/admin/tournament-matches";
+import EmptyFilters from "@/components/admin/tournaments/EmptyFilters.astro";
+import {
+  matchesPage,
+  MATCH_FAILURES,
+  MATCH_NOTICE_TITLES,
+} from "@/server/admin/tournament-matches";
 import { tournamentRoute } from "@/server/admin/tournament-route";
 import { TOURNAMENTS_PATH, tournamentPath } from "@/server/admin/tournaments";
 
@@ -26,16 +31,6 @@ const outcome = await tournamentRoute(Astro, matchesPage);
 if (outcome.response) return outcome.response;
 const result = outcome.result;
 Astro.response.status = result.kind === "not-found" ? 404 : result.status;
-
-const NOTICE_TITLES = {
-  added: "Se agregó el partido",
-  saved: "Se guardaron los cambios del partido",
-  deleted: "Se borró el partido",
-  "result-saved": "Se guardó el resultado",
-  "result-last":
-    "Se guardó el resultado. No quedan partidos sin resultado en esta lista.",
-  "result-cleared": "Se borró el resultado",
-} as const;
 ---
 
 {
@@ -98,7 +93,7 @@ const NOTICE_TITLES = {
         {result.view.notice && (
           <Alert
             tone="success"
-            title={NOTICE_TITLES[result.view.notice]}
+            title={MATCH_NOTICE_TITLES[result.view.notice]}
             class="mt-6"
           >
             {result.view.moved?.map(note => (
@@ -123,15 +118,7 @@ const NOTICE_TITLES = {
           )}
 
           {result.view.list.groups.length === 0 ? (
-            <div class="mt-8">
-              <p class="text-lg">No hay partidos con esos filtros.</p>
-              <a
-                href={result.view.list.clearHref}
-                class="text-accent mt-2 inline-flex min-h-11 items-center text-lg font-semibold underline underline-offset-4"
-              >
-                Quitar los filtros
-              </a>
-            </div>
+            <EmptyFilters clearHref={result.view.list.clearHref} />
           ) : (
             <div data-match-list>
               {result.view.list.groups.map(group => (
@@ -151,7 +138,15 @@ const NOTICE_TITLES = {
               ))}
             </div>
           )}
-          {!result.view.lockNotice && <ResultDialog />}
+          {!result.view.lockNotice && (
+            <>
+              {/* The dialog shows it when its save empties the list. */}
+              <template data-empty-list>
+                <EmptyFilters clearHref={result.view.list.clearHref} />
+              </template>
+              <ResultDialog />
+            </>
+          )}
         </>
       )}
     </AdminLayout>

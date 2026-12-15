@@ -50,7 +50,7 @@ const back = view && "back" in view ? view.back : matchesPath(slug);
         autofocus
         class="mt-6"
       >
-        <p>{RESULT_FAILURES.load}</p>
+        <p data-refusal-message>{RESULT_FAILURES.load}</p>
         <Button href={Astro.url.pathname + Astro.url.search} class="mt-3">
           Volver a intentar
         </Button>
@@ -63,7 +63,7 @@ const back = view && "back" in view ? view.back : matchesPath(slug);
         autofocus
         class="mt-6"
       >
-        <p>{view.refused}</p>
+        <p data-refusal-message>{view.refused}</p>
         <Button href={view.back} class="mt-3">
           Volver a los partidos
         </Button>
