@@ -121,7 +121,8 @@ const listOf = (filters: string, matches = FIXTURE, record = tournament()) =>
     FAKE_CATEGORIES,
     FAKE_STAGES,
     readMatchFilters(new URLSearchParams(filters)),
-    ENABLED
+    ENABLED,
+    "2027-02-10T12:00"
   );
 
 function formOf(result: PageResult<MatchPageView>) {
@@ -200,16 +201,23 @@ describe("matchesList", () => {
     expect(list.groups[0].rows[0]).toMatchObject({
       anchor: "partido-2",
       where: "Tercera · Zona A",
-      sideA: "Ana Díaz / Beto Paz",
-      sideB: "Caro Sosa / Dani Gil",
+      category: "Tercera",
+      stage: "Zona A",
+      sides: [
+        { name: "Ana Díaz / Beto Paz", outcome: "won" },
+        { name: "Caro Sosa / Dani Gil", outcome: "lost" },
+      ],
       result: "12-8, 12-10",
       edit: { kind: "link", href: "/admin/torneos/t/partidos/2" },
     });
-    expect(list.groups[0].rows[1]).toMatchObject({
-      sideA: "A definir",
-      sideB: "A definir",
+    expect(list.groups[0].rows[1].sides.map(side => side.name)).toEqual([
+      "A definir",
+      "A definir",
+    ]);
+    expect(list.groups[1].rows[0]).toMatchObject({
+      where: "Cuarta · Semifinal",
+      stage: "Semifinal",
     });
-    expect(list.groups[1].rows[0].where).toBe("Cuarta · Semifinal");
   });
 
   it("offers the days and categories with matches, and the three states, all selected by default", () => {
@@ -340,6 +348,30 @@ describe("matchesPage", () => {
     expect(result.view.list.total).toBe(3);
     expect(store.calls).toEqual(["list t", "stages"]);
     expect(pairs.calls).toEqual(["categories"]);
+  });
+
+  it("flags Falta resultado by the injected clock, in Mendoza time, with no extra read", async () => {
+    const { store, options } = setup();
+
+    // 23:30 UTC on Saturday is 20:30 in Mendoza: the 20:00 match without a
+    // result is due, the 18:30 one has a result, Sunday's is still ahead.
+    const result = await matchesPage({
+      ...options(get("/admin/torneos/t/partidos")),
+      now: new Date("2027-02-13T23:30:00Z"),
+    });
+
+    if (result.kind !== "render" || "failure" in result.view)
+      throw new Error("expected the list");
+    expect(
+      result.view.list.groups.flatMap(g =>
+        g.rows.map(r => [r.id, r.missingResult])
+      )
+    ).toEqual([
+      [2, false],
+      [1, true],
+      [3, false],
+    ]);
+    expect(store.calls).toEqual(["list t", "stages"]);
   });
 
   it("says why a saved match shows without some filters", async () => {
@@ -1398,6 +1430,34 @@ describe("editMatchPage", () => {
 });
 
 describe("deleteMatchPage", () => {
+  it("shows the match's place, time and sides on the confirmation", async () => {
+    const { options } = setup([
+      storedMatch(1, {
+        scheduledAt: "2027-02-13T20:00",
+        sideA: ANA_BETO,
+        sideB: null,
+      }),
+    ]);
+
+    const result = await deleteMatchPage({
+      ...options(get("/admin/torneos/t/partidos/1/borrar"), "1"),
+      now: new Date("2027-02-13T23:30:00Z"),
+    });
+
+    if (result.kind !== "render" || !("match" in result.view))
+      throw new Error("expected the confirmation");
+    const { match } = result.view;
+    expect(match).toMatchObject({
+      where: "Tercera · Zona A",
+      time: "20:00",
+      missingResult: true,
+    });
+    expect(match.sides.map(side => side.name)).toEqual([
+      "Ana Díaz / Beto Paz",
+      "A definir",
+    ]);
+  });
+
   it("asks first, then deletes a match without a result and goes back to the filtered list", async () => {
     const { store, options } = setup();
     const path = "/admin/torneos/t/partidos/1/borrar?estado=sin-resultado";

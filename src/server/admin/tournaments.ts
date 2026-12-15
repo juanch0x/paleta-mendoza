@@ -122,6 +122,8 @@ export type TournamentPageOptions = {
   matches: MatchAdminRepository;
   /** Today in Mendoza (`YYYY-MM-DD`); tests fix it, else the clock's. */
   today?: string;
+  /** The current instant, for "Falta resultado"; tests fix it, else the clock's. */
+  now?: Date;
   log?: Logger;
 };
 
