@@ -15,21 +15,21 @@
 
 **Blocked by:** 23
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The admin loads 12-8 12-10 and the match shows the result; a third set is not asked for
-- [ ] After 12-8 8-12 the third set appears and is required; 7-5 is accepted
-- [ ] A set that does not end at its target (11-9), a tie, a third set after a 2-0, or a missing deciding set is refused with a plain message, and nothing is written
-- [ ] An incomplete result sent straight to the API is refused
-- [ ] A tournament with a non-default scoring validates against its own targets
-- [ ] 12-0 12-0 is accepted and counts as played; the note is saved with it
-- [ ] Two users open the same match; the second save shows the first one's result and the message, and overwrites nothing
-- [ ] Clearing a result returns the match to scheduled and keeps the match
-- [ ] After saving, the matches page opens with the same filters, at the next match without a result
-- [ ] With the filters Día = Sábado and Estado = Sin resultado, ten results in a row never leave that filtered list
-- [ ] `updated_by` holds the user who saved
-- [ ] Re-check that "has results" (`matches.sets IS NOT NULL`, used by the issue 21 scoring lock in `createD1TournamentAdminRepository` and `TournamentFacts.hasResults`) still matches how results are stored and cleared here; update both if a cleared or partial result is stored differently
-- [ ] Checked by hand on `astro dev` against local D1, on a phone-sized screen, including loading ten results in a row
+- [x] The admin loads 12-8 12-10 and the match shows the result; a third set is not asked for
+- [x] After 12-8 8-12 the third set appears and is required; 7-5 is accepted
+- [x] A set that does not end at its target (11-9), a tie, a third set after a 2-0, or a missing deciding set is refused with a plain message, and nothing is written
+- [x] An incomplete result sent straight to the API is refused
+- [x] A tournament with a non-default scoring validates against its own targets
+- [x] 12-0 12-0 is accepted and counts as played; the note is saved with it
+- [x] Two users open the same match; the second save shows the first one's result and the message, and overwrites nothing
+- [x] Clearing a result returns the match to scheduled and keeps the match
+- [x] After saving, the matches page opens with the same filters, at the next match without a result
+- [x] With the filters Día = Sábado and Estado = Sin resultado, ten results in a row never leave that filtered list
+- [x] `updated_by` holds the user who saved
+- [x] Re-check that "has results" (`matches.sets IS NOT NULL`, used by the issue 21 scoring lock in `createD1TournamentAdminRepository` and `TournamentFacts.hasResults`) still matches how results are stored and cleared here; update both if a cleared or partial result is stored differently
+- [x] Checked by hand on `astro dev` against local D1, on a phone-sized screen, including loading ten results in a row (checked by the owner on a phone on the Worker Preview instead)
 
 **Out of scope:**
 
@@ -61,3 +61,9 @@
   - **Dialog:** time limits (10 s load, 15 s save) with an `AbortController`; the whole send is wrapped so the form always comes back; failure messages by cause (expired session with a sign-in link, the refusal page's own message, our problem, the connection, a wait that ran out); late answers are ignored by a per-opening session counter; a second close before Back lands is ignored; the saved fragment's end marker (`data-fragment-end`); the list's empty state (`EmptyFilters.astro`, also drawn from a `<template>`) and the success notice on the dialog path; `CSS.escape` in selectors.
   - **Data:** the save's `UPDATE` pins the tournament's scoring; `facts` (no joins) replaces the full list read after a write, plus `get` for the dialog's card; corrupt stored sets read as no result with a log line; result-write logs carry tournament, match and error code.
   - **Tests:** the dialog's DOM test is order-independent (it asserts on `history.state`, and each test starts on a fresh base and list entry); verified with `--sequence.shuffle` on several seeds. `result-dialog-hooks.test.ts` checks every `data-` hook the DOM test and the dialog script use against the `.astro` sources.
+- 2026-12-15 (owner feedback after phone testing): the result form is a scoreboard, from the canvas prototype "R1 · Tablero". This supersedes "one line per set with both pair names" above.
+  - **Layout:** one row per pair, with each player on their own line. One column per set, headed "Set N" and the set's target ("a 12", "a 7"). The note is always visible, with no example text, and "Guardar" is full width. There is no "Cancelar".
+  - **Which sets can be typed in:** with JavaScript, set 2 is enabled after a valid set 1, and set 3 only at one set each. A disabled set that still holds games shows "no se va a guardar". Only the scoreboard scrolls sideways; the names stay fixed.
+  - **Focus:** it goes A1, B1, A2, B2… and moves on only from a field that was empty, once its value can't grow. A lone "1" waits in a set to 12. A correction never moves on. When there is a winner, the keyboard closes.
+  - **Values over the target:** they are refused while typing, with "El máximo en este set es N."
+- **2026-12-15, resolved:** the owner checked the scoreboard on a phone on the Worker Preview and approved it. Merged as PR #58 (ec6bbda).
