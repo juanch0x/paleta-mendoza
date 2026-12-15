@@ -148,7 +148,7 @@ describe("matchRow", () => {
     });
   });
 
-  it("names the card link by its time, badges, pairs and state, without the note", () => {
+  it("names the card link by its time, badges, pairs, state and note", () => {
     expect(
       rowOf({ zone: "A", sideA: LUCAS_TOMAS, sideB: MARTIN_PABLO }).label
     ).toBe(
@@ -158,7 +158,7 @@ describe("matchRow", () => {
       rowOf({ scheduledAt: null, zone: "A", sets: [[12, 3]], note: "W.O." })
         .label
     ).toBe(
-      "Editar partido sin hora, Cuarta, Zona A: A definir contra A definir. Resultado: 12-3."
+      "Editar partido sin hora, Cuarta, Zona A: A definir contra A definir. Resultado: 12-3. Nota: W.O."
     );
   });
 
@@ -231,7 +231,7 @@ describe("matchRow", () => {
       const html = String(spreadAttributes(cardAttributes(row)));
 
       expect(html).toContain(
-        'aria-label="Editar partido de las 09:00, Cuarta, Zona A: Ana &quot;La <Zurda>&quot; &amp; Beto contra A definir. Falta resultado."'
+        'aria-label="Editar partido de las 09:00, Cuarta, Zona A: Ana &quot;La <Zurda>&quot; &amp; Beto contra A definir. Falta resultado. Nota: Cambio: &quot;Ceci&quot; <por> Ana &amp; Beto"'
       );
       expect(html).not.toContain('"La');
     });

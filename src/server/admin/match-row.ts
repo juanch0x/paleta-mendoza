@@ -59,9 +59,9 @@ export type MatchRowModel = {
   note?: string;
   /**
    * The card link's accessible name: "Editar partido de las 09:00", then the
-   * badges, the pairs and the result (the link's name replaces its content
-   * for screen readers), so two matches at the same time read apart. The
-   * note is left out: it can be long.
+   * badges, the pairs, the result and the note (the link's name replaces
+   * its content for screen readers), so two matches at the same time read
+   * apart.
    */
   label: string;
   /** The card is a link only when `edit.kind` is `link`. */
@@ -164,6 +164,7 @@ export function matchRow(
     `Editar partido ${time ? `de las ${time}` : "sin hora"}, ${context.categoryName}, ${stage}:`,
     `${sides[0].name} contra ${sides[1].name}.`,
     status,
+    match.note ? `Nota: ${match.note}` : "",
   ]
     .filter(Boolean)
     .join(" ");
