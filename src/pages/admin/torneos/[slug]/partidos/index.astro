@@ -4,6 +4,7 @@ import Alert from "@/components/admin/Alert.astro";
 import Button from "@/components/admin/Button.astro";
 import MatchFilterBar from "@/components/admin/tournaments/MatchFilterBar.astro";
 import MatchRow from "@/components/admin/tournaments/MatchRow.astro";
+import ResultDialog from "@/components/admin/tournaments/ResultDialog.astro";
 import { matchesPage, MATCH_FAILURES } from "@/server/admin/tournament-matches";
 import { tournamentRoute } from "@/server/admin/tournament-route";
 import { TOURNAMENTS_PATH, tournamentPath } from "@/server/admin/tournaments";
@@ -15,7 +16,9 @@ import { TOURNAMENTS_PATH, tournamentPath } from "@/server/admin/tournaments";
 // live in the URL query, so they combine and work without JavaScript. The
 // button rule: a finished tournament gets one notice at the top and no edit
 // controls. Each match is a card (`MatchRow`), `#partido-<id>`, so a save
-// comes back to it.
+// comes back to it. A card leads to the match's result screen (issue 24);
+// with JavaScript that screen opens in a dialog over the list
+// (`ResultDialog`), and a save swaps in the server's new card.
 export const prerender = false;
 
 const slug = Astro.params.slug ?? "";
@@ -28,6 +31,10 @@ const NOTICE_TITLES = {
   added: "Se agregó el partido",
   saved: "Se guardaron los cambios del partido",
   deleted: "Se borró el partido",
+  "result-saved": "Se guardó el resultado",
+  "result-last":
+    "Se guardó el resultado. No quedan partidos sin resultado en esta lista.",
+  "result-cleared": "Se borró el resultado",
 } as const;
 ---
 
@@ -87,17 +94,19 @@ const NOTICE_TITLES = {
         </p>
       </Fragment>
 
-      {result.view.notice && (
-        <Alert
-          tone="success"
-          title={NOTICE_TITLES[result.view.notice]}
-          class="mt-6"
-        >
-          {result.view.moved?.map(note => (
-            <p>{note}</p>
-          ))}
-        </Alert>
-      )}
+      <div data-result-notices>
+        {result.view.notice && (
+          <Alert
+            tone="success"
+            title={NOTICE_TITLES[result.view.notice]}
+            class="mt-6"
+          >
+            {result.view.moved?.map(note => (
+              <p>{note}</p>
+            ))}
+          </Alert>
+        )}
+      </div>
 
       {result.view.lockNotice && (
         <Alert tone="warning" title={result.view.lockNotice} class="mt-6" />
@@ -124,19 +133,25 @@ const NOTICE_TITLES = {
               </a>
             </div>
           ) : (
-            result.view.list.groups.map(group => (
-              <section aria-labelledby={`dia-${group.key}`}>
-                <h2 id={`dia-${group.key}`} class="mt-8 text-2xl font-semibold">
-                  {group.heading}
-                </h2>
-                <ul class="mt-3 space-y-3">
-                  {group.rows.map(row => (
-                    <MatchRow row={row} />
-                  ))}
-                </ul>
-              </section>
-            ))
+            <div data-match-list>
+              {result.view.list.groups.map(group => (
+                <section aria-labelledby={`dia-${group.key}`}>
+                  <h2
+                    id={`dia-${group.key}`}
+                    class="mt-8 text-2xl font-semibold"
+                  >
+                    {group.heading}
+                  </h2>
+                  <ul class="mt-3 space-y-3">
+                    {group.rows.map(row => (
+                      <MatchRow row={row} />
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </div>
           )}
+          {!result.view.lockNotice && <ResultDialog />}
         </>
       )}
     </AdminLayout>
