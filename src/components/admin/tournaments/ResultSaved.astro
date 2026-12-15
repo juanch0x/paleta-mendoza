@@ -1,0 +1,54 @@
+---
+import Alert from "@/components/admin/Alert.astro";
+import type { ResultSavedView } from "@/server/admin/match-result";
+import DayChip from "./DayChip.astro";
+import MatchRow from "./MatchRow.astro";
+import MissingToggle from "./MissingToggle.astro";
+
+// The result screen's answer to the matches page's dialog after a save or a
+// clear (never shown on its own): the match's card as the list draws it
+// now, its day chip and the "Falta resultado" toggle as they are now, and
+// the notice for "no match left to load". The dialog (result-dialog.ts)
+// swaps each into the list by its `data-` hook. Server-rendered, so the
+// list never draws a result the server has not confirmed.
+
+export interface Props {
+  view: ResultSavedView;
+}
+
+const { view } = Astro.props;
+---
+
+<div
+  data-result-saved
+  data-outcome={view.outcome}
+  data-listed={String(view.listed)}
+  data-next={view.next === undefined ? undefined : String(view.next)}
+  data-list={view.list}
+>
+  {
+    view.card && (
+      <ul data-saved-card>
+        <MatchRow row={view.card} />
+      </ul>
+    )
+  }
+  {
+    view.chip && (
+      <ul data-saved-chip>
+        <DayChip chip={view.chip} />
+      </ul>
+    )
+  }
+  <div data-missing-slot>
+    {view.missing && <MissingToggle toggle={view.missing} />}
+  </div>
+  <div data-saved-notice>
+    <Alert
+      tone="success"
+      id="result-notice"
+      title="Se guardó el resultado. No quedan partidos sin resultado en esta lista."
+      class="mt-6"
+    />
+  </div>
+</div>

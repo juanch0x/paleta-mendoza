@@ -52,6 +52,7 @@ import {
   newMatchPage,
   type MatchesSummaryRow,
 } from "./tournament-matches";
+import { matchResultPage } from "./match-result";
 
 // Request handling for the tournament pages of the panel
 // (src/pages/admin/torneos/). Every handler first asks the permission helper
@@ -726,6 +727,7 @@ export const TOURNAMENT_ROUTE_HANDLERS = {
   "/admin/torneos/[slug]/partidos/nuevo": newMatchPage,
   "/admin/torneos/[slug]/partidos/[match]": editMatchPage,
   "/admin/torneos/[slug]/partidos/[match]/borrar": deleteMatchPage,
+  "/admin/torneos/[slug]/partidos/[match]/resultado": matchResultPage,
 } as const satisfies Record<
   string,
   (options: TournamentPageOptions) => Promise<PageResult<unknown>>

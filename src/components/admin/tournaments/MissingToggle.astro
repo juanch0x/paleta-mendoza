@@ -1,0 +1,28 @@
+---
+import type { MissingToggle } from "@/server/admin/tournament-matches";
+
+// The red-tinted "Falta resultado (N)" toggle link (`aria-current` and a
+// check mark when on). Drawn by MatchFilterBar, and again by the result
+// screen's answer to the dialog, which swaps it after a save.
+
+export interface Props {
+  toggle: MissingToggle;
+}
+
+const { toggle } = Astro.props;
+---
+
+<a
+  href={toggle.href}
+  aria-current={toggle.pressed ? "true" : undefined}
+  data-missing-toggle
+  class:list={[
+    "flex min-h-11 w-full items-center justify-center gap-1 rounded-lg border-2 px-2 text-center text-base leading-tight font-semibold no-underline",
+    toggle.pressed
+      ? "border-danger bg-danger text-background"
+      : "border-danger-border bg-danger-subtle text-danger",
+  ]}
+>
+  {toggle.pressed && <span aria-hidden="true">✓</span>}
+  {toggle.label}
+</a>

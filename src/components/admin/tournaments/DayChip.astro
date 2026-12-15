@@ -1,0 +1,48 @@
+---
+import type { DayChip } from "@/server/admin/tournament-matches";
+import { CHIP, IDLE_CHIP, SELECTED_CHIP } from "./day-chip-classes";
+
+// One day of the day strip ("Mié" over "7/10"), a link at least 44px tall.
+// A day with a match missing its result has red text and a red dot (not
+// color alone: its name says "falta cargar resultados"). Drawn by
+// MatchFilterBar, and again by the result screen's answer to the dialog,
+// which swaps this item (`data-day-item`) after a save.
+
+export interface Props {
+  chip: DayChip;
+}
+
+const { chip } = Astro.props;
+---
+
+<li class="flex" data-day-item={chip.day}>
+  <a
+    href={chip.href}
+    aria-label={chip.label}
+    aria-current={chip.selected ? "true" : undefined}
+    data-day-chip
+    data-today={chip.today ? "" : undefined}
+    class:list={[
+      CHIP,
+      "relative",
+      chip.selected
+        ? SELECTED_CHIP
+        : [IDLE_CHIP, chip.missingResult ? "text-danger" : "text-foreground"],
+    ]}
+  >
+    {
+      chip.missingResult && (
+        <span
+          aria-hidden="true"
+          data-missing-dot
+          class:list={[
+            "absolute top-1 right-1 size-2 rounded-full",
+            chip.selected ? "bg-background" : "bg-danger",
+          ]}
+        />
+      )
+    }
+    <span class="text-sm">{chip.weekday}</span>
+    <span class="text-base font-bold tabular-nums">{chip.date}</span>
+  </a>
+</li>
