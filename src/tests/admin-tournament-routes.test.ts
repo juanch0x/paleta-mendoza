@@ -94,6 +94,10 @@ function recordingRepositories() {
     create: record("create"),
     updateDetails: record("updateDetails"),
     updateScoring: record("updateScoring"),
+    inProgress: record("inProgress"),
+    start: record("start"),
+    finish: record("finish"),
+    returnToDraft: record("returnToDraft"),
   };
   const pairs: PairAdminRepository = {
     list: record("pairs.list"),
@@ -138,7 +142,7 @@ function recordingRepositories() {
 }
 
 describe("tournament routes", () => {
-  it("finds the tournament pages of issues 21 to 24", () => {
+  it("finds the tournament pages of issues 21 to 25", () => {
     expect(routes.map(r => r.route)).toEqual(
       expect.arrayContaining([
         "/admin/torneos",
@@ -154,6 +158,9 @@ describe("tournament routes", () => {
         "/admin/torneos/[slug]/partidos/[match]",
         "/admin/torneos/[slug]/partidos/[match]/borrar",
         "/admin/torneos/[slug]/partidos/[match]/resultado",
+        "/admin/torneos/[slug]/empezar",
+        "/admin/torneos/[slug]/terminar",
+        "/admin/torneos/[slug]/volver-a-borrador",
       ])
     );
   });

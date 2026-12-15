@@ -4,16 +4,24 @@ import { SCORING_MESSAGES } from "../../domain/tournament-scoring";
 import { TOURNAMENT_MESSAGES } from "../../domain/tournament-validation";
 import type {
   Club,
+  MatchAdminEntry,
+  PairAdminEntry,
   TournamentAdminRecord,
-  TournamentAdminRepository,
 } from "../../data/repositories/types";
-import { fakeMatches } from "../../tests/fake-matches";
-import { fakePairs } from "../../tests/fake-pairs";
+import { fakeMatches, storedMatch } from "../../tests/fake-matches";
+import { fakePairs, storedPair } from "../../tests/fake-pairs";
+import {
+  fakeTournaments,
+  tournamentRecord,
+  tournamentWrites,
+} from "../../tests/fake-tournaments";
 import { PERMISSION_REASONS } from "../access/permissions";
 import {
   editTournamentDetailsPage,
   editTournamentScoringPage,
   newTournamentPage,
+  RESULTS_CONFIRM_FIELDS,
+  RESULTS_WARNING,
   tournamentListPage,
   TOURNAMENT_FAILURES,
   tournamentPage,
@@ -42,80 +50,8 @@ const CLUBS: Club[] = [
   { id: "regatas", name: "Regatas", logoPath: "/r.png" },
 ];
 
-const record = (
-  slug: string,
-  overrides: Partial<TournamentAdminRecord> = {}
-): TournamentAdminRecord => ({
-  slug,
-  name: `Torneo ${slug}`,
-  clubId: "regatas",
-  clubName: "Regatas",
-  status: "draft",
-  scoring: { bestOf: 3, targets: [12, 12, 7] },
-  hasResults: false,
-  ...overrides,
-});
-
-/** An in-memory tournaments table that records writes and can fail. */
-function fakeTournaments(initial: TournamentAdminRecord[]) {
-  const rows = new Map(initial.map(row => [row.slug, { ...row }]));
-  const calls: string[] = [];
-  const state = { fails: false };
-  const guard = (call: string) => {
-    calls.push(call);
-    if (state.fails) throw new Error("D1_ERROR: network connection lost");
-  };
-  const repository: TournamentAdminRepository = {
-    async list() {
-      guard("list");
-      return [...rows.values()].reverse().map(row => ({
-        slug: row.slug,
-        name: row.name,
-        clubId: row.clubId,
-        clubName: row.clubName,
-        status: row.status,
-      }));
-    },
-    async slugs() {
-      guard("slugs");
-      return [...rows.keys()];
-    },
-    async get(slug) {
-      guard(`get ${slug}`);
-      return rows.get(slug);
-    },
-    async create(tournament) {
-      guard(`create ${tournament.slug}`);
-      if (rows.has(tournament.slug)) return "duplicate";
-      rows.set(tournament.slug, {
-        ...tournament,
-        clubName: CLUBS.find(c => c.id === tournament.clubId)!.name,
-        status: "draft",
-        hasResults: false,
-      });
-      return "created";
-    },
-    async updateDetails(tournament) {
-      guard(`updateDetails ${tournament.slug}`);
-      const row = rows.get(tournament.slug);
-      if (!row || row.status === "finished") return "not-editable";
-      rows.set(tournament.slug, { ...row, ...tournament });
-      return "updated";
-    },
-    async updateScoring(tournament) {
-      guard(`updateScoring ${tournament.slug}`);
-      const row = rows.get(tournament.slug);
-      if (!row || row.status !== "draft" || row.hasResults)
-        return "not-editable";
-      rows.set(tournament.slug, { ...row, scoring: tournament.scoring });
-      return "updated";
-    },
-  };
-  return { repository, rows, calls, state };
-}
-
-const writesIn = (calls: string[]) =>
-  calls.filter(call => /^(create|update)/.test(call));
+const record = tournamentRecord;
+const writesIn = tournamentWrites;
 
 const post = (path: string, fields: Record<string, string>) =>
   new Request(`${ORIGIN}${path}`, {
@@ -127,10 +63,16 @@ const get = (path: string) => new Request(`${ORIGIN}${path}`);
 const logs: string[] = [];
 const log = (message: string) => logs.push(message);
 
-function setup(initial: TournamentAdminRecord[] = []) {
-  const db = fakeTournaments(initial);
-  const pairs = fakePairs();
-  const matches = fakeMatches();
+function setup(
+  initial: TournamentAdminRecord[] = [],
+  fixture: { pairs?: PairAdminEntry[]; matches?: MatchAdminEntry[] } = {}
+) {
+  const db = fakeTournaments(
+    initial,
+    clubId => CLUBS.find(club => club.id === clubId)!.name
+  );
+  const pairs = fakePairs(fixture.pairs);
+  const matches = fakeMatches(fixture.matches);
   const clubCalls: string[] = [];
   const options = (
     overrides: Partial<TournamentPageOptions> & { request: Request }
@@ -449,9 +391,23 @@ describe("tournamentPage", () => {
     ]);
   });
 
+  it("keeps the scoring row editable in a draft with results (its page warns)", async () => {
+    const { options } = setup([record("t", { hasResults: true })]);
+
+    const result = await tournamentPage(
+      options({ request: get("/admin/torneos/t"), slug: "t" })
+    );
+
+    if (result.kind !== "render" || "failure" in result.view)
+      throw new Error("expected the screen");
+    expect(result.view.screen.rows[1].edit).toEqual({
+      kind: "link",
+      href: "/admin/torneos/t/puntuacion",
+    });
+  });
+
   it.each([
     [{ status: "in_progress" }, PERMISSION_REASONS.scoringNotDraft],
-    [{ hasResults: true }, PERMISSION_REASONS.scoringHasResults],
   ] as const)(
     "disables only the scoring row, with its reason under it (%o)",
     async (overrides, reason) => {
@@ -722,11 +678,6 @@ describe("editTournamentScoringPage", () => {
       PERMISSION_REASONS.scoringNotDraft,
     ],
     ["finished", { status: "finished" }, PERMISSION_REASONS.finished],
-    [
-      "a draft with results",
-      { hasResults: true },
-      PERMISSION_REASONS.scoringHasResults,
-    ],
   ] as const)(
     "refuses a direct POST for a tournament %s, writing nothing",
     async (_, overrides, reason) => {
@@ -747,6 +698,289 @@ describe("editTournamentScoringPage", () => {
       expect(writesIn(db.calls)).toEqual([]);
     }
   );
+});
+
+describe("editTournamentScoringPage in a draft with results (issue 25)", () => {
+  const withResults = () =>
+    setup([record("t", { hasResults: true })], {
+      matches: [
+        storedMatch(1, {
+          sets: [
+            [12, 3],
+            [12, 4],
+          ],
+        }),
+        storedMatch(2, {
+          sets: [
+            [12, 5],
+            [12, 6],
+          ],
+        }),
+        storedMatch(3),
+      ],
+    });
+  const changedScoring = {
+    bestOf: "1",
+    target1: "21",
+    target2: "",
+    target3: "",
+    target4: "",
+    target5: "",
+  };
+
+  it("warns on GET with the count of results a change deletes", async () => {
+    const { options } = withResults();
+
+    const result = await editTournamentScoringPage(
+      options({ request: get("/admin/torneos/t/puntuacion"), slug: "t" })
+    );
+
+    expect(result).toMatchObject({
+      kind: "render",
+      status: 200,
+      view: { results: { count: 2 } },
+    });
+    expect(RESULTS_WARNING.title(2)).toBe(
+      "Cambiar la puntuación borra los 2 resultados cargados de este torneo. No se puede deshacer."
+    );
+  });
+
+  it("shows no warning in a draft without results", async () => {
+    const { options, matches } = setup([record("t")]);
+
+    const result = await editTournamentScoringPage(
+      options({ request: get("/admin/torneos/t/puntuacion"), slug: "t" })
+    );
+
+    expect(result).toMatchObject({ kind: "render", status: 200 });
+    if (result.kind !== "render") throw new Error("expected the form");
+    expect(result.view).not.toHaveProperty("results");
+    // No count is read for a tournament without results.
+    expect(matches.calls).toEqual([]);
+  });
+
+  it("refuses a direct POST without the confirmation, writing nothing", async () => {
+    const { db, options } = withResults();
+
+    const result = await editTournamentScoringPage(
+      options({
+        request: post("/admin/torneos/t/puntuacion", changedScoring),
+        slug: "t",
+      })
+    );
+
+    expect(result).toMatchObject({
+      kind: "render",
+      status: 409,
+      view: {
+        results: { count: 2, problem: "missing" },
+        values: { bestOf: "1" },
+      },
+    });
+    expect(writesIn(db.calls)).toEqual([]);
+  });
+
+  it("refuses a confirmation for another count, writing nothing", async () => {
+    const { db, options } = withResults();
+
+    const result = await editTournamentScoringPage(
+      options({
+        request: post("/admin/torneos/t/puntuacion", {
+          ...changedScoring,
+          [RESULTS_CONFIRM_FIELDS.confirm]: "si",
+          [RESULTS_CONFIRM_FIELDS.count]: "1",
+        }),
+        slug: "t",
+      })
+    );
+
+    expect(result).toMatchObject({
+      status: 409,
+      view: { results: { count: 2, problem: "changed" } },
+    });
+    expect(writesIn(db.calls)).toEqual([]);
+  });
+
+  it("saves the scoring and deletes the results once confirmed", async () => {
+    const { db, options } = withResults();
+
+    const result = await editTournamentScoringPage(
+      options({
+        request: post("/admin/torneos/t/puntuacion", {
+          ...changedScoring,
+          [RESULTS_CONFIRM_FIELDS.confirm]: "si",
+          [RESULTS_CONFIRM_FIELDS.count]: "2",
+        }),
+        slug: "t",
+      })
+    );
+
+    expect(result).toEqual({
+      kind: "redirect",
+      location: "/admin/torneos/t?resultados-borrados=1",
+    });
+    expect(writesIn(db.calls)).toEqual(["updateScoring t (2 results, by u1)"]);
+    expect(db.rows.get("t")).toMatchObject({
+      scoring: { bestOf: 1, targets: [21] },
+      hasResults: false,
+    });
+  });
+
+  it("writes nothing, and deletes nothing, when the scoring is the same", async () => {
+    const { db, options } = withResults();
+
+    const result = await editTournamentScoringPage(
+      options({
+        request: post("/admin/torneos/t/puntuacion", federationFields),
+        slug: "t",
+      })
+    );
+
+    expect(result).toEqual({
+      kind: "redirect",
+      location: "/admin/torneos/t?puntuacion=1",
+    });
+    expect(writesIn(db.calls)).toEqual([]);
+  });
+
+  it("warns again with the new count when results changed before the write", async () => {
+    const { db, options, matches } = withResults();
+    db.state.answer = "not-editable";
+    // A third result lands between the check and the write.
+    db.state.meanwhile = () => {
+      matches.rows[2].sets = [
+        [12, 1],
+        [12, 2],
+      ];
+    };
+
+    const result = await editTournamentScoringPage(
+      options({
+        request: post("/admin/torneos/t/puntuacion", {
+          ...changedScoring,
+          [RESULTS_CONFIRM_FIELDS.confirm]: "si",
+          [RESULTS_CONFIRM_FIELDS.count]: "2",
+        }),
+        slug: "t",
+      })
+    );
+
+    expect(result).toMatchObject({
+      status: 409,
+      view: { results: { count: 3, problem: "changed" } },
+    });
+    expect(db.rows.get("t")?.scoring).toEqual({
+      bestOf: 3,
+      targets: [12, 12, 7],
+    });
+  });
+
+  it("refuses when the tournament started before the write", async () => {
+    const { db, options } = withResults();
+    db.state.answer = "not-editable";
+    db.state.meanwhile = () => {
+      db.rows.set("t", { ...db.rows.get("t")!, status: "in_progress" });
+    };
+
+    const result = await editTournamentScoringPage(
+      options({
+        request: post("/admin/torneos/t/puntuacion", {
+          ...changedScoring,
+          [RESULTS_CONFIRM_FIELDS.confirm]: "si",
+          [RESULTS_CONFIRM_FIELDS.count]: "2",
+        }),
+        slug: "t",
+      })
+    );
+
+    expect(result).toMatchObject({
+      status: 409,
+      view: { refused: PERMISSION_REASONS.scoringNotDraft },
+    });
+  });
+});
+
+describe("the Acciones del torneo block", () => {
+  const screenOf = async (
+    tournament: TournamentAdminRecord,
+    fixture: { pairs?: PairAdminEntry[]; matches?: MatchAdminEntry[] } = {}
+  ) => {
+    const { options } = setup([tournament], fixture);
+    const result = await tournamentPage(
+      options({ request: get("/admin/torneos/t"), slug: "t" })
+    );
+    if (result.kind !== "render" || "failure" in result.view)
+      throw new Error("expected the screen");
+    return result.view;
+  };
+  const ready = {
+    pairs: [storedPair(10, "ana-diaz", "beto-paz")],
+    matches: [storedMatch(1)],
+  };
+
+  it("offers Empezar on a draft with pairs and matches", async () => {
+    const view = await screenOf(record("t"), ready);
+
+    expect(view.lifecycle).toEqual([
+      {
+        transition: "start",
+        label: "Empezar torneo",
+        hint: "El torneo se ve en el sitio y la puntuación queda fija.",
+        href: "/admin/torneos/t/empezar",
+        state: { state: "enabled" },
+      },
+    ]);
+  });
+
+  it.each([
+    ["no pairs and no matches", {}, "Falta cargar parejas"],
+    ["no matches", { pairs: ready.pairs }, "Falta cargar partidos"],
+  ])(
+    "disables Empezar on a draft with %s, with the reason",
+    async (_, fixture, reason) => {
+      const view = await screenOf(record("t"), fixture);
+
+      expect(view.lifecycle.map(action => action.state)).toEqual([
+        { state: "disabled", reason },
+      ]);
+    }
+  );
+
+  it("offers Terminar and Pasar a borrador on a tournament in progress", async () => {
+    const view = await screenOf(record("t", { status: "in_progress" }), ready);
+
+    expect(
+      view.lifecycle.map(action => [action.label, action.href, action.state])
+    ).toEqual([
+      ["Terminar torneo", "/admin/torneos/t/terminar", { state: "enabled" }],
+      [
+        "Pasar a borrador",
+        "/admin/torneos/t/volver-a-borrador",
+        { state: "enabled" },
+      ],
+    ]);
+  });
+
+  it("has no block on a finished tournament: nothing reopens it", async () => {
+    const view = await screenOf(record("t", { status: "finished" }), ready);
+
+    expect(view.lifecycle).toEqual([]);
+  });
+
+  it.each([
+    ["empezado", "started"],
+    ["terminado", "finished"],
+    ["borrador", "returned"],
+    ["resultados-borrados", "scoring-cleared"],
+  ])("confirms ?%s=1 as the %s notice", async (key, notice) => {
+    const { options } = setup([record("t")]);
+
+    const result = await tournamentPage(
+      options({ request: get(`/admin/torneos/t?${key}=1`), slug: "t" })
+    );
+
+    expect(result).toMatchObject({ view: { notice } });
+  });
 });
 
 describe("every tournament page as an operator (until issue 26)", () => {

@@ -8,6 +8,7 @@ import {
   MAX_BEST_OF,
   scoringFormValues,
   validateScoring,
+  type TournamentScoring,
 } from "../../domain/tournament-scoring";
 import {
   TOURNAMENT_MESSAGES,
@@ -29,6 +30,7 @@ import {
   buttonState,
   can,
   type ButtonState,
+  type FixtureFacts,
   type MatchFacts,
   type PanelAction,
   type PanelRole,
@@ -53,6 +55,13 @@ import {
   type MatchesSummaryRow,
 } from "./tournament-matches";
 import { matchResultPage } from "./match-result";
+import {
+  finishTournamentPage,
+  lifecycleBlock,
+  returnToDraftPage,
+  startTournamentPage,
+  type LifecycleButton,
+} from "./tournament-lifecycle";
 
 // Request handling for the tournament pages of the panel
 // (src/pages/admin/torneos/). Every handler first asks the permission helper
@@ -147,7 +156,8 @@ export function permissionFor(
   panel: Panel | undefined,
   action: PanelAction,
   tournament?: TournamentAdminRecord,
-  match?: MatchFacts
+  match?: MatchFacts,
+  fixture?: FixtureFacts
 ): Permission {
   if (!panel) return { allowed: false, kind: "never", reason: "" };
   return can(panel.user, action, {
@@ -158,6 +168,7 @@ export function permissionFor(
       },
     }),
     ...(match && { match }),
+    ...(fixture && { fixture }),
   });
 }
 
@@ -385,18 +396,47 @@ export type TournamentView =
       categories: CategorySummaryRow[];
       /** The "Partidos" row: the counts, a link to the matches page (issue 23). */
       matches: MatchesSummaryRow;
-      /** The confirmation after a create or a save, if any. */
+      /**
+       * The "Acciones del torneo" block (issue 25): the status changes the
+       * user may make now or, disabled with the reason, could make. Empty
+       * means no block at all.
+       */
+      lifecycle: LifecycleButton[];
+      /** The confirmation after a create, a save or a status change. */
       notice?: TournamentNotice;
     }
   | { failure: "load" };
 
-export type TournamentNotice = "created" | "details" | "scoring";
+export type TournamentNotice =
+  | "created"
+  | "details"
+  | "scoring"
+  | "scoring-cleared"
+  | "started"
+  | "finished"
+  | "returned";
 
+/** The screen's query keys, each the notice it asks for. */
 const NOTICES = {
   creado: "created",
   guardado: "details",
+  "resultados-borrados": "scoring-cleared",
   puntuacion: "scoring",
-} as const;
+  empezado: "started",
+  terminado: "finished",
+  borrador: "returned",
+} as const satisfies Record<string, TournamentNotice>;
+
+/** The tournament screen with a notice, after a write. */
+export function tournamentNoticePath(
+  slug: string,
+  notice: TournamentNotice
+): string {
+  const key = (Object.keys(NOTICES) as (keyof typeof NOTICES)[]).find(
+    key => NOTICES[key] === notice
+  );
+  return `${tournamentPath(slug)}?${key}=1`;
+}
 
 /** The notice a screen URL asks for, if any. */
 function noticeOf(query: URLSearchParams): TournamentNotice | undefined {
@@ -525,6 +565,11 @@ export async function tournamentPage(
       screen: tournamentScreen(tournament, actionsFor(panel, tournament)),
       categories: categoriesSummary(tournament.slug, categories, counts),
       matches: matchesSummary(tournament.slug, matchCounts),
+      // From the counts already read: the block adds no read.
+      lifecycle: lifecycleBlock(panel, tournament, {
+        pairs: counts.reduce((sum, row) => sum + row.count, 0),
+        matches: matchCounts.total,
+      }),
       notice: noticeOf(new URL(options.request.url).searchParams),
     },
   };
@@ -545,9 +590,48 @@ export type EditView<Values> =
       errors: TournamentFieldError[];
       clubs: ClubOption[];
       failure?: "save" | "changed";
+      /**
+       * The scoring form of a draft with results (issue 25): how many
+       * results a save deletes, which the page warns about.
+       */
+      results?: ResultsWarning;
     }
   | { tournament: TournamentAdminRecord; refused: string }
   | { failure: "load" };
+
+/**
+ * The warning on the scoring form of a draft with results: a save deletes
+ * them all, so the admin must tick the confirmation. `missing`: a save
+ * came without it (or for another count); `changed`: the count changed
+ * since the form was drawn, so the admin confirms the new one.
+ */
+export type ResultsWarning = {
+  count: number;
+  problem?: "missing" | "changed";
+};
+
+/** The posted fields of the results confirmation on the scoring form. */
+export const RESULTS_CONFIRM_FIELDS = {
+  /** The checkbox, posted as `si` when ticked. */
+  confirm: "borrarResultados",
+  /** The count the warning showed, as a hidden field. */
+  count: "resultadosABorrar",
+} as const;
+
+export const RESULTS_WARNING = {
+  title: (count: number) =>
+    count === 1
+      ? "Cambiar la puntuación borra el resultado cargado de este torneo. No se puede deshacer."
+      : `Cambiar la puntuación borra los ${count} resultados cargados de este torneo. No se puede deshacer.`,
+  confirm: (count: number) =>
+    count === 1
+      ? "Sí, quiero borrar el resultado cargado"
+      : `Sí, quiero borrar los ${count} resultados cargados`,
+  missing:
+    "Para guardar, marcá la casilla que confirma que se borran los resultados.",
+  changed: (count: number) =>
+    `Mientras tanto cambiaron los resultados cargados: ahora ${count === 1 ? "hay 1" : `son ${count}`}. No se guardó nada: confirmá de nuevo.`,
+} as const;
 
 /** The common start of an edit page: permission, tournament, refusal. */
 async function startEdit(
@@ -660,9 +744,28 @@ export async function editTournamentDetailsPage(
 
 export type ScoringValues = { bestOf: string; targets: string[] };
 
+const sameScoring = (a: TournamentScoring, b: TournamentScoring) =>
+  a.bestOf === b.bestOf &&
+  a.targets.length === b.targets.length &&
+  a.targets.every((target, index) => target === b.targets[index]);
+
+/** How many results the tournament has: its matches with `sets`. */
+async function resultCount(
+  options: TournamentPageOptions,
+  slug: string
+): Promise<number> {
+  const counts = await options.matches.counts(slug);
+  return counts.total - counts.withoutResult;
+}
+
 /**
  * The scoring form of the tournament in the URL; on POST, validates and
- * saves it. Only a draft without results (`can`, and again in the write).
+ * saves it. Only a draft (`can`, and again in the write). In a draft with
+ * results (issue 25, replacing issue 21's "only without results"), the
+ * form warns that a save deletes them all, with their count, and a save
+ * needs the ticked confirmation for that same count: without it, or when
+ * the count changed meanwhile, nothing is written and the warning comes
+ * back. A save that keeps the stored scoring writes nothing.
  */
 export async function editTournamentScoringPage(
   options: TournamentPageOptions
@@ -671,6 +774,19 @@ export async function editTournamentScoringPage(
   const start = await startEdit(options, "edit-tournament-scoring");
   if (start.done) return start.done;
   const { tournament } = start;
+
+  // Only a tournament with results pays for the count.
+  let results = 0;
+  if (tournament.hasResults) {
+    try {
+      results = await resultCount(options, tournament.slug);
+    } catch (error) {
+      logFailure(log, "scoring (counting results)", error);
+      return { kind: "render", status: 503, view: { failure: "load" } };
+    }
+  }
+  const warning = (problem?: ResultsWarning["problem"], count = results) =>
+    count > 0 ? { results: { count, ...(problem && { problem }) } } : {};
 
   if (!isPost(request)) {
     return {
@@ -681,6 +797,7 @@ export async function editTournamentScoringPage(
         values: scoringFormValues(tournament.scoring ?? DEFAULT_SCORING),
         errors: [],
         clubs: [],
+        ...warning(),
       },
     };
   }
@@ -690,31 +807,71 @@ export async function editTournamentScoringPage(
   const render = (
     status: number,
     errors: TournamentFieldError[],
-    failure?: "save" | "changed"
+    extra: { failure?: "save" | "changed"; results?: ResultsWarning } = {}
   ): PageResult<EditView<ScoringValues>> => ({
     kind: "render",
     status,
-    view: { tournament, values, errors, clubs: [], failure },
+    view: { tournament, values, errors, clubs: [], ...warning(), ...extra },
   });
 
   const validation = validateScoring(values);
   if (!validation.ok) return render(422, validation.errors);
+  const saved = (notice: TournamentNotice): PageResult<never> => ({
+    kind: "redirect",
+    location: tournamentNoticePath(tournament.slug, notice),
+  });
+  // Nothing to change, so nothing is deleted either.
+  if (tournament.scoring && sameScoring(tournament.scoring, validation.value)) {
+    return saved("scoring");
+  }
+
+  if (results > 0) {
+    const confirmed =
+      field(RESULTS_CONFIRM_FIELDS.confirm) === "si" &&
+      field(RESULTS_CONFIRM_FIELDS.count) === String(results);
+    if (!confirmed) {
+      // A tick for another count is the count changing since the form.
+      const ticked = field(RESULTS_CONFIRM_FIELDS.confirm) === "si";
+      return render(409, [], warning(ticked ? "changed" : "missing"));
+    }
+  }
 
   let outcome: "updated" | "not-editable";
   try {
     outcome = await options.tournaments.updateScoring({
       slug: tournament.slug,
       scoring: validation.value,
+      expectedResults: results,
+      updatedBy: options.panel?.user.id ?? "",
     });
   } catch (error) {
     logFailure(log, "scoring", error);
-    return render(503, [], "save");
+    return render(503, [], { failure: "save" });
   }
-  if (outcome === "not-editable") return render(409, [], "changed");
-  return {
-    kind: "redirect",
-    location: `${tournamentPath(tournament.slug)}?puntuacion=1`,
-  };
+  if (outcome === "updated") {
+    return saved(results > 0 ? "scoring-cleared" : "scoring");
+  }
+
+  // Refused: the tournament left draft, or its results changed meanwhile.
+  const again = await startEdit(options, "edit-tournament-scoring");
+  if (again.done) return again.done;
+  let now: number;
+  try {
+    now = again.tournament.hasResults
+      ? await resultCount(options, tournament.slug)
+      : 0;
+  } catch (error) {
+    logFailure(log, "scoring (counting results)", error);
+    return render(503, [], { failure: "save" });
+  }
+  if (now !== results) {
+    return render(409, [], {
+      ...warning("changed", now),
+      // No results left: no warning, only that it changed.
+      ...(now === 0 && { results: undefined, failure: "changed" }),
+    });
+  }
+  return render(409, [], { failure: "changed" });
 }
 
 // ---------------------------------------------------------------- routes
@@ -731,6 +888,9 @@ export const TOURNAMENT_ROUTE_HANDLERS = {
   "/admin/torneos/[slug]": tournamentPage,
   "/admin/torneos/[slug]/editar": editTournamentDetailsPage,
   "/admin/torneos/[slug]/puntuacion": editTournamentScoringPage,
+  "/admin/torneos/[slug]/empezar": startTournamentPage,
+  "/admin/torneos/[slug]/terminar": finishTournamentPage,
+  "/admin/torneos/[slug]/volver-a-borrador": returnToDraftPage,
   "/admin/torneos/[slug]/[category]": tournamentCategoryPage,
   "/admin/torneos/[slug]/parejas/nueva": newPairPage,
   "/admin/torneos/[slug]/parejas/[pair]": editPairPage,

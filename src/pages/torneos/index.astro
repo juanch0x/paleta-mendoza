@@ -8,18 +8,18 @@ import { setPublicCache } from "@/server/public/cache";
 import { isUnavailable } from "@/server/public/pages";
 import { failedPage } from "@/server/public/responses";
 import { tournamentSources } from "@/server/public/tournament-sources";
-import { listFinishedTournaments } from "@/server/public/tournaments";
+import { listPublishedTournaments } from "@/server/public/tournaments";
 import { trailingSlashRedirect } from "@/server/public/urls";
 
-// Rendered on demand from D1: the finished tournaments, newest first. The
-// active-tournament card still reads the Sheets tournament configuration
-// until the live tournament moves to D1 (phase 4).
+// Rendered on demand from D1: the tournament in progress first (issue 25),
+// then the finished ones, newest first. The Sheets active-tournament card
+// still reads its configuration until the Sheets pages go (phase 6).
 export const prerender = false;
 
 const slashed = trailingSlashRedirect(Astro.url);
 if (slashed) return Astro.redirect(slashed, 301);
 
-const tournaments = await listFinishedTournaments(await tournamentSources());
+const tournaments = await listPublishedTournaments(await tournamentSources());
 if (isUnavailable(tournaments)) return failedPage();
 setPublicCache(Astro.response.headers);
 
@@ -81,7 +81,7 @@ const tournamentIsActive = hasActiveTournament();
                 class="pointer-events-none absolute -right-9 -bottom-12 size-52 object-contain opacity-10 sm:-right-5 sm:-bottom-16 sm:size-60"
               />
               <p class="text-accent relative text-xs font-semibold tracking-[0.18em] uppercase">
-                {torneo.fecha}
+                {torneo.inProgress ? "En curso" : torneo.fecha}
               </p>
               <div class="relative mt-2 flex min-h-32 flex-col justify-between gap-6 sm:flex-row sm:items-center sm:gap-8">
                 <div>
@@ -90,7 +90,7 @@ const tournamentIsActive = hasActiveTournament();
                   </h2>
                 </div>
                 <span class="text-accent shrink-0 font-semibold whitespace-nowrap">
-                  Ver resultados →
+                  {torneo.inProgress ? "Ver torneo →" : "Ver resultados →"}
                 </span>
               </div>
             </a>

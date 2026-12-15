@@ -12,9 +12,9 @@ const json = (body: unknown, status: number, cacheControl: string) =>
   });
 
 /**
- * The answer of `/api/torneos/<slug>.json`: the finished tournament's pairs
- * and matches with the public cache policy; a 404 for an unknown slug, a
- * draft or a tournament in progress; an uncached 500 with no detail when D1
+ * The answer of `/api/torneos/<slug>.json`: the pairs and matches of a
+ * finished tournament or of the one in progress, with the public cache
+ * policy; a 404 for an unknown slug or a draft; an uncached 500 with no detail when D1
  * fails.
  */
 export async function tournamentDataResponse(

@@ -9,6 +9,8 @@ import { tournamentRoute } from "@/server/admin/tournament-route";
 import {
   editTournamentScoringPage,
   editTournamentScoringPath,
+  RESULTS_CONFIRM_FIELDS,
+  RESULTS_WARNING,
   TOURNAMENT_FAILURES,
   TOURNAMENTS_PATH,
   tournamentPath,
@@ -16,10 +18,12 @@ import {
 
 // The scoring of a tournament. Rendered on demand behind src/middleware.ts
 // (session, role, and the same-origin rule for POST). The handler asks the
-// permission helper first: only the admin (until issue 26), only in draft
-// and, until issue 25, only while the tournament has no results; the write
-// checks the same in the database. Only POST writes, then goes back to the
-// tournament's screen.
+// permission helper first: only the admin (until issue 26), only in draft;
+// the write checks the same in the database. In a draft with results
+// (issue 25) a very visible warning says how many a save deletes, and the
+// save needs its checkbox ticked (checked again on the server, for the
+// same count). Only POST writes, then goes back to the tournament's
+// screen.
 export const prerender = false;
 
 const slug = Astro.params.slug ?? "";
@@ -91,6 +95,21 @@ const back =
           </Alert>
         )}
 
+        {view.results && (
+          <Alert
+            tone="danger"
+            id="results-warning"
+            title={RESULTS_WARNING.title(view.results.count)}
+            autofocus={!view.failure && errors.length === 0}
+            class="mt-6 border-4 text-xl"
+          >
+            <p>
+              Los partidos quedan sin resultado y hay que cargarlos de nuevo con
+              la puntuación nueva.
+            </p>
+          </Alert>
+        )}
+
         <ErrorSummary
           errors={errors.map(error => ({
             fieldId: fieldIds[error.field] ?? "field-targets",
@@ -100,6 +119,40 @@ const back =
 
         <form method="post" data-astro-reload novalidate class="mt-2">
           <ScoringFields values={view.values} errors={errors} />
+
+          {view.results && (
+            <div class="border-danger-border bg-danger-subtle mt-8 rounded-lg border-4 px-4 py-3">
+              <input
+                type="hidden"
+                name={RESULTS_CONFIRM_FIELDS.count}
+                value={String(view.results.count)}
+              />
+              {view.results.problem && (
+                <p
+                  id="results-confirm-error"
+                  class="text-danger mb-2 font-semibold"
+                >
+                  {view.results.problem === "changed"
+                    ? RESULTS_WARNING.changed(view.results.count)
+                    : RESULTS_WARNING.missing}
+                </p>
+              )}
+              <label class="flex min-h-11 cursor-pointer items-start gap-3 text-xl font-semibold">
+                <input
+                  type="checkbox"
+                  name={RESULTS_CONFIRM_FIELDS.confirm}
+                  value="si"
+                  required
+                  aria-describedby={
+                    view.results.problem ? "results-confirm-error" : undefined
+                  }
+                  aria-invalid={view.results.problem ? "true" : undefined}
+                  class="accent-danger mt-1 size-7 shrink-0"
+                />
+                <span>{RESULTS_WARNING.confirm(view.results.count)}</span>
+              </label>
+            </div>
+          )}
 
           <div class="mt-8 flex flex-col gap-3 sm:flex-row">
             <Button type="submit">Guardar puntuación</Button>

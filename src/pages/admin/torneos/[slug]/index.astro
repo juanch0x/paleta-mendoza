@@ -10,6 +10,7 @@ import {
   TOURNAMENTS_PATH,
   tournamentPage,
   tournamentPath,
+  type TournamentNotice,
 } from "@/server/admin/tournaments";
 
 // A tournament's screen. Rendered on demand behind src/middleware.ts; the
@@ -20,8 +21,11 @@ import {
 // the edits are on their own pages. Below the rows, a "Categorías" card
 // (issue 22): one row per category with its pair count, a link to the
 // category's page, which lists and edits its pairs. Then the "Partidos"
-// row (issue 23): two counts, a link to the matches page. Issues 25 and 26
-// add the "Acciones del torneo" block below.
+// row (issue 23): two counts, a link to the matches page. Last, the
+// "Acciones del torneo" block (issue 25): start, finish or back to draft,
+// each a link to its confirmation page; a disabled one shows its reason.
+// The block is drawn only when it has a button, so an operator (who can
+// never use it) gets no block and no hole. Issue 26 adds the operators.
 export const prerender = false;
 
 const slug = Astro.params.slug ?? "";
@@ -34,7 +38,11 @@ const NOTICE_TITLES = {
   created: "Se creó el torneo, en borrador",
   details: "Se guardaron el nombre y el club",
   scoring: "Se guardó la puntuación",
-} as const;
+  "scoring-cleared": "Se guardó la puntuación y se borraron los resultados",
+  started: "Empezó el torneo. Ya se ve en el sitio.",
+  finished: "Se terminó el torneo",
+  returned: "El torneo volvió a borrador. Ya no se ve en el sitio.",
+} as const satisfies Record<TournamentNotice, string>;
 ---
 
 {
@@ -157,7 +165,47 @@ const NOTICE_TITLES = {
         </li>
       </ul>
 
-      {/* Issues 25-26 ("Acciones del torneo") go here. */}
+      {result.view.lifecycle.length > 0 && (
+        <section class="mt-8" aria-labelledby="acciones-title">
+          <h2 id="acciones-title" class="text-2xl font-semibold">
+            Acciones del torneo
+          </h2>
+          <ul class="border-border divide-border mt-3 divide-y-2 rounded-lg border-2">
+            {result.view.lifecycle.map(action => (
+              <li class="px-4 py-3">
+                {action.state.state === "enabled" ? (
+                  <Button
+                    href={action.href}
+                    variant="secondary"
+                    class="w-full sm:w-auto"
+                  >
+                    {action.label}
+                  </Button>
+                ) : (
+                  <span
+                    role="link"
+                    aria-disabled="true"
+                    aria-describedby={`accion-${action.transition}-razon`}
+                    class="border-border text-foreground/50 inline-flex min-h-12 w-full cursor-not-allowed items-center justify-center rounded-lg border-2 px-6 py-2 text-lg font-semibold sm:w-auto"
+                  >
+                    {action.label}
+                  </span>
+                )}
+                {action.state.state === "disabled" ? (
+                  <p
+                    id={`accion-${action.transition}-razon`}
+                    class="text-foreground/75 mt-2 text-base"
+                  >
+                    {action.state.reason}
+                  </p>
+                ) : (
+                  <p class="text-foreground/75 mt-2 text-base">{action.hint}</p>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </AdminLayout>
   )
 }

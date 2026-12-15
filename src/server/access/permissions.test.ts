@@ -201,15 +201,22 @@ describe("can act on tournaments", () => {
     }
   );
 
-  it("lets the admin change the scoring of a draft without results", () => {
-    expect(
-      can(admin, { type: "edit-tournament-scoring" }, facts("draft"))
-    ).toEqual({ allowed: true });
-  });
+  it.each([false, true])(
+    "lets the admin change the scoring of a draft (results: %s; the page warns that they go)",
+    hasResults => {
+      expect(
+        can(
+          admin,
+          { type: "edit-tournament-scoring" },
+          facts("draft", hasResults)
+        )
+      ).toEqual({ allowed: true });
+    }
+  );
 
   it.each([
     ["in_progress", false, PERMISSION_REASONS.scoringNotDraft],
-    ["draft", true, PERMISSION_REASONS.scoringHasResults],
+    ["in_progress", true, PERMISSION_REASONS.scoringNotDraft],
     ["finished", false, PERMISSION_REASONS.finished],
   ] as const)(
     "disables a scoring change in %s (results: %s), with the reason",
@@ -300,6 +307,93 @@ describe("can act on tournaments", () => {
       reason: PERMISSION_REASONS.noPanel,
     });
   });
+});
+
+describe("can move a tournament through its lifecycle (issue 25)", () => {
+  const ready = { pairs: 4, matches: 6 };
+  const context = (
+    status: TournamentFacts["status"],
+    fixture?: PermissionContext["fixture"]
+  ): PermissionContext => ({
+    tournament: { status, hasResults: false },
+    ...(fixture && { fixture }),
+  });
+  const lifecycle = [
+    "start-tournament",
+    "finish-tournament",
+    "return-tournament-to-draft",
+  ] as const satisfies readonly PanelAction["type"][];
+
+  it.each([
+    ["start-tournament", "draft"],
+    ["finish-tournament", "in_progress"],
+    ["return-tournament-to-draft", "in_progress"],
+  ] as const)("lets the admin %s from %s", (type, status) => {
+    expect(can(admin, { type }, context(status, ready))).toEqual({
+      allowed: true,
+    });
+  });
+
+  it.each([
+    [{ pairs: 0, matches: 0 }, PERMISSION_REASONS.noPairs],
+    [{ pairs: 0, matches: 3 }, PERMISSION_REASONS.noPairs],
+    [{ pairs: 2, matches: 0 }, PERMISSION_REASONS.noMatches],
+    [undefined, PERMISSION_REASONS.unknownFixture],
+  ])(
+    "disables starting a draft with %o, with the reason",
+    (fixture, reason) => {
+      expect(
+        can(admin, { type: "start-tournament" }, context("draft", fixture))
+      ).toEqual({ allowed: false, kind: "not-now", reason });
+    }
+  );
+
+  it.each([
+    ["start-tournament", "in_progress", PERMISSION_REASONS.startNotDraft],
+    ["finish-tournament", "draft", PERMISSION_REASONS.notInProgress],
+    ["return-tournament-to-draft", "draft", PERMISSION_REASONS.notInProgress],
+  ] as const)(
+    "disables %s from %s, with the reason",
+    (type, status, reason) => {
+      expect(can(admin, { type }, context(status, ready))).toEqual({
+        allowed: false,
+        kind: "not-now",
+        reason,
+      });
+    }
+  );
+
+  it.each(lifecycle)(
+    "never moves a finished tournament: %s is refused with the finished lock",
+    type => {
+      expect(can(admin, { type }, context("finished", ready))).toEqual({
+        allowed: false,
+        kind: "not-now",
+        reason: PERMISSION_REASONS.finished,
+      });
+    }
+  );
+
+  it.each(lifecycle)("refuses %s without the tournament's facts", type => {
+    expect(can(admin, { type }, { fixture: ready })).toEqual({
+      allowed: false,
+      kind: "not-now",
+      reason: PERMISSION_REASONS.unknownTournament,
+    });
+  });
+
+  it.each(lifecycle)(
+    "never lets an operator %s, in any status (admin only, also after issue 26)",
+    type => {
+      for (const status of ["draft", "in_progress", "finished"] as const) {
+        expect(can(operator, { type }, context(status, ready))).toEqual({
+          allowed: false,
+          kind: "never",
+          reason: PERMISSION_REASONS.lifecycleAdminOnly,
+        });
+      }
+    }
+  );
 });
 
 describe("buttonState (the button rule)", () => {

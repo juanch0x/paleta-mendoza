@@ -211,8 +211,9 @@ export interface PublicPageReads {
 }
 
 /**
- * A finished tournament without its pairs and matches, as the `/torneos`
- * list and a tournament page's server shell show it.
+ * A public tournament (finished or in progress) without its pairs and
+ * matches, as the `/torneos` list and a tournament page's server shell
+ * show it.
  */
 export type TournamentSummary = {
   slug: string;
@@ -225,19 +226,26 @@ export type TournamentSummary = {
   clubId: ClubId;
   /** The host club's logo path. */
   clubLogo: string;
+  /** Being played now (`in_progress`); otherwise finished. */
+  inProgress: boolean;
 };
 
 /**
- * Finished tournaments read for one page: summaries without pairs or
- * matches, or a single whole tournament. Never a draft or a tournament in
- * progress.
+ * The public tournaments read for one page: the finished ones and the one
+ * in progress (issue 25), as summaries without pairs or matches, or a
+ * single whole tournament. Never a draft: it answers as unknown. Stats,
+ * profiles and annual tables read only finished tournaments, through the
+ * other repositories.
  */
-export interface FinishedTournamentRepository {
-  /** Every finished tournament, newest first by its first match. */
+export interface PublishedTournamentRepository {
+  /**
+   * Every public tournament: the one in progress first, then the finished
+   * ones newest first by their first match.
+   */
   summaries(): Promise<TournamentSummary[]>;
-  /** The summary of the finished tournament with this slug, or `undefined`. */
+  /** The summary of the public tournament with this slug, or `undefined`. */
   summary(slug: string): Promise<TournamentSummary | undefined>;
-  /** The finished tournament with this slug, or `undefined`. */
+  /** The public tournament with this slug, or `undefined`. */
   get(slug: string): Promise<ArchiveRecord | undefined>;
 }
 
@@ -289,13 +297,37 @@ export interface TournamentAdminRepository {
     clubId: string;
   }): Promise<"updated" | "not-editable">;
   /**
-   * Changes the scoring of a draft without results; `"not-editable"` when
-   * there is no such tournament.
+   * Changes the scoring of a draft and, in the same write, deletes every
+   * loaded result of it (sets cleared, matches back to scheduled, `version`
+   * bumped, `updated_by` stamped). Only while the tournament still has
+   * exactly `expectedResults` results, the count the admin confirmed;
+   * `"not-editable"` otherwise (not a draft, or the count changed).
    */
   updateScoring(tournament: {
     slug: string;
     scoring: TournamentScoring;
+    expectedResults: number;
+    updatedBy: string;
   }): Promise<"updated" | "not-editable">;
+  /** The tournament in progress (there is at most one), or `undefined`. */
+  inProgress(): Promise<{ slug: string; name: string } | undefined>;
+  /**
+   * `draft` to `in_progress`, while it has at least one pair and one match;
+   * `"not-startable"` otherwise, `"busy"` when another tournament is
+   * already in progress (the store's one-in-progress rule refused it).
+   */
+  start(slug: string): Promise<"started" | "not-startable" | "busy">;
+  /**
+   * `in_progress` to `finished`, clearing the delay and the notice, while
+   * every match has a result and every category (of its pairs or matches)
+   * has a final; `"not-finishable"` otherwise.
+   */
+  finish(slug: string): Promise<"finished" | "not-finishable">;
+  /**
+   * `in_progress` to `draft`, keeping every result; `"not-in-progress"`
+   * when it is not in progress.
+   */
+  returnToDraft(slug: string): Promise<"returned" | "not-in-progress">;
 }
 
 /** A player of a pair, as the admin's pairs list shows them. */

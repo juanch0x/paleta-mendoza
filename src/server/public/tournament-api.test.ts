@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
   ArchiveRecord,
-  FinishedTournamentRepository,
+  PublishedTournamentRepository,
 } from "../../data/repositories/types";
 import { tournamentDataResponse } from "./tournament-api";
 
@@ -39,8 +39,8 @@ const regatas = {
 } as unknown as ArchiveRecord;
 
 const repository = (
-  get: FinishedTournamentRepository["get"]
-): { tournaments: FinishedTournamentRepository } => ({
+  get: PublishedTournamentRepository["get"]
+): { tournaments: PublishedTournamentRepository } => ({
   tournaments: {
     summaries: async () => [],
     summary: async () => undefined,

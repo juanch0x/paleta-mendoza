@@ -17,11 +17,68 @@ export type FinishCheckMatch = {
   sets: readonly unknown[];
 };
 
-export type FinishCheckTournament = {
+export type FinishCheckTournament<
+  M extends FinishCheckMatch = FinishCheckMatch,
+> = {
   /** Pairs count too: a category with pairs but no matches has no final. */
   parejas?: readonly { categoria: string }[];
-  partidos: readonly FinishCheckMatch[];
+  partidos: readonly M[];
 };
+
+/**
+ * One reason a tournament cannot be finished, as data, so a screen can say
+ * it in its own words and link to the fix: a match with no result, a match
+ * whose result is not a complete one under the scoring, or a category
+ * without a final. Generic over the match, so a caller keeps its own facts
+ * (a time, the pairs) on each problem.
+ */
+export type FinishProblem<M extends FinishCheckMatch = FinishCheckMatch> =
+  | { kind: "no-result"; match: M }
+  | { kind: "invalid-result"; match: M }
+  | { kind: "no-final"; categoria: string };
+
+/**
+ * Every reason the tournament cannot be finished, in this order: the
+ * matches without a result, the matches with an invalid result, then the
+ * categories without a final. Empty when it can be finished.
+ */
+export function finishProblems<M extends FinishCheckMatch>(
+  tournament: FinishCheckTournament<M>,
+  scoringRule: ScoringRule
+): FinishProblem<M>[] {
+  const unscored = tournament.partidos.filter(
+    partido => partido.sets.length === 0
+  );
+  const invalid = tournament.partidos.filter(partido => {
+    const text = toScoreText(partido.sets);
+    return text === null || !parsesUnderRule(text, scoringRule);
+  });
+  return [
+    ...unscored.map(match => ({ kind: "no-result" as const, match })),
+    // A match with no sets is reported once, as without a result.
+    ...invalid
+      .filter(match => match.sets.length > 0)
+      .map(match => ({ kind: "invalid-result" as const, match })),
+    ...categoriesWithoutFinal(tournament).map(categoria => ({
+      kind: "no-final" as const,
+      categoria,
+    })),
+  ];
+}
+
+/** The categories, of the pairs or the matches, without a final match. */
+function categoriesWithoutFinal(tournament: FinishCheckTournament): string[] {
+  const categorias = new Set([
+    ...(tournament.parejas ?? []).map(pareja => pareja.categoria),
+    ...tournament.partidos.map(partido => partido.categoria),
+  ]);
+  const conFinal = new Set(
+    tournament.partidos
+      .filter(partido => partido.fase === "final")
+      .map(partido => partido.categoria)
+  );
+  return [...categorias].filter(categoria => !conFinal.has(categoria));
+}
 
 /** One problem per match with no sets at all. */
 export function unscoredMatchProblems(
@@ -56,18 +113,9 @@ export function invalidResultProblems(
 export function categoriesWithoutFinalProblems(
   tournament: FinishCheckTournament
 ): string[] {
-  const categorias = new Set([
-    ...(tournament.parejas ?? []).map(pareja => pareja.categoria),
-    ...tournament.partidos.map(partido => partido.categoria),
-  ]);
-  const conFinal = new Set(
-    tournament.partidos
-      .filter(partido => partido.fase === "final")
-      .map(partido => partido.categoria)
+  return categoriesWithoutFinal(tournament).map(
+    categoria => `la categoría ${categoria} no tiene final.`
   );
-  return [...categorias]
-    .filter(categoria => !conFinal.has(categoria))
-    .map(categoria => `la categoría ${categoria} no tiene final.`);
 }
 
 /** Every reason the tournament cannot be finished; empty when it can. */

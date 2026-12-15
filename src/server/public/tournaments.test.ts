@@ -17,7 +17,7 @@ import type {
 } from "../../data/repositories/types";
 import { createMigratedLocalD1 } from "../../tests/local-d1";
 import {
-  listFinishedTournaments,
+  listPublishedTournaments,
   listTournamentPaths,
   resolveTournamentData,
   resolveTournamentShell,
@@ -46,6 +46,7 @@ const summaryOf = (record: ArchiveRecord): TournamentSummary => ({
   hostClubName: record.hostClubName,
   clubId: record.clubId,
   clubLogo: record.clubLogo ?? "",
+  inProgress: false,
 });
 
 // In repository order: newest first.
@@ -62,9 +63,9 @@ const sources: TournamentSources = {
   },
 };
 
-describe("listFinishedTournaments", () => {
+describe("listPublishedTournaments", () => {
   it("lists the finished tournaments in repository order, newest first", async () => {
-    expect(await listFinishedTournaments(sources)).toEqual(summaries);
+    expect(await listPublishedTournaments(sources)).toEqual(summaries);
   });
 });
 
@@ -134,7 +135,7 @@ describe("when D1 fails", () => {
   afterEach(() => logged.mockRestore());
 
   it("the tournament list is unavailable", async () => {
-    expect(await listFinishedTournaments(failing)).toEqual(unavailable);
+    expect(await listPublishedTournaments(failing)).toEqual(unavailable);
   });
 
   it("a tournament page shell is unavailable, not a 404", async () => {
@@ -154,15 +155,16 @@ describe("when D1 fails", () => {
   });
 
   it("logs the error type only, never its message", async () => {
-    await listFinishedTournaments(failing);
+    await listPublishedTournaments(failing);
     expect(logged).toHaveBeenCalledWith(
       "Tournament page data failed to load (Error)."
     );
   });
 });
 
-// The pages read the D1 repository, which returns only finished tournaments:
-// a draft or a tournament in progress answers 404 like an unknown slug.
+// The pages read the D1 repository, which returns the finished tournaments
+// and the one in progress (issue 25): a draft answers 404 like an unknown
+// slug.
 describe("with the D1 repository", () => {
   let proxy: PlatformProxy<{ DB: D1Database }>;
   let d1: TournamentSources;
@@ -200,13 +202,45 @@ describe("with the D1 repository", () => {
     });
   });
 
-  it("answers not found for a tournament in progress", async () => {
-    expect(await resolveTournamentShell(d1, "apertura-regatas-2027")).toEqual({
-      kind: "not-found",
+  it("resolves the shell and the data of the tournament in progress", async () => {
+    expect(
+      await resolveTournamentShell(d1, "apertura-regatas-2027")
+    ).toMatchObject({
+      kind: "shell",
+      summary: { slug: "apertura-regatas-2027", inProgress: true },
     });
-    expect(await resolveTournamentData(d1, "apertura-regatas-2027")).toEqual({
-      kind: "not-found",
+    expect(
+      await resolveTournamentData(d1, "apertura-regatas-2027")
+    ).toMatchObject({
+      kind: "tournament",
+      tournament: { slug: "apertura-regatas-2027" },
     });
+  });
+
+  it("answers not found once the tournament in progress goes back to draft", async () => {
+    await proxy.env.DB.prepare(
+      "UPDATE tournaments SET status = 'draft' WHERE id = 2"
+    ).run();
+    try {
+      expect(await resolveTournamentShell(d1, "apertura-regatas-2027")).toEqual(
+        { kind: "not-found" }
+      );
+      expect(await resolveTournamentData(d1, "apertura-regatas-2027")).toEqual({
+        kind: "not-found",
+      });
+    } finally {
+      await proxy.env.DB.prepare(
+        "UPDATE tournaments SET status = 'in_progress' WHERE id = 2"
+      ).run();
+    }
+  });
+
+  it("keeps the tournament in progress out of the stats reads (list)", async () => {
+    const repository = createD1ArchivedTournamentRepository(proxy.env.DB);
+
+    expect((await repository.list()).map(t => t.slug)).toEqual([
+      "clausura-regatas-2026",
+    ]);
   });
 
   it("answers not found for a draft", async () => {
@@ -218,9 +252,16 @@ describe("with the D1 repository", () => {
     });
   });
 
-  it("lists only the finished tournament on /torneos and in the sitemap", async () => {
+  it("lists the tournament in progress first, then the finished one, on /torneos and in the sitemap", async () => {
+    expect(
+      (await listPublishedTournaments(d1)) as { slug: string }[]
+    ).toMatchObject([
+      { slug: "apertura-regatas-2027", inProgress: true },
+      { slug: "clausura-regatas-2026", inProgress: false },
+    ]);
     expect(await listTournamentPaths(d1)).toEqual([
       "/torneos/",
+      "/torneos/apertura-regatas-2027/",
       "/torneos/clausura-regatas-2026/",
     ]);
   });
