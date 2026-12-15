@@ -3,12 +3,7 @@ import Alert from "@/components/admin/Alert.astro";
 import ErrorSummary from "@/components/admin/ErrorSummary.astro";
 import TextField from "@/components/admin/TextField.astro";
 import { MATCH_NOTE_MAX_LENGTH } from "@/domain/match-validation";
-import {
-  disabledSetReason,
-  scoringHint,
-  setWinner,
-  walkoverText,
-} from "@/domain/result-entry";
+import { disabledSetReason, setWinner } from "@/domain/result-entry";
 import {
   MISSING_SIDES,
   NOTE_FIELD,
@@ -31,10 +26,12 @@ import { SEEN_FIELDS } from "@/server/admin/tournament-matches";
 // sans font, written once; one column per set ("Set 1", "Set 2", …) with a
 // 52px numeric input per side. Each column (`data-set-line`) holds side A's
 // input then side B's, so the DOM order is A1, B1, A2, B2, … even though it
-// reads as a grid. When the columns do not fit (large text, best of 5),
-// only the scoreboard scrolls sideways, with the names column fixed. The
-// errors and the scoring hint go once, under it. Every input is enabled;
-// with JavaScript only the sets that make sense take games (result-form.ts).
+// reads as a grid. Each column's header names its set and its target
+// ("Set 3" over "a 7"). When the columns do not fit (large text, best of
+// 5), only the scoreboard scrolls sideways, with the names column fixed.
+// The errors go once, under it. Every input is enabled; with JavaScript
+// only the sets that make sense take games, and no side can go over its
+// set's target (result-form.ts).
 
 type Screen = Extract<
   ResultPageView,
@@ -54,7 +51,7 @@ const editLink =
   "text-accent mt-4 inline-flex min-h-11 items-center text-base font-semibold underline underline-offset-4";
 const pill = "bg-muted rounded-full px-2 text-sm leading-6 whitespace-nowrap";
 /** One row of the scoreboard: the set header, then side A, then side B. */
-const rows = "grid grid-rows-[1.5rem_3.25rem_3.25rem] gap-y-2";
+const rows = "grid grid-rows-[2.5rem_3.25rem_3.25rem] gap-y-3";
 const games =
   "border-foreground/40 bg-background text-foreground size-13 rounded-lg border-2 text-center text-xl font-normal tabular-nums data-won:font-bold aria-[invalid=true]:border-danger";
 const rule =
@@ -257,7 +254,7 @@ const summary =
             value={String(view.seenSides[1])}
           />
 
-          <div class="mt-4 overflow-x-auto" data-scoreboard>
+          <div class="mt-6 overflow-x-auto" data-scoreboard>
             <div
               class="grid w-max min-w-full gap-x-2"
               style={`grid-template-columns: minmax(7.5rem, 1fr) repeat(${view.bestOf}, 3.25rem)`}
@@ -281,6 +278,7 @@ const summary =
                   ? setWinner(set, view.targets[index])
                   : undefined;
                 const last = index === view.values.length - 1;
+                const target = view.targets[index];
                 return (
                   <fieldset
                     id={setLineId(at)}
@@ -303,9 +301,14 @@ const summary =
                     )}
                     <span
                       aria-hidden="true"
-                      class="text-center text-sm font-semibold"
+                      class="flex flex-col items-center justify-end text-sm leading-tight font-semibold"
                     >
-                      Set {at}
+                      <span>Set {at}</span>
+                      {target !== undefined && (
+                        <span class="text-foreground/75 text-xs font-normal">
+                          a {target}
+                        </span>
+                      )}
                     </span>
                     {(["a", "b"] as const).map((side, sideIndex) => (
                       <input
@@ -318,7 +321,7 @@ const summary =
                         maxlength={3}
                         autocomplete="off"
                         enterkeyhint={last && side === "b" ? "done" : "next"}
-                        aria-label={`${view.sides[sideIndex]}, set ${at}`}
+                        aria-label={`${view.sides[sideIndex]}, set ${at}${target === undefined ? "" : ` (a ${target})`}`}
                         aria-invalid={errorOf(at) ? "true" : undefined}
                         data-games
                         data-won={winner === side ? "" : undefined}
@@ -350,25 +353,23 @@ const summary =
             aria-live="polite"
             class="mt-2 text-base font-semibold empty:mt-0"
           />
-          {rule && (
-            <p class="text-foreground/75 mt-2 text-base">{scoringHint(rule)}</p>
-          )}
 
-          <TextField
-            name={NOTE_FIELD}
-            label="Nota"
-            value={view.note}
-            hint={`Ej.: W.O. (se carga ${rule ? walkoverText(rule) : ""})`}
-            error={view.noteError}
-            maxlength={MATCH_NOTE_MAX_LENGTH}
-          />
+          <div class="pt-2">
+            <TextField
+              name={NOTE_FIELD}
+              label="Nota"
+              value={view.note}
+              error={view.noteError}
+              maxlength={MATCH_NOTE_MAX_LENGTH}
+            />
+          </div>
 
-          <div class="mt-6">
+          <div class="mt-8">
             <button
               type="submit"
               name={RESULT_ACTION_FIELD}
               value={RESULT_ACTIONS.save}
-              class={primary}
+              class:list={[primary, "w-full"]}
               data-busy-label="Guardando…"
             >
               Guardar

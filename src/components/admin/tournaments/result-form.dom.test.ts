@@ -27,7 +27,7 @@ function draw(
     `<input id="set${set}${side}" name="set${set}${side}" value="${value}"
       type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3"
       autocomplete="off" enterkeyhint="${last ? "done" : "next"}"
-      aria-label="${SIDES[side === "a" ? 0 : 1]}, set ${set}" data-games>`;
+      aria-label="${SIDES[side === "a" ? 0 : 1]}, set ${set} (a ${targets[set - 1]})" data-games>`;
   document.body.innerHTML = `
     <form data-result-form data-best-of="${bestOf}" data-targets="${targets.join(",")}">
       <div data-scoreboard>
@@ -39,7 +39,7 @@ function draw(
           <fieldset id="set-${set}" data-set-line="${set}" aria-describedby="set-${set}-error">
             <legend>Set ${set}</legend>
             ${set > 1 ? `<span id="set-${set}-reason" data-set-reason>${disabledSetReason(set, rule)}</span>` : ""}
-            <span aria-hidden="true">Set ${set}</span>
+            <span aria-hidden="true"><span>Set ${set}</span><span>a ${targets[set - 1]}</span></span>
             ${field(set, "a", a, false)}
             ${field(set, "b", b, last)}
           </fieldset>`;
@@ -206,6 +206,43 @@ describe("sets that will not be saved", () => {
 
     typeInto("set1a", "12");
     expect(skippedLine()).toBe("");
+  });
+});
+
+describe("games over the set's target", () => {
+  it("refuses a 13 in a set to 12, keeping the 1", () => {
+    typeInto("set1a", "13");
+    expect(input("set1a").value).toBe("1");
+    expect(document.activeElement).toBe(input("set1a"));
+  });
+
+  it("refuses an 8 in a set to 7, keeping what the field held", () => {
+    draw([
+      ["12", "8"],
+      ["8", "12"],
+      ["", ""],
+    ]);
+    typeInto("set3a", "8");
+    expect(input("set3a").value).toBe("");
+
+    typeInto("set3a", "5");
+    input("set3a").focus();
+    typeInto("set3a", "9");
+    expect(input("set3a").value).toBe("5");
+  });
+
+  it("rejects a pasted 15, and the field keeps its previous value", () => {
+    typeInto("set1a", "9");
+    pasteInto("set1a", "15");
+    expect(input("set1a").value).toBe("9");
+  });
+
+  it("still takes 12 and 10 in a set to 12", () => {
+    typeInto("set1a", "12");
+    expect(input("set1a").value).toBe("12");
+    typeInto("set1b", "10");
+    expect(input("set1b").value).toBe("10");
+    expect(enabled()).toEqual([true, true, false]);
   });
 });
 

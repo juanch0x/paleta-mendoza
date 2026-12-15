@@ -198,43 +198,26 @@ export function gamesComplete(
   return games === 0 || games * 10 > target;
 }
 
-/**
- * The scoring in one line: "Sets a 12 games.", or by set when the targets
- * differ: "Sets 1 y 2 a 12 games; set 3 a 7.".
- */
-export function scoringHint(rule: ScoringRule): string {
-  const targets = rule.tantos.slice(0, rule.mejorDe);
-  if (targets.every(target => target === targets[0]))
-    return `Sets a ${targets[0]} games.`;
-  const runs: { from: number; to: number; target: number }[] = [];
-  targets.forEach((target, index) => {
-    const last = runs[runs.length - 1];
-    if (last && last.target === target) last.to = index + 1;
-    else runs.push({ from: index + 1, to: index + 1, target });
-  });
-  const named = (run: (typeof runs)[number]) => {
-    if (run.from === run.to) return `set ${run.from}`;
-    const numbers = Array.from(
-      { length: run.to - run.from + 1 },
-      (_, index) => run.from + index
-    );
-    return `sets ${listed(numbers)}`;
-  };
-  const text = runs
-    .map((run, index) =>
-      index === 0
-        ? `${named(run)} a ${run.target} games`
-        : `${named(run)} a ${run.target}`
-    )
-    .join("; ");
-  return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
-}
-
 /** "2", "2 y 3", "2, 3 y 4". */
 const listed = (numbers: readonly number[]) =>
   numbers.length === 1
     ? String(numbers[0])
     : `${numbers.slice(0, -1).join(", ")} y ${numbers[numbers.length - 1]}`;
+
+/**
+ * Whether a side's games, as typed so far, stay within a set to `target`:
+ * a finished set ends exactly at its target (`isFinishedSet`), so a number
+ * above it can never be valid and the form refuses it as it is typed ("13"
+ * in a set to 12, "8" in a set to 7). Anything that is not a number yet
+ * (empty, letters) is left to the checks on "Guardar", and so is a set the
+ * scoring does not have. Pure.
+ */
+export function gamesFit(value: string, target: number | undefined): boolean {
+  if (target === undefined || !Number.isFinite(target)) return true;
+  const typed = value.trim();
+  if (!/^[0-9]+$/.test(typed)) return true;
+  return Number(typed) <= target;
+}
 
 /**
  * Why set `set` (1-based) takes no games yet, for screen readers: a set a
@@ -261,17 +244,6 @@ export function skippedSetsText(sets: readonly number[]): string {
   return sets.length === 1
     ? `El set ${sets[0]} no se va a guardar.`
     : `Los sets ${listed(sets)} no se van a guardar.`;
-}
-
-/**
- * A walkover as the form takes it, the maximum in each set needed:
- * "12-0 12-0".
- */
-export function walkoverText(rule: ScoringRule): string {
-  return rule.tantos
-    .slice(0, setsToWinOf(rule))
-    .map(target => `${target}-0`)
-    .join(" ");
 }
 
 /** A stored result as the form shows it: one line per set of the scoring. */

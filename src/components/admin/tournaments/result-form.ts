@@ -3,6 +3,7 @@ import {
   checkResult,
   enabledSets,
   gamesComplete,
+  gamesFit,
   setWinner,
   skippedSetsText,
   type ResultError,
@@ -25,6 +26,9 @@ import {
 //   a disabled set that still holds games is named in one polite line,
 //   "El set 3 no se va a guardar.", and kept as typed.
 // - A set's winner shows bold, as on the match card (`setWinner`).
+// - No side goes over its set's target (`gamesFit`): a keystroke or paste
+//   that would ("13" in a set to 12, "8" in a set to 7) is undone, and the
+//   field keeps what it held. The server still checks everything.
 // - Focus moves on by itself, to the first empty field in A1, B1, A2, …
 //   order, only when a field that was empty is complete and cannot grow
 //   (`gamesComplete`: "8" or "12" in a set to 12, never a lone "1");
@@ -201,25 +205,42 @@ export function enhanceResultForm(
   refreshSets(form);
   /** Whether each input was empty when the user went into it. */
   const startedEmpty = new WeakMap<HTMLInputElement, boolean>();
+  /** The last value of each input that fit its set's target. */
+  const accepted = new WeakMap<HTMLInputElement, string>();
 
   form.addEventListener("focusin", event => {
     if (!isGames(event.target)) return;
     const input = event.target;
     startedEmpty.set(input, input.value === "");
+    accepted.set(input, input.value);
     input.select();
   });
   form.addEventListener("input", event => {
-    const enabled = refreshSets(form);
     const line = (event.target as HTMLElement).closest<HTMLElement>(
       "[data-set-line]"
     );
     const index = line
       ? linesOf(form).indexOf(line as HTMLFieldSetElement)
       : -1;
+    const rule = ruleOf(form);
+    if (isGames(event.target)) {
+      const input = event.target;
+      if (!gamesFit(input.value, rule.tantos[index])) {
+        // Over the target: undo the keystroke or paste, caret where it was.
+        const caret =
+          (input.selectionStart ?? input.value.length) -
+          (input.value.length - (accepted.get(input) ?? "").length);
+        input.value = accepted.get(input) ?? "";
+        const at = Math.max(0, Math.min(caret, input.value.length));
+        input.setSelectionRange(at, at);
+        return;
+      }
+      accepted.set(input, input.value);
+    }
+    const enabled = refreshSets(form);
     if (index >= 0) setLineError(form, index + 1, undefined);
     if (!isGames(event.target)) return;
     const input = event.target;
-    const rule = ruleOf(form);
     // Still growing ("1" on the way to "10"): nothing moves yet, even if
     // the result already reads as a win (12-1).
     if (!gamesComplete(input.value.trim(), rule.tantos[index])) return;

@@ -9,10 +9,9 @@ import {
   disabledSetReason,
   enabledSets,
   gamesComplete,
-  scoringHint,
+  gamesFit,
   setWinner,
   skippedSetsText,
-  walkoverText,
   type SetInput,
 } from "./result-entry";
 
@@ -225,18 +224,25 @@ describe("gamesComplete", () => {
   });
 });
 
-describe("scoringHint and walkoverText", () => {
-  it("words the scoring once, by set only when the targets differ", () => {
-    expect(scoringHint({ mejorDe: 3, tantos: [12, 12, 12] })).toBe(
-      "Sets a 12 games."
-    );
-    expect(scoringHint(FEDERATION)).toMatch(/^Sets 1 y 2 a 12 games; set 3 a /);
-    expect(scoringHint({ mejorDe: 1, tantos: [9] })).toBe("Sets a 9 games.");
+describe("gamesFit", () => {
+  it("refuses a number above the set's target, which can never be valid", () => {
+    expect(gamesFit("13", 12)).toBe(false);
+    expect(gamesFit("19", 12)).toBe(false);
+    expect(gamesFit("8", 7)).toBe(false);
+    expect(gamesFit("015", 12)).toBe(false);
   });
 
-  it("writes a walkover as the maximum in each set needed", () => {
-    expect(walkoverText(FEDERATION)).toBe("12-0 12-0");
-    expect(walkoverText(BEST_OF_5)).toBe("6-0 6-0 6-0");
+  it("takes the target itself and anything below it", () => {
+    expect(gamesFit("12", 12)).toBe(true);
+    expect(gamesFit("10", 12)).toBe(true);
+    expect(gamesFit("0", 12)).toBe(true);
+    expect(gamesFit("7", 7)).toBe(true);
+  });
+
+  it("leaves empty fields, letters and a missing target to the checks on Guardar", () => {
+    expect(gamesFit("", 12)).toBe(true);
+    expect(gamesFit("ab", 12)).toBe(true);
+    expect(gamesFit("99", undefined)).toBe(true);
   });
 });
 
