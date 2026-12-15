@@ -1,6 +1,10 @@
 ---
 import PencilIcon from "@/components/admin/PencilIcon.astro";
-import type { MatchRowModel } from "@/server/admin/match-row";
+import {
+  cardAttributes,
+  cardReasonId,
+  type MatchRowModel,
+} from "@/server/admin/match-row";
 
 // One match of the matches list as a card (the owner's chosen prototype,
 // variant A; `matchRow` in src/server/admin/match-row.ts decides what it
@@ -24,7 +28,7 @@ export interface Props {
 const { row } = Astro.props;
 const isLink = row.edit.kind === "link";
 const Body = isLink ? "a" : "div";
-const reasonId = `row-reason-${row.anchor}`;
+const reasonId = cardReasonId(row);
 const pill = "rounded-full px-2 text-sm leading-6 whitespace-nowrap";
 ---
 
@@ -34,9 +38,7 @@ const pill = "rounded-full px-2 text-sm leading-6 whitespace-nowrap";
   data-match-row
 >
   <Body
-    {...row.edit.kind === "link"
-      ? { href: row.edit.href, "aria-label": row.label }
-      : {}}
+    {...cardAttributes(row)}
     class:list={[
       "block min-h-11 rounded-md px-3 py-3",
       isLink && "hover:bg-muted/40 text-foreground no-underline",

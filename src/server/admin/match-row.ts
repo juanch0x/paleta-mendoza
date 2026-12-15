@@ -1,4 +1,3 @@
-import { setsWon } from "../../domain/match-result";
 import { timeOf } from "../../domain/match-schedule";
 import { GROUP_STAGE } from "../../domain/match-validation";
 import type {
@@ -60,9 +59,9 @@ export type MatchRowModel = {
   note?: string;
   /**
    * The card link's accessible name: "Editar partido de las 09:00", then the
-   * badges, the pairs, the result and the note (the link's name replaces
-   * its content for screen readers), so two matches at the same time read
-   * apart.
+   * badges, the pairs and the result (the link's name replaces its content
+   * for screen readers), so two matches at the same time read apart. The
+   * note is left out: it can be long.
    */
   label: string;
   /** The card is a link only when `edit.kind` is `link`. */
@@ -99,23 +98,30 @@ export function matchWhere(
   return parts.join(" · ");
 }
 
+/** Whether the match has a result: at least one set (`[]` is none). */
+const hasResult = (match: Pick<MatchAdminEntry, "sets">) =>
+  (match.sets?.length ?? 0) > 0;
+
 /**
  * Whether a match should already have a result: none loaded and its time is
- * before `now`. A match with no time never is. Both times are Mendoza local
- * `YYYY-MM-DDTHH:MM`, so they compare as strings.
+ * before `now` (a match at exactly `now` is just starting). A match with no
+ * time never is. Both times are Mendoza local `YYYY-MM-DDTHH:MM`, so they
+ * compare as strings.
  */
 export const isMissingResult = (
   match: Pick<MatchAdminEntry, "scheduledAt" | "sets">,
   now: string
-) =>
-  match.sets === null && match.scheduledAt !== null && match.scheduledAt < now;
+) => !hasResult(match) && match.scheduledAt !== null && match.scheduledAt < now;
 
 function sidesOf(
   match: Pick<MatchAdminEntry, "sideA" | "sideB" | "sets">
 ): [MatchRowSide, MatchRowSide] {
   const sets = match.sets ?? [];
-  const [wonA, wonB] = setsWon(sets);
-  const decided = sets.length > 0 && wonA !== wonB;
+  const wonA = sets.filter(([a, b]) => a > b).length;
+  const wonB = sets.filter(([a, b]) => b > a).length;
+  // A tied set (only in bad stored data) or a level count crowns no one.
+  const tied = sets.some(([a, b]) => a === b);
+  const decided = sets.length > 0 && !tied && wonA !== wonB;
   const side = (
     entry: MatchAdminEntry["sideA"],
     index: 0 | 1,
@@ -147,7 +153,8 @@ export function matchRow(
   const stage = stageBadge(context.stage, match.zone);
   const sides = sidesOf(match);
   const missingResult = isMissingResult(match, context.now);
-  const result = match.sets ? resultText(match.sets) : undefined;
+  const result =
+    match.sets && hasResult(match) ? resultText(match.sets) : undefined;
   const status = result
     ? `Resultado: ${result}.`
     : missingResult
@@ -157,7 +164,6 @@ export function matchRow(
     `Editar partido ${time ? `de las ${time}` : "sin hora"}, ${context.categoryName}, ${stage}:`,
     `${sides[0].name} contra ${sides[1].name}.`,
     status,
-    match.note ? `Nota: ${match.note}` : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -176,4 +182,28 @@ export function matchRow(
     label,
     edit: context.edit,
   };
+}
+
+/** The id of a disabled card's reason, drawn under the card. */
+export const cardReasonId = (row: Pick<MatchRowModel, "anchor">) =>
+  `row-reason-${row.anchor}`;
+
+/**
+ * The attributes of the card's body. A link is named by the label. A
+ * disabled edit (a limit on this match only) is a group with the same name,
+ * described by the reason under it. Otherwise (a finished tournament) none.
+ * Astro escapes them when it spreads them.
+ */
+export function cardAttributes(
+  row: Pick<MatchRowModel, "anchor" | "label" | "edit">
+): Record<string, string> {
+  if (row.edit.kind === "link")
+    return { href: row.edit.href, "aria-label": row.label };
+  if (row.edit.kind === "disabled")
+    return {
+      role: "group",
+      "aria-label": row.label,
+      "aria-describedby": cardReasonId(row),
+    };
+  return {};
 }

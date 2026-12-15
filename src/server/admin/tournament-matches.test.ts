@@ -1430,6 +1430,34 @@ describe("editMatchPage", () => {
 });
 
 describe("deleteMatchPage", () => {
+  it("shows the match's place, time and sides on the confirmation", async () => {
+    const { options } = setup([
+      storedMatch(1, {
+        scheduledAt: "2027-02-13T20:00",
+        sideA: ANA_BETO,
+        sideB: null,
+      }),
+    ]);
+
+    const result = await deleteMatchPage({
+      ...options(get("/admin/torneos/t/partidos/1/borrar"), "1"),
+      now: new Date("2027-02-13T23:30:00Z"),
+    });
+
+    if (result.kind !== "render" || !("match" in result.view))
+      throw new Error("expected the confirmation");
+    const { match } = result.view;
+    expect(match).toMatchObject({
+      where: "Tercera · Zona A",
+      time: "20:00",
+      missingResult: true,
+    });
+    expect(match.sides.map(side => side.name)).toEqual([
+      "Ana Díaz / Beto Paz",
+      "A definir",
+    ]);
+  });
+
   it("asks first, then deletes a match without a result and goes back to the filtered list", async () => {
     const { store, options } = setup();
     const path = "/admin/torneos/t/partidos/1/borrar?estado=sin-resultado";
