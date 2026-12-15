@@ -107,6 +107,12 @@ export const NOTE_FIELD = "note";
 /** The field of one side's games in set `index` (0-based): `set1a`. */
 export const setFieldName = (index: number, side: "a" | "b") =>
   `set${index + 1}${side}`;
+/**
+ * The hidden fields with the pair ids the form saw on each side: a retry
+ * counts as already done only while the match still has those pairs.
+ */
+export const SEEN_SIDE_FIELDS = { a: "seenSideA", b: "seenSideB" } as const;
+
 /** The id of a set's line, for the error summary and `aria-describedby`. */
 export const setLineId = (set: number) => `set-${set}`;
 
@@ -139,6 +145,8 @@ type ResultScreen = {
   edit: string;
   /** "Cancelar": the list with the same filters, at this match. */
   back: string;
+  /** The pair ids on side A and B (0: empty), posted back as seen. */
+  seenSides: [number, number];
   /** This screen with the filters: the form's action. */
   action: string;
 };
@@ -250,6 +258,8 @@ type ResultPost = {
   values: SetInput[];
   note: string;
   seen: MatchSeen | undefined;
+  /** The pair ids the form saw (`undefined`: not posted). */
+  sides: [number, number] | undefined;
 };
 
 async function readResultPost(
@@ -260,6 +270,8 @@ async function readResultPost(
   const whole = /^[0-9]{1,9}$/;
   const version = field(SEEN_FIELDS.version);
   const number = field(SEEN_FIELDS.number);
+  const sideA = field(SEEN_SIDE_FIELDS.a);
+  const sideB = field(SEEN_SIDE_FIELDS.b);
   const action = field(RESULT_ACTION_FIELD);
   return {
     action:
@@ -278,6 +290,10 @@ async function readResultPost(
             updatedAt: field(SEEN_FIELDS.updatedAt),
             number: Number(number),
           }
+        : undefined,
+    sides:
+      whole.test(sideA) && whole.test(sideB)
+        ? [Number(sideA), Number(sideB)]
         : undefined,
   };
 }
@@ -382,6 +398,7 @@ export async function matchResultPage(
       sides: [stored.sideA?.name ?? A_DEFINIR, stored.sideB?.name ?? A_DEFINIR],
       edit: editMatchPath(slug, stored.id, filters),
       back: `${matchesPath(slug, filters)}#${matchAnchor(stored.id)}`,
+      seenSides: [stored.sideA?.pairId ?? 0, stored.sideB?.pairId ?? 0],
       action: resultPath(slug, stored.id, filters),
     };
   };
@@ -426,6 +443,45 @@ export async function matchResultPage(
   const updatedBy = panel?.user.id ?? "";
 
   /**
+   * Whether `now` is still the match the form was for: both pairs set, and
+   * the very pairs the form saw. Only then may a stored result that equals
+   * the posted one count as this request's success (`already`); a replaced
+   * or emptied side is a different match, shown as a conflict.
+   */
+  const sameSides = (now: MatchResultEntry) =>
+    posted.sides !== undefined &&
+    now.sideA !== null &&
+    now.sideB !== null &&
+    now.sideA.pairId === posted.sides[0] &&
+    now.sideB.pairId === posted.sides[1];
+
+  /** The refusal when the tournament no longer takes results, if so. */
+  const lockedNow = async (): Promise<
+    PageResult<ResultPageView> | undefined
+  > => {
+    let fresh: TournamentAdminRecord | undefined;
+    try {
+      fresh = await options.tournaments.get(slug);
+    } catch (error) {
+      failed("result (reading the tournament again)", error);
+      return { kind: "render", status: 503, view: { failure: "load" } };
+    }
+    if (!fresh) return { kind: "not-found" };
+    const allowed = permissionFor(panel, { type: "enter-result" }, fresh);
+    if (allowed.allowed) return undefined;
+    if (allowed.kind === "never") return { kind: "forbidden" };
+    return {
+      kind: "render",
+      status: 409,
+      view: {
+        tournament: fresh,
+        refused: allowed.reason,
+        back: matchesPath(slug, filters),
+      },
+    };
+  };
+
+  /**
    * After a write the store refused: what is stored now, as a conflict, or
    * the same success as a fresh write when it already is what was asked
    * (`already`: a retry whose first answer was lost).
@@ -444,7 +500,13 @@ export async function matchResultPage(
     }
     if (!now) return { kind: "not-found" };
     const outcome = already(now);
-    if (outcome) return done(outcome);
+    if (outcome) {
+      // The store refused, so the tournament may have been finished since
+      // this request checked it: read it again before calling it done.
+      const lock = await lockedNow();
+      if (lock) return lock;
+      return done(outcome);
+    }
     if (now.sideA === null || now.sideB === null)
       return {
         kind: "render",
@@ -566,7 +628,7 @@ export async function matchResultPage(
     };
     // No result left (a retry, or someone cleared it): already done.
     const cleared = (now: MatchResultEntry) =>
-      now.sets?.length ? undefined : ("cleared" as const);
+      now.sets?.length || !sameSides(now) ? undefined : ("cleared" as const);
     if (cleared(match)) return done("cleared");
     if (!posted.seen || !sameSeen(posted.seen, match))
       return refusedNow(stored, cleared, "clearConflict");
@@ -610,6 +672,7 @@ export async function matchResultPage(
   // Exactly what was posted is stored already (a retry of a save whose
   // answer was lost): the same success as a fresh save.
   const saved = (now: MatchResultEntry) =>
+    sameSides(now) &&
     check.ok &&
     !noteError &&
     sameSets(now.sets, check.sets) &&

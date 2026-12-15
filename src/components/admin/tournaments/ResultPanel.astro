@@ -8,6 +8,7 @@ import {
   NOTE_FIELD,
   RESULT_ACTION_FIELD,
   RESULT_ACTIONS,
+  SEEN_SIDE_FIELDS,
   RESULT_FAILURES,
   setFieldName,
   setLineId,
@@ -132,6 +133,16 @@ const summary =
             name={SEEN_FIELDS.number}
             value={String(view.seen.number)}
           />
+          <input
+            type="hidden"
+            name={SEEN_SIDE_FIELDS.a}
+            value={String(view.seenSides[0])}
+          />
+          <input
+            type="hidden"
+            name={SEEN_SIDE_FIELDS.b}
+            value={String(view.seenSides[1])}
+          />
           <div class="flex flex-col gap-3 sm:flex-row">
             <button
               type="submit"
@@ -211,6 +222,16 @@ const summary =
             type="hidden"
             name={SEEN_FIELDS.number}
             value={String(view.seen.number)}
+          />
+          <input
+            type="hidden"
+            name={SEEN_SIDE_FIELDS.a}
+            value={String(view.seenSides[0])}
+          />
+          <input
+            type="hidden"
+            name={SEEN_SIDE_FIELDS.b}
+            value={String(view.seenSides[1])}
           />
 
           {view.values.map((set, index) => {

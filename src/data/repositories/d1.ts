@@ -471,6 +471,9 @@ export function createD1PairAdminRepository(
  * into `"conflict"`, and so does a time another match of the tournament
  * took meanwhile (`timeFree`).
  */
+/** How many match ids one "unreadable sets" log line names at most. */
+const UNREADABLE_IDS_LOGGED = 10;
+
 export function createD1MatchAdminRepository(
   database: D1Database,
   // eslint-disable-next-line no-console -- server log, read in Workers Logs
@@ -560,11 +563,13 @@ export function createD1MatchAdminRepository(
   /**
    * A match's stored sets. Scores stored as text ("6") are read as numbers,
    * as elsewhere. A row that is not a list of pairs reads as no result (the
-   * screen can then write a good one) and is logged by match id only.
+   * screen can then write a good one); its id goes in `unreadable`, which
+   * the read logs once ({@link logUnreadable}).
    */
   const setsOf = (
     id: number,
-    stored: string | null
+    stored: string | null,
+    unreadable: number[]
   ): [number, number][] | null => {
     if (stored === null) return null;
     try {
@@ -579,10 +584,22 @@ export function createD1MatchAdminRepository(
         if (read.flat().every(Number.isFinite)) return read;
       }
     } catch {
-      // Logged below.
+      // Counted below.
     }
-    log(`Matches admin: match ${id} has unreadable sets, read as no result`);
+    unreadable.push(id);
     return null;
+  };
+  /** One line per read: how many matches had unreadable sets, and which. */
+  const logUnreadable = (unreadable: readonly number[]) => {
+    if (!unreadable.length) return;
+    const shown = [...unreadable]
+      .sort((a, b) => a - b)
+      .slice(0, UNREADABLE_IDS_LOGGED)
+      .join(", ");
+    const more = unreadable.length > UNREADABLE_IDS_LOGGED ? ", …" : "";
+    log(
+      `Matches admin: ${unreadable.length} match(es) with unreadable sets, read as no result (ids ${shown}${more})`
+    );
   };
 
   /** The columns of a match as the admin reads it, with its side names. */
@@ -599,7 +616,7 @@ export function createD1MatchAdminRepository(
     LEFT JOIN pairs AS pb ON pb.id = m.side_b_pair_id
     LEFT JOIN players AS b1 ON b1.id = pb.player_1_id
     LEFT JOIN players AS b2 ON b2.id = pb.player_2_id`;
-  const entryOf = (row: ListRow) => ({
+  const entryOf = (row: ListRow, unreadable: number[]) => ({
     id: row.id,
     number: row.number,
     categoryId: row.categoryId,
@@ -609,7 +626,7 @@ export function createD1MatchAdminRepository(
     note: row.note,
     sideA: side(row.sideAId, row.sideAName),
     sideB: side(row.sideBId, row.sideBName),
-    sets: setsOf(row.id, row.sets),
+    sets: setsOf(row.id, row.sets, unreadable),
     version: row.version,
     updatedAt: row.updatedAt,
   });
@@ -622,7 +639,10 @@ export function createD1MatchAdminRepository(
         ${entryJoins}
         WHERE t.slug = ${tournamentSlug}
         ORDER BY m.scheduled_at IS NULL, m.scheduled_at, m.number`);
-      return rows.map(entryOf);
+      const unreadable: number[] = [];
+      const entries = rows.map(row => entryOf(row, unreadable));
+      logUnreadable(unreadable);
+      return entries;
     },
     async get(tournamentSlug, id) {
       const [row] = await db.all<
@@ -634,17 +654,16 @@ export function createD1MatchAdminRepository(
         JOIN categories AS c ON c.id = m.category_id
         JOIN stages AS s ON s.id = m.stage_id
         WHERE t.slug = ${tournamentSlug} AND m.id = ${id}`);
-      return row
-        ? {
-            ...entryOf(row),
-            categoryName: row.categoryName,
-            stageName: row.stageName,
-          }
-        : undefined;
+      if (!row) return undefined;
+      const unreadable: number[] = [];
+      const entry = {
+        ...entryOf(row, unreadable),
+        categoryName: row.categoryName,
+        stageName: row.stageName,
+      };
+      logUnreadable(unreadable);
+      return entry;
     },
-    // A result write is one conditional statement, guarded as the match
-    // edits are (`guard`: a reused id never takes a result meant for the
-    // deleted match), and it stamps `updated_at` with the same clock.
     async facts(tournamentSlug) {
       const rows = await db.all<{
         id: number;
@@ -660,15 +679,21 @@ export function createD1MatchAdminRepository(
         FROM matches AS m
         JOIN tournaments AS t ON t.id = m.tournament_id
         WHERE t.slug = ${tournamentSlug}`);
-      return rows.map(row => ({
+      const unreadable: number[] = [];
+      const facts = rows.map(row => ({
         id: row.id,
         number: row.number,
         categoryId: row.categoryId,
         scheduledAt: row.scheduledAt,
-        sets: setsOf(row.id, row.sets),
+        sets: setsOf(row.id, row.sets, unreadable),
         ready: Boolean(row.ready),
       }));
+      logUnreadable(unreadable);
+      return facts;
     },
+    // A result write is one conditional statement, guarded as the match
+    // edits are (`guard`: a reused id never takes a result meant for the
+    // deleted match), and it stamps `updated_at` with the same clock.
     async saveResult(result) {
       // The scoring compared as JSON values (`bestOf` and the targets), so
       // the stored text's spacing or key order never matters.

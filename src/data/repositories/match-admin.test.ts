@@ -669,7 +669,7 @@ describe("D1 MatchAdminRepository", () => {
       ]);
     });
 
-    it("reads a corrupt stored result as no result, and logs only the match id", async () => {
+    it("reads a corrupt stored result as no result, logging once per read with the count and ids only", async () => {
       const logs: string[] = [];
       const logged = createD1MatchAdminRepository(proxy.env.DB, message =>
         logs.push(message)
@@ -678,15 +678,42 @@ describe("D1 MatchAdminRepository", () => {
       await proxy.env.DB.prepare(
         "UPDATE matches SET sets = '[12,8]' WHERE id = 11"
       ).run();
-      expect((await logged.get("borrador", 11))?.sets).toBeNull();
       await proxy.env.DB.prepare(
-        `UPDATE matches SET sets = '[[12,8,1]]' WHERE id = 11`
+        "UPDATE matches SET sets = '[[12,8,1]]' WHERE id = 10"
       ).run();
+
+      expect((await logged.get("borrador", 11))?.sets).toBeNull();
       const listed = await logged.list("borrador");
-      expect(listed.find(m => m.id === 11)?.sets).toBeNull();
+      expect(listed.filter(m => m.sets === null).map(m => m.id)).toEqual([
+        11, 10, 12,
+      ]);
+      await logged.facts("borrador");
+
       expect(logs).toEqual([
-        "Matches admin: match 11 has unreadable sets, read as no result",
-        "Matches admin: match 11 has unreadable sets, read as no result",
+        "Matches admin: 1 match(es) with unreadable sets, read as no result (ids 11)",
+        "Matches admin: 2 match(es) with unreadable sets, read as no result (ids 10, 11)",
+        "Matches admin: 2 match(es) with unreadable sets, read as no result (ids 10, 11)",
+      ]);
+    });
+
+    it("names at most ten unreadable matches in its one log line", async () => {
+      const logs: string[] = [];
+      const logged = createD1MatchAdminRepository(proxy.env.DB, message =>
+        logs.push(message)
+      );
+      const ids = Array.from({ length: 12 }, (_, index) => 100 + index);
+      await proxy.env.DB.prepare(
+        `INSERT INTO matches (id, tournament_id, category_id, stage_id, zone, number, side_a_pair_id, side_b_pair_id, sets) VALUES ${ids
+          .map(
+            id => `(${id}, 1, 'tercera', 'grupo', 'A', ${id}, 10, 20, '[1]')`
+          )
+          .join(", ")}`
+      ).run();
+
+      await logged.facts("borrador");
+
+      expect(logs).toEqual([
+        "Matches admin: 12 match(es) with unreadable sets, read as no result (ids 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, …)",
       ]);
     });
   });

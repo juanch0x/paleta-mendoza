@@ -782,6 +782,37 @@ describe("the result dialog", () => {
       expect(dialog.open).toBe(true);
       expect(entryOf()).toEqual(expect.any(String));
     });
+
+    it("loads the list again when a late save's answer is cut short, even after the dialog moved on", async () => {
+      const { dialog, slot } = await openOn(1);
+      typeResult(slot, [
+        ["12", "8"],
+        ["12", "10"],
+      ]);
+      let late!: (html: string) => void;
+      answers.push(() => new Promise<string>(resolve => (late = resolve)));
+      save(slot);
+      await vi.waitFor(() => expect(requests).toHaveLength(2));
+
+      dialog.querySelector<HTMLButtonElement>("[data-result-close]")!.click();
+      await vi.waitFor(() => expect(dialog.open).toBe(false));
+      answers.push(resultPage({ id: 4 }));
+      tap(4);
+      await vi.waitFor(() =>
+        expect(
+          slot.querySelector('[data-result-panel][data-match-id="4"]')
+        ).not.toBeNull()
+      );
+
+      late(savedAnswer({ next: 4, cut: true }));
+
+      // The save landed but its card is missing: the list is drawn again.
+      await vi.waitFor(() =>
+        expect(navigated).toEqual([
+          "/admin/torneos/t/partidos?dia=2027-02-13&falta=si",
+        ])
+      );
+    });
   });
 
   describe("Back and history", () => {

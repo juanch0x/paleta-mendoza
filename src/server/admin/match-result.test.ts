@@ -19,6 +19,7 @@ import {
   RESULT_ACTION_FIELD,
   RESULT_ACTIONS,
   returnAfterResult,
+  SEEN_SIDE_FIELDS,
   setFieldName,
   type ResultPageView,
 } from "./match-result";
@@ -132,15 +133,25 @@ const post = (
     headers,
   });
 
-/** The form fields of a result, with what the form saw of the match. */
+/**
+ * The form fields of a result, with what the form saw of the match (its
+ * pairs default to Ana Díaz / Beto Paz and Caro Sosa / Dani Gil, 10 and 11).
+ */
 const resultFields = (
   sets: [string, string][],
-  seen: { version: number; updatedAt?: string; number: number },
+  seen: {
+    version: number;
+    updatedAt?: string;
+    number: number;
+    sides?: [number, number];
+  },
   extra: Record<string, string> = {}
 ): Record<string, string> => ({
   seenVersion: String(seen.version),
   seenUpdatedAt: seen.updatedAt ?? "",
   seenNumber: String(seen.number),
+  [SEEN_SIDE_FIELDS.a]: String(seen.sides?.[0] ?? 10),
+  [SEEN_SIDE_FIELDS.b]: String(seen.sides?.[1] ?? 11),
   ...Object.fromEntries(
     sets.flatMap(([a, b], index) => [
       [setFieldName(index, "a"), a],
@@ -1192,6 +1203,152 @@ describe("matchResultPage", () => {
       expect(logs).toEqual([
         "Tournaments admin: save result failed (tournament t, match 1, Error, D1_ERROR).",
       ]);
+    });
+
+    describe("a retry counts as done only on the same match", () => {
+      /** Match 1 after the first save landed, at version 2. */
+      const landed = (overrides: Partial<MatchAdminEntry> = {}) =>
+        ready(1, {
+          scheduledAt: "2027-02-13T18:30",
+          sets: [
+            [12, 8],
+            [12, 10],
+          ],
+          version: 2,
+          ...overrides,
+        });
+
+      it("shows a conflict when a side was replaced since the form opened", async () => {
+        const { store, options } = setup([
+          landed({ sideB: { pairId: 12, name: "Fede Luna / Gabi Mar" } }),
+        ]);
+
+        const result = await matchResultPage(options(twelveEight(), "1"));
+
+        expect(result).toMatchObject({ kind: "render", status: 409 });
+        expect(formOf(result).conflict).toEqual({ result: "12-8, 12-10" });
+        expect(writes(store.calls)).toEqual([]);
+      });
+
+      it("shows a conflict when the form posted no pairs", async () => {
+        const { options } = setup([landed()]);
+        const fields = resultFields(
+          [
+            ["12", "8"],
+            ["12", "10"],
+          ],
+          { version: 1, number: 1 }
+        );
+        delete fields[SEEN_SIDE_FIELDS.a];
+        delete fields[SEEN_SIDE_FIELDS.b];
+
+        const result = await matchResultPage(options(post(PATH, fields), "1"));
+
+        expect(result).toMatchObject({ kind: "render", status: 409 });
+        expect(formOf(result).conflict).toBeDefined();
+      });
+
+      it("shows Faltan las parejas when the sides were emptied", async () => {
+        const { store, options } = setup([landed({ sideB: null })]);
+
+        const result = await matchResultPage(options(twelveEight(), "1"));
+
+        expect(result).toMatchObject({
+          kind: "render",
+          status: 409,
+          view: { step: "no-sides" },
+        });
+        expect(writes(store.calls)).toEqual([]);
+      });
+
+      it("refuses the retry when the tournament was finished in between", async () => {
+        const record = tournament();
+        const { store, options } = setup(FIXTURE, record);
+        await matchResultPage(options(twelveEight(), "1"));
+        record.status = "finished";
+
+        const again = await matchResultPage(options(twelveEight(), "1"));
+
+        expect(again).toMatchObject({ kind: "render", status: 409 });
+        expect(again).toMatchObject({ view: { refused: expect.any(String) } });
+        expect(writes(store.calls)).toEqual(["saveResult t 1 at 1"]);
+      });
+
+      it("refuses, instead of calling it done, a save the store refused after the tournament was finished", async () => {
+        const record = tournament();
+        const { store, options } = setup(FIXTURE, record);
+        const repository = store.repository;
+        const save = repository.saveResult.bind(repository);
+        repository.saveResult = async result => {
+          await save(result);
+          // Finished right after the write, before this request re-reads.
+          record.status = "finished";
+          return "not-editable";
+        };
+
+        const result = await matchResultPage(options(twelveEight(), "1"));
+
+        expect(result).toMatchObject({
+          kind: "render",
+          status: 409,
+          view: { refused: expect.any(String) },
+        });
+      });
+
+      it("refuses clearing an already cleared match once the tournament is finished", async () => {
+        const record = tournament();
+        const { store, options } = setup(FIXTURE, record);
+        record.status = "finished";
+
+        const result = await matchResultPage(
+          options(
+            post(
+              PATH,
+              resultFields(
+                [],
+                { version: 0, number: 1 },
+                {
+                  [RESULT_ACTION_FIELD]: RESULT_ACTIONS.confirmClear,
+                }
+              )
+            ),
+            "1"
+          )
+        );
+
+        expect(result).toMatchObject({ kind: "render", status: 409 });
+        expect(writes(store.calls)).toEqual([]);
+      });
+
+      it("shows a conflict instead of done when clearing a cleared match whose side was replaced", async () => {
+        const { store, options } = setup([
+          ready(1, {
+            scheduledAt: "2027-02-13T18:30",
+            sideB: { pairId: 12, name: "Fede Luna / Gabi Mar" },
+            version: 3,
+          }),
+        ]);
+
+        const result = await matchResultPage(
+          options(
+            post(
+              PATH,
+              resultFields(
+                [],
+                { version: 2, number: 1 },
+                {
+                  [RESULT_ACTION_FIELD]: RESULT_ACTIONS.confirmClear,
+                }
+              )
+            ),
+            "1"
+          )
+        );
+
+        expect(result).toMatchObject({ kind: "render", status: 409 });
+        expect(formOf(result).conflict).toMatchObject({ clearing: true });
+        expect(writes(store.calls)).toEqual([]);
+      });
     });
 
     it("keeps Falta resultado through two saves in a row on the dialog", async () => {

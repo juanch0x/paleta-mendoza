@@ -477,12 +477,12 @@ export function setUpResultDialog() {
       if (saved) {
         const card = saved.querySelector("[data-saved-card] > li");
         // Cut short (no end marker), or the matches could not be read
-        // again: the list is loaded again, unless the dialog moved on.
+        // again: the list is loaded again, even when the dialog moved on,
+        // so it never keeps the card from before a save that landed.
         if (!card || !saved.querySelector("[data-fragment-end]")) {
-          if (current())
-            dialogEnvironment.navigate(
-              saved.dataset.list ?? window.location.href
-            );
+          dialogEnvironment.navigate(
+            saved.dataset.list ?? window.location.href
+          );
           return;
         }
         // The save landed: the list takes it even when the dialog moved on.
