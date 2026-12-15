@@ -15,9 +15,10 @@ import { trailingSlashRedirect } from "@/server/public/urls";
 // tournament's summary (one query) and renders its header as production
 // does (`TournamentIdentity`, server-rendered, not hydrated).
 // The island fetches the fixture from /api/torneos/<slug>.json in the
-// browser, so a finished tournament added or corrected in D1 shows without a
-// deploy and the Worker never renders the fixture (CPU, issue 15). An
-// unknown slug, or a tournament that is not finished, answers 404.
+// browser, so a tournament added or corrected in D1 shows without a
+// deploy and the Worker never renders the fixture (CPU, issue 15). The
+// tournament in progress is public too (issue 25); an unknown slug or a
+// draft answers 404.
 export const prerender = false;
 
 const slashed = trailingSlashRedirect(Astro.url);
@@ -29,8 +30,8 @@ const page = await resolveTournamentShell(
 );
 if (page.kind === "not-found") return notFoundPage();
 if (page.kind === "unavailable") return failedPage();
-setPublicCache(Astro.response.headers);
 const { summary } = page;
+setPublicCache(Astro.response.headers, summary.inProgress);
 ---
 
 <Layout
@@ -42,11 +43,12 @@ const { summary } = page;
     <section class="pt-12 pb-16 sm:pt-16">
       <a
         href="/torneos/"
-        class="text-accent text-sm font-semibold hover:underline"
-        >← Torneos anteriores</a
+        class="text-accent text-sm font-semibold hover:underline">← Torneos</a
       >
       <TournamentIdentity
-        eyebrow={`Torneo histórico · ${summary.fecha}`}
+        eyebrow={summary.inProgress
+          ? "Torneo en curso"
+          : `Torneo histórico · ${summary.fecha}`}
         edition={summary.edition}
         hostClubName={summary.hostClubName}
         clubId={summary.clubId}

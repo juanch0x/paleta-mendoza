@@ -1,0 +1,23 @@
+---
+import LifecycleScreen from "@/components/admin/tournaments/LifecycleScreen.astro";
+import { returnToDraftPage } from "@/server/admin/tournament-lifecycle";
+import { tournamentRoute } from "@/server/admin/tournament-route";
+
+// Back to draft (issue 25): what will happen and a confirmation, or why it cannot
+// happen now. Rendered on demand behind src/middleware.ts (session, role,
+// and the same-origin rule for POST). The handler asks the permission
+// helper first (only the admin, never an operator); only POST writes, then
+// goes back to the tournament's screen.
+export const prerender = false;
+
+const outcome = await tournamentRoute(Astro, returnToDraftPage);
+if (outcome.response) return outcome.response;
+const result = outcome.result;
+Astro.response.status = result.kind === "not-found" ? 404 : result.status;
+---
+
+<LifecycleScreen
+  result={result}
+  transition="return-to-draft"
+  slug={Astro.params.slug ?? ""}
+/>

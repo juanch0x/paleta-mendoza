@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { FEDERATION_SCORING_RULE } from "./parse-sets.js";
 import {
   findFinishProblems,
+  finishProblems,
+  type FinishCheckMatch,
   type FinishCheckTournament,
 } from "./tournament-finish.js";
 
@@ -141,6 +143,52 @@ describe("findFinishProblems", () => {
     ).toEqual([
       "la categoría Cuarta no tiene final.",
       "la categoría Segunda no tiene final.",
+    ]);
+  });
+});
+
+describe("finishProblems", () => {
+  it("finds nothing for a tournament that can be finished", () => {
+    expect(finishProblems(finished, FEDERATION_SCORING_RULE)).toEqual([]);
+  });
+
+  it("gives each problem as data, a match once: no result, then an invalid result, then a category without a final", () => {
+    const sinResultado: FinishCheckMatch = {
+      id: "3",
+      categoria: "Tercera",
+      fase: "semi",
+      sets: [],
+    };
+    const incompleto: FinishCheckMatch = {
+      id: "4",
+      categoria: "Tercera",
+      fase: "grupo",
+      sets: [[12, 3]],
+    };
+
+    expect(
+      finishProblems(
+        {
+          parejas: [...(finished.parejas ?? []), { categoria: "Cuarta" }],
+          partidos: [...finished.partidos, sinResultado, incompleto],
+        },
+        FEDERATION_SCORING_RULE
+      )
+    ).toEqual([
+      { kind: "no-result", match: sinResultado },
+      { kind: "invalid-result", match: incompleto },
+      { kind: "no-final", categoria: "Cuarta" },
+    ]);
+  });
+  it("finds an empty tournament: no pairs, then no matches", () => {
+    expect(
+      finishProblems({ parejas: [], partidos: [] }, FEDERATION_SCORING_RULE)
+    ).toEqual([{ kind: "no-pairs" }, { kind: "no-matches" }]);
+  });
+
+  it("does not report missing pairs when it was not told the pairs", () => {
+    expect(finishProblems({ partidos: [] }, FEDERATION_SCORING_RULE)).toEqual([
+      { kind: "no-matches" },
     ]);
   });
 });

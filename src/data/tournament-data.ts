@@ -2,12 +2,12 @@ import type { ActiveTournament } from "./active-tournament.js";
 import type { ArchiveRecord } from "./repositories/types.js";
 
 // The tournament data the `ActiveTournament` island renders, served by
-// `/api/torneos/<slug>.json` and fetched by the browser. A finished
-// tournament today; the live tournament (phase 4) can poll the same shape.
+// `/api/torneos/<slug>.json` and fetched by the browser: a finished
+// tournament or the one in progress (issue 25), which issue 28 polls.
 //
 // The endpoint answers 200 with `{ parejas, partidos }`, or an error body
 // with a stable machine code: 404 `{"error":"not-found"}` (unknown slug, or
-// a tournament that is not finished) and 500 `{"error":"unavailable"}` (D1
+// a draft) and 500 `{"error":"unavailable"}` (D1
 // failed). Only the island's text is Spanish.
 
 /** The endpoint path of a tournament's data. */
@@ -28,7 +28,7 @@ export function tournamentDataOf(
 /** What a fetch of the endpoint gives the island. */
 export type TournamentDataResult =
   | { kind: "ready"; tournament: ActiveTournament }
-  /** 404: the tournament does not exist or is no longer finished. */
+  /** 404: the tournament does not exist or is back in draft. */
   | { kind: "gone" }
   /** The network, the server or the payload failed: worth a retry. */
   | { kind: "failed" };

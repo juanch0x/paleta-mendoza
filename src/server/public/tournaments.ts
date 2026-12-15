@@ -1,20 +1,20 @@
 import type {
   ArchiveRecord,
-  FinishedTournamentRepository,
+  PublishedTournamentRepository,
   TournamentSummary,
 } from "../../data/repositories/types";
 import type { NotFound, Unavailable } from "./pages";
 
 /**
- * What the public tournament pages read: the finished tournaments. Pages pass
- * the D1 repository (see `./tournament-sources`); tests pass in-memory ones.
- * The repository returns only `finished` tournaments, so a draft or a
- * tournament in progress is not found. Each page reads only what it shows:
+ * What the public tournament pages read: the finished tournaments and the
+ * one in progress (issue 25). Pages pass the D1 repository (see
+ * `./tournament-sources`); tests pass in-memory ones. The repository never
+ * returns a draft, so a draft is not found. Each page reads only what it shows:
  * the list reads summaries (no pairs or matches), a tournament page reads
  * that tournament only.
  */
 export type TournamentSources = {
-  tournaments: FinishedTournamentRepository;
+  tournaments: PublishedTournamentRepository;
 };
 
 const UNAVAILABLE: Unavailable = { kind: "unavailable" };
@@ -42,7 +42,7 @@ const isUnavailable = (value: unknown): value is Unavailable =>
  * The tournaments listed on `/torneos`, newest first; unavailable when the
  * data cannot be read.
  */
-export async function listFinishedTournaments(
+export async function listPublishedTournaments(
   sources: TournamentSources
 ): Promise<TournamentSummary[] | Unavailable> {
   return read(() => sources.tournaments.summaries());
@@ -56,7 +56,7 @@ export type TournamentShell = {
 /**
  * The server shell of `/torneos/<slug>`: the tournament's name and club, in
  * one query that returns no pair or match. The fixture is fetched by the browser from
- * `/api/torneos/<slug>.json`. Not found when no finished tournament has that
+ * `/api/torneos/<slug>.json`. Not found when no public tournament has that
  * slug; unavailable when the data cannot be read.
  */
 export async function resolveTournamentShell(
@@ -77,7 +77,7 @@ export type TournamentData = {
 
 /**
  * The whole tournament behind `/api/torneos/<slug>.json`. Not found when no
- * finished tournament has that slug; unavailable when the data cannot be
+ * public tournament has that slug; unavailable when the data cannot be
  * read.
  */
 export async function resolveTournamentData(
@@ -93,13 +93,13 @@ export async function resolveTournamentData(
 
 /**
  * Every on-demand tournament URL path, for the on-demand sitemap:
- * `/torneos/` and each finished tournament. Paths end in a slash, as the
+ * `/torneos/` and each public tournament. Paths end in a slash, as the
  * pages are served. Unavailable when the data cannot be read.
  */
 export async function listTournamentPaths(
   sources: TournamentSources
 ): Promise<string[] | Unavailable> {
-  const tournaments = await listFinishedTournaments(sources);
+  const tournaments = await listPublishedTournaments(sources);
   if (isUnavailable(tournaments)) return tournaments;
   return [
     "/torneos/",

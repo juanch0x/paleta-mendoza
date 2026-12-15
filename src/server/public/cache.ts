@@ -13,9 +13,23 @@
  */
 export const PUBLIC_CACHE_CONTROL = "public, max-age=60";
 
-/** Sets the public cache policy on an on-demand response's headers. */
-export function setPublicCache(headers: Headers): void {
-  headers.set("Cache-Control", PUBLIC_CACHE_CONTROL);
+/**
+ * The tournament in progress (issue 25) changes by the minute: its page and
+ * its JSON are reused for 10 seconds only. A browser may still show it for
+ * up to that long after the admin sends it back to draft.
+ */
+export const LIVE_CACHE_CONTROL = "public, max-age=10";
+
+/** The policy of a public response: live data or not. */
+export const publicCacheControl = (live = false) =>
+  live ? LIVE_CACHE_CONTROL : PUBLIC_CACHE_CONTROL;
+
+/**
+ * Sets the public cache policy on an on-demand response's headers; `live`
+ * for the tournament in progress.
+ */
+export function setPublicCache(headers: Headers, live = false): void {
+  headers.set("Cache-Control", publicCacheControl(live));
 }
 
 /** Marks a response as never cached, such as an error. */

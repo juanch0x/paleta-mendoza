@@ -57,6 +57,9 @@ export const RESERVED_TOURNAMENT_SECTIONS: readonly string[] = [
   "puntuacion",
   "parejas",
   "partidos",
+  "empezar",
+  "terminar",
+  "volver-a-borrador",
 ];
 
 export const TOURNAMENT_MESSAGES = {

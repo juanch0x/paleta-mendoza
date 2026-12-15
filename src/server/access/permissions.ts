@@ -9,7 +9,9 @@ import { isAdminRole, isOperatorRole } from "../auth/roles";
 //
 // Issue 20 added the panel sections, issue 21 the tournament actions (admin
 // only until issue 26 opens them to the operators assigned to a tournament).
-// Issues 22 to 26 add their actions (and the context they need) here.
+// Issues 22 to 26 add their actions (and the context they need) here. The
+// lifecycle actions of issue 25 (start, finish, back to draft) are the
+// admin's alone, in every phase: issue 26 must not open them to operators.
 
 /** The roles that may use the panel. Anyone else has no panel at all. */
 export type PanelRole = "admin" | "operator";
@@ -36,8 +38,10 @@ export type { TournamentStatus };
  * 22). `add-match`, `edit-match` and `delete-match` create, edit and delete
  * a tournament's matches (issue 23); `delete-match` also needs
  * `context.match`. `enter-result` loads, corrects and clears a match's
- * result (issue 24). Every action on one tournament needs
- * `context.tournament`.
+ * result (issue 24). `start-tournament`, `finish-tournament` and
+ * `return-tournament-to-draft` move a tournament through its lifecycle
+ * (issue 25); starting also needs `context.fixture`. Every action on one
+ * tournament needs `context.tournament`.
  */
 export type PanelAction = SectionAction | TournamentAction;
 
@@ -55,7 +59,14 @@ export type TournamentAction =
   | { type: "add-match" }
   | { type: "edit-match" }
   | { type: "delete-match" }
-  | { type: "enter-result" };
+  | { type: "enter-result" }
+  | LifecycleAction;
+
+/** The status changes of a tournament (issue 25): admin only, always. */
+export type LifecycleAction =
+  | { type: "start-tournament" }
+  | { type: "finish-tournament" }
+  | { type: "return-tournament-to-draft" };
 
 /** What an action on one tournament needs to know about it. */
 export type TournamentFacts = {
@@ -70,15 +81,20 @@ export type MatchFacts = {
   hasResult: boolean;
 };
 
+/** What starting a tournament needs to know: how many pairs and matches. */
+export type FixtureFacts = { pairs: number; matches: number };
+
 /**
  * What a decision may need to know beyond the user and the action: for an
  * action on one tournament, its status and whether it has results; for an
- * action on one match, whether it has a result. Issue 26 adds who is
- * assigned to the tournament, compared with the user's `id`.
+ * action on one match, whether it has a result; to start a tournament, its
+ * pair and match counts. Issue 26 adds who is assigned to the tournament,
+ * compared with the user's `id`.
  */
 export type PermissionContext = {
   tournament?: TournamentFacts;
   match?: MatchFacts;
+  fixture?: FixtureFacts;
 };
 
 /**
@@ -114,8 +130,13 @@ export const PERMISSION_REASONS = {
   finished: "Este torneo terminó. Por ahora no se puede editar.",
   scoringNotDraft:
     "La puntuación solo se cambia mientras el torneo está en borrador.",
-  scoringHasResults:
-    "El torneo ya tiene resultados cargados, así que la puntuación no se puede cambiar.",
+  lifecycleAdminOnly:
+    "Solo el administrador empieza, termina o pasa a borrador un torneo.",
+  startNotDraft: "Solo se puede empezar un torneo que está en borrador.",
+  notInProgress: "El torneo no está en juego.",
+  unknownFixture: "No pudimos contar las parejas y los partidos del torneo.",
+  noPairs: "Falta cargar parejas",
+  noMatches: "Falta cargar partidos",
   unknownMatch: "No pudimos leer el estado del partido.",
   matchHasResult: "Ya tiene resultado: un partido con resultado no se borra.",
 } as const;
@@ -214,6 +235,22 @@ export function can(
         () => notFinished(context.tournament),
         () => withoutResult(context.match),
       ]);
+    // The lifecycle (issue 25). Nothing ever leaves `finished` in phase 4:
+    // the finished lock refuses every transition first.
+    case "start-tournament":
+      return firstRefusal([
+        () => adminOnly(role),
+        () => notFinished(context.tournament),
+        () => inStatus(context.tournament, "draft", "startNotDraft"),
+        () => fixtureReady(context.fixture),
+      ]);
+    case "finish-tournament":
+    case "return-tournament-to-draft":
+      return firstRefusal([
+        () => adminOnly(role),
+        () => notFinished(context.tournament),
+        () => inStatus(context.tournament, "in_progress", "notInProgress"),
+      ]);
     default:
       return assertNever(action);
   }
@@ -224,6 +261,33 @@ function manageTournaments(role: PanelRole): Permission {
   return role === "admin"
     ? ALLOWED
     : never(PERMISSION_REASONS.tournamentsAdminOnly);
+}
+
+/** Only the admin, whatever issue 26 opens to operators. */
+function adminOnly(role: PanelRole): Permission {
+  return role === "admin"
+    ? ALLOWED
+    : never(PERMISSION_REASONS.lifecycleAdminOnly);
+}
+
+/** The transition applies only from `status`. */
+function inStatus(
+  tournament: TournamentFacts | undefined,
+  status: TournamentStatus,
+  reason: keyof typeof PERMISSION_REASONS
+): Permission {
+  if (!tournament) return notNow(PERMISSION_REASONS.unknownTournament);
+  return tournament.status === status
+    ? ALLOWED
+    : notNow(PERMISSION_REASONS[reason]);
+}
+
+/** A tournament starts with at least one pair and one match. */
+function fixtureReady(fixture: FixtureFacts | undefined): Permission {
+  if (!fixture) return notNow(PERMISSION_REASONS.unknownFixture);
+  if (fixture.pairs < 1) return notNow(PERMISSION_REASONS.noPairs);
+  if (fixture.matches < 1) return notNow(PERMISSION_REASONS.noMatches);
+  return ALLOWED;
 }
 
 /**
@@ -249,8 +313,9 @@ function notFinished(tournament: TournamentFacts | undefined): Permission {
 }
 
 /**
- * The scoring changes only in `draft` and, until issue 25 adds the warning
- * that a change deletes the loaded results, only while there are none.
+ * The scoring changes only in `draft`. With results it still may: the
+ * change deletes them, behind a warning the admin confirms (issue 25,
+ * which replaced the issue 21 rule of "only without results").
  */
 function scoringChangeable(
   tournament: TournamentFacts | undefined
@@ -258,8 +323,6 @@ function scoringChangeable(
   if (!tournament) return notNow(PERMISSION_REASONS.unknownTournament);
   if (tournament.status !== "draft")
     return notNow(PERMISSION_REASONS.scoringNotDraft);
-  if (tournament.hasResults)
-    return notNow(PERMISSION_REASONS.scoringHasResults);
   return ALLOWED;
 }
 

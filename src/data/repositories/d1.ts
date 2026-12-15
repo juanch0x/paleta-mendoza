@@ -5,6 +5,7 @@ import {
   eq,
   exists,
   gt,
+  inArray,
   isNotNull,
   ne,
   not,
@@ -61,7 +62,7 @@ import type {
   CategoryRepository,
   ClubAdminRepository,
   ClubRepository,
-  FinishedTournamentRepository,
+  PublishedTournamentRepository,
   MatchAdminRepository,
   MatchGuard,
   PairAdminRepository,
@@ -284,20 +285,153 @@ export function createD1TournamentAdminRepository(
       return updated.length ? "updated" : "not-editable";
     },
     async updateScoring(tournament) {
-      const updated = await db
-        .update(tournaments)
-        .set({ scoring: serializeScoring(tournament.scoring) })
-        .where(
-          and(
-            eq(tournaments.slug, tournament.slug),
-            eq(tournaments.status, "draft"),
-            not(withResults)
+      // One batch (D1 runs it as one transaction): first the results go,
+      // only while the draft has exactly the count the admin confirmed (an
+      // uncorrelated subquery, so it is counted once, before any row
+      // changes), then the scoring, only once no result is left. A count
+      // that changed in between leaves both untouched, unless no result is
+      // left at all: then only the scoring changes, and `deleted` is 0.
+      const [deleted, updated] = await db.batch([
+        db
+          .update(matches)
+          .set({
+            sets: null,
+            version: sql`${matches.version} + 1`,
+            updatedBy: tournament.updatedBy,
+            updatedAt: UPDATED_AT_NOW,
+          })
+          .where(
+            and(
+              isNotNull(matches.sets),
+              eq(
+                matches.tournamentId,
+                sql`(SELECT t.id FROM tournaments AS t
+                  WHERE t.slug = ${tournament.slug} AND t.status = 'draft'
+                    AND (SELECT count(*) FROM matches AS r
+                      WHERE r.tournament_id = t.id AND r.sets IS NOT NULL)
+                      = ${tournament.expectedResults})`
+              )
+            )
           )
+          .returning({ id: matches.id }),
+        db
+          .update(tournaments)
+          .set({ scoring: serializeScoring(tournament.scoring) })
+          .where(
+            and(
+              eq(tournaments.slug, tournament.slug),
+              eq(tournaments.status, "draft"),
+              not(withResults)
+            )
+          )
+          .returning({ id: tournaments.id }),
+      ]);
+      return updated.length ? { deleted: deleted.length } : "not-editable";
+    },
+    async inProgress() {
+      // The partial unique index `tournaments_single_in_progress` holds at
+      // most one row, and this read uses it.
+      const [row] = await db
+        .select({ slug: tournaments.slug, name: tournaments.name })
+        .from(tournaments)
+        .where(eq(tournaments.status, "in_progress"))
+        .limit(1);
+      return row;
+    },
+    async start(slug) {
+      try {
+        const rows = await db.all(sql`
+          UPDATE tournaments SET status = 'in_progress'
+          WHERE slug = ${slug} AND status = 'draft'
+            AND EXISTS (SELECT 1 FROM pairs
+              WHERE pairs.tournament_id = tournaments.id)
+            AND EXISTS (SELECT 1 FROM matches
+              WHERE matches.tournament_id = tournaments.id)
+          RETURNING id`);
+        return rows.length ? "started" : "not-startable";
+      } catch (error) {
+        // Another start landed first: the index allows one in progress.
+        if (isSingleInProgressError(error)) return "busy";
+        throw error;
+      }
+    },
+    async finish(slug) {
+      // The finish rules a concurrent edit can break, checked again in the
+      // write, as `finishProblems` (src/domain/tournament-finish.ts) checks
+      // them: at least one pair and one match, no match without a result,
+      // and a final in every category of the pairs and of the matches. (A
+      // result's validity under the scoring cannot change while in
+      // progress: each result is checked against it when saved, and the
+      // scoring is locked.)
+      const hasFinal = (category: SQL) => sql`EXISTS (SELECT 1 FROM matches AS f
+        WHERE f.tournament_id = tournaments.id
+          AND f.category_id = ${category}
+          AND f.stage_id = ${FINAL_STAGE_ID})`;
+      const rows = await db.all(sql`
+        UPDATE tournaments SET
+          status = 'finished',
+          delay_minutes = NULL,
+          notice = NULL,
+          notice_updated_at = NULL
+        WHERE slug = ${slug} AND status = 'in_progress'
+          AND EXISTS (SELECT 1 FROM pairs AS p
+            WHERE p.tournament_id = tournaments.id)
+          AND EXISTS (SELECT 1 FROM matches AS m
+            WHERE m.tournament_id = tournaments.id)
+          AND NOT EXISTS (SELECT 1 FROM matches AS m
+            WHERE m.tournament_id = tournaments.id AND m.sets IS NULL)
+          AND NOT EXISTS (SELECT 1 FROM pairs AS p
+            WHERE p.tournament_id = tournaments.id
+              AND NOT ${hasFinal(sql`p.category_id`)})
+          AND NOT EXISTS (SELECT 1 FROM matches AS m
+            WHERE m.tournament_id = tournaments.id
+              AND NOT ${hasFinal(sql`m.category_id`)})
+        RETURNING id`);
+      return rows.length ? "finished" : "not-finishable";
+    },
+    async returnToDraft(slug) {
+      // The delay and the notice go too, as on finish: a stale notice must
+      // not come back, with its old time, when the tournament starts again.
+      const rows = await db
+        .update(tournaments)
+        .set({
+          status: "draft",
+          delayMinutes: null,
+          notice: null,
+          noticeUpdatedAt: null,
+        })
+        .where(
+          and(eq(tournaments.slug, slug), eq(tournaments.status, "in_progress"))
         )
         .returning({ id: tournaments.id });
-      return updated.length ? "updated" : "not-editable";
+      return rows.length ? "returned" : "not-in-progress";
     },
   };
+}
+
+/** The stage id of a final (`stages`, drizzle/0006_seed_stages.sql). */
+const FINAL_STAGE_ID = "final";
+
+/**
+ * The `updated_at` of a write, to the millisecond: a newest match deleted
+ * and created again reuses its id, version 1 and number, so `updated_at` is
+ * what tells them apart.
+ */
+const UPDATED_AT_NOW = sql`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`;
+
+/**
+ * Whether a D1 error is the partial unique index
+ * `tournaments_single_in_progress` refusing a second tournament in
+ * progress, looking through the causes that Drizzle wraps it in.
+ */
+export function isSingleInProgressError(error: unknown): boolean {
+  for (let cause = error, depth = 0; cause && depth < 5; depth++) {
+    const message = cause instanceof Error ? cause.message : String(cause);
+    if (/UNIQUE constraint failed: tournaments\.status/i.test(message))
+      return true;
+    cause = cause instanceof Error ? cause.cause : undefined;
+  }
+  return false;
 }
 
 /**
@@ -482,9 +616,7 @@ export function createD1MatchAdminRepository(
   const db = drizzle(database);
   const editableTournament = (slug: string) =>
     sql`(SELECT id FROM tournaments WHERE slug = ${slug} AND status <> 'finished')`;
-  // To the millisecond: a newest match deleted and created again reuses
-  // its id, version 1 and number, so `updated_at` is what tells them apart.
-  const now = sql`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`;
+  const now = UPDATED_AT_NOW;
   // Still the match the form saw (types.ts, `MatchGuard`). `IS`, since an
   // imported match has no `updated_at`.
   const guard = (match: MatchGuard) =>
@@ -1066,9 +1198,12 @@ export function createD1PlayerAdminRepository(
 }
 
 /**
- * Finished tournaments backed by the D1 `tournaments`, `pairs` and `matches`
+ * Public tournaments backed by the D1 `tournaments`, `pairs` and `matches`
  * tables, in the archive document shape the domain uses, newest first by
- * `tournamentDate`. `list()` and `get(slug)` run three queries in one batch,
+ * `tournamentDate`. `list()` and `playerSlugs()` (stats, profiles, annual
+ * tables) read only finished tournaments; the pages' reads (`summaries`,
+ * `summary`, `get`) also the one in progress (issue 25), never a draft.
+ * `list()` and `get(slug)` run three queries in one batch,
  * whatever the number of tournaments; `get` reads only the requested
  * tournament's pairs and matches. `summaries()` runs one query and reads no
  * pair.
@@ -1082,12 +1217,13 @@ export function createD1PlayerAdminRepository(
 export function createD1ArchivedTournamentRepository(
   database: D1Database
 ): ArchivedTournamentRepository &
-  FinishedTournamentRepository &
+  PublishedTournamentRepository &
   PublicTournamentRepository {
   const db = drizzle(database);
   const player1 = alias(players, "player_1");
   const player2 = alias(players, "player_2");
   const finished = eq(tournaments.status, "finished");
+  const published = inArray(tournaments.status, ["finished", "in_progress"]);
   // Columns that share a name across joined tables (`name`, `slug`) get an
   // alias: D1 returns rows keyed by column name, so the last one would win.
 
@@ -1110,6 +1246,7 @@ export function createD1ArchivedTournamentRepository(
           clubId: tournaments.clubId,
           clubName: sql<string>`${clubs.name}`.as("club_name"),
           clubLogo: clubs.logoPath,
+          status: tournaments.status,
         })
         .from(tournaments)
         .innerJoin(clubs, eq(clubs.id, tournaments.clubId))
@@ -1215,6 +1352,7 @@ export function createD1ArchivedTournamentRepository(
         alcance: tournamentScope({ partidos }),
         parejas: parejasBy.get(row.id) ?? [],
         partidos,
+        ...(row.status === "in_progress" && { inProgress: true }),
       };
     });
   }
@@ -1232,6 +1370,7 @@ export function createD1ArchivedTournamentRepository(
         clubId: tournaments.clubId,
         clubName: sql<string>`${clubs.name}`.as("club_name"),
         clubLogo: clubs.logoPath,
+        status: tournaments.status,
         firstMatch: sql<string | null>`min(${matches.scheduledAt})`.as(
           "first_match"
         ),
@@ -1254,6 +1393,7 @@ export function createD1ArchivedTournamentRepository(
         hostClubName: row.clubName,
         clubId: row.clubId as ClubId,
         clubLogo: row.clubLogo,
+        inProgress: row.status === "in_progress",
       };
       return { summary, date: tournamentDate({ partidos }) };
     });
@@ -1277,17 +1417,22 @@ export function createD1ArchivedTournamentRepository(
         .map(({ record }) => record);
     },
     async get(slug) {
-      const [record] = await read(and(finished, eq(tournaments.slug, slug))!);
+      const [record] = await read(and(published, eq(tournaments.slug, slug))!);
       return record;
     },
     async summaries() {
-      return (await readSummaries(finished))
-        .sort((a, b) => newestFirst(a.summary, b.summary, a.date, b.date))
+      // The one in progress first, then the finished ones, newest first.
+      return (await readSummaries(published))
+        .sort(
+          (a, b) =>
+            Number(b.summary.inProgress) - Number(a.summary.inProgress) ||
+            newestFirst(a.summary, b.summary, a.date, b.date)
+        )
         .map(({ summary }) => summary);
     },
     async summary(slug) {
       const [found] = await readSummaries(
-        and(finished, eq(tournaments.slug, slug))!
+        and(published, eq(tournaments.slug, slug))!
       );
       return found?.summary;
     },

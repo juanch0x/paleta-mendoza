@@ -189,32 +189,300 @@ describe("D1 TournamentAdminRepository", () => {
     }
   );
 
+  const update = (
+    slug: string,
+    scoring: { bestOf: number; targets: number[] },
+    expectedResults = 0
+  ) =>
+    repository().updateScoring({
+      slug,
+      scoring,
+      expectedResults,
+      updatedBy: "u1",
+    });
+
+  const matchesOf = async (tournamentId: number) =>
+    (
+      await proxy.env.DB.prepare(
+        "SELECT sets, version, updated_by AS updatedBy, updated_at AS updatedAt FROM matches WHERE tournament_id = ? ORDER BY number"
+      )
+        .bind(tournamentId)
+        .all<{
+          sets: string | null;
+          version: number;
+          updatedBy: string | null;
+          updatedAt: string | null;
+        }>()
+    ).results;
+
   it("changes the scoring of a draft without results", async () => {
     await expect(
-      repository().updateScoring({
-        slug: "clausura-regatas-2027",
-        scoring: DEFAULT_SCORING,
-      })
-    ).resolves.toBe("updated");
+      update("clausura-regatas-2027", DEFAULT_SCORING)
+    ).resolves.toEqual({ deleted: 0 });
     await expect(
       repository().get("clausura-regatas-2027")
     ).resolves.toMatchObject({ scoring: DEFAULT_SCORING });
   });
 
+  it("changes the scoring of a draft with results and deletes every result in the same write", async () => {
+    await proxy.env.DB.prepare(
+      "INSERT INTO matches (tournament_id, category_id, stage_id, number, sets, side_a_pair_id, side_b_pair_id) VALUES (4, 'tercera', 'semifinal', 2, '[[12,3],[12,4]]', 40, 41), (4, 'tercera', 'cuartos', 3, NULL, 40, 41)"
+    ).run();
+    const scoring = { bestOf: 1, targets: [21] };
+
+    await expect(update("otono-regatas-2027", scoring, 2)).resolves.toEqual({
+      deleted: 2,
+    });
+
+    await expect(repository().get("otono-regatas-2027")).resolves.toMatchObject(
+      { scoring, hasResults: false }
+    );
+    const rows = await matchesOf(4);
+    expect(rows.map(row => [row.sets, row.version, row.updatedBy])).toEqual([
+      [null, 1, "u1"],
+      [null, 1, "u1"],
+      // A match without a result is left as it was.
+      [null, 0, null],
+    ]);
+    expect(rows[0].updatedAt).toMatch(
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
+    );
+    // Another tournament's result is untouched.
+    expect((await matchesOf(1))[0].sets).toBe("[[12,8],[12,10]]");
+  });
+
+  it("changes the scoring and deletes nothing when the confirmed results are already gone (expected 2, actual 0)", async () => {
+    await proxy.env.DB.prepare(
+      "UPDATE matches SET sets = NULL WHERE tournament_id = 4"
+    ).run();
+    const scoring = { bestOf: 1, targets: [21] };
+
+    await expect(update("otono-regatas-2027", scoring, 2)).resolves.toEqual({
+      deleted: 0,
+    });
+    await expect(repository().get("otono-regatas-2027")).resolves.toMatchObject(
+      { scoring, hasResults: false }
+    );
+  });
+
   it.each([
-    ["a draft with a result", "otono-regatas-2027"],
+    ["without the confirmation", 0],
+    ["with a stale count (a result was loaded meanwhile)", 2],
+  ])(
+    "changes nothing in a draft with results %s",
+    async (_, expectedResults) => {
+      await expect(
+        update(
+          "otono-regatas-2027",
+          { bestOf: 1, targets: [21] },
+          expectedResults
+        )
+      ).resolves.toBe("not-editable");
+      await expect(
+        repository().get("otono-regatas-2027")
+      ).resolves.toMatchObject({
+        scoring: DEFAULT_SCORING,
+        hasResults: true,
+      });
+      expect((await matchesOf(4))[0]).toMatchObject({
+        sets: "[[12,8],[12,10]]",
+        version: 0,
+      });
+    }
+  );
+
+  it.each([
     ["a tournament in progress", "apertura-villa-emilia-2027"],
     ["a finished tournament", "clausura-regatas-2026"],
     ["an unknown tournament", "no-existe"],
   ])("does not change the scoring of %s", async (_, slug) => {
     const scoring = { bestOf: 1, targets: [21] };
 
-    await expect(repository().updateScoring({ slug, scoring })).resolves.toBe(
-      "not-editable"
-    );
+    await expect(update(slug, scoring, 1)).resolves.toBe("not-editable");
     const rows = await proxy.env.DB.prepare(
       "SELECT scoring FROM tournaments WHERE scoring LIKE '%21%'"
     ).all();
     expect(rows.results).toEqual([]);
+    expect((await matchesOf(1))[0].sets).toBe("[[12,8],[12,10]]");
+  });
+
+  describe("lifecycle", () => {
+    const statusOf = async (slug: string) =>
+      (await proxy.env.DB.prepare(
+        "SELECT status, delay_minutes AS delay, notice, notice_updated_at AS noticeAt FROM tournaments WHERE slug = ?"
+      )
+        .bind(slug)
+        .first<{
+          status: string;
+          delay: number | null;
+          notice: string | null;
+          noticeAt: string | null;
+        }>())!;
+    const run = (sql: string) => proxy.env.DB.prepare(sql).run();
+
+    it("reads the tournament in progress", async () => {
+      await expect(repository().inProgress()).resolves.toEqual({
+        slug: "apertura-villa-emilia-2027",
+        name: "Apertura · Villa Emilia",
+      });
+      await run("UPDATE tournaments SET status = 'draft' WHERE id = 2");
+      await expect(repository().inProgress()).resolves.toBeUndefined();
+    });
+
+    it("starts a draft with pairs and matches", async () => {
+      await run("UPDATE tournaments SET status = 'draft' WHERE id = 2");
+
+      await expect(repository().start("clausura-regatas-2027")).resolves.toBe(
+        "started"
+      );
+      expect((await statusOf("clausura-regatas-2027")).status).toBe(
+        "in_progress"
+      );
+    });
+
+    it.each([
+      ["without matches", "DELETE FROM matches WHERE tournament_id = 3"],
+      [
+        "without pairs",
+        "DELETE FROM matches WHERE tournament_id = 3; DELETE FROM pairs WHERE tournament_id = 3",
+      ],
+    ])("does not start a draft %s", async (_, statements) => {
+      await run("UPDATE tournaments SET status = 'draft' WHERE id = 2");
+      for (const statement of statements.split("; ")) await run(statement);
+
+      await expect(repository().start("clausura-regatas-2027")).resolves.toBe(
+        "not-startable"
+      );
+      expect((await statusOf("clausura-regatas-2027")).status).toBe("draft");
+    });
+
+    it.each([
+      ["in progress", "apertura-villa-emilia-2027"],
+      ["finished", "clausura-regatas-2026"],
+      ["unknown", "no-existe"],
+    ])("does not start a tournament %s", async (_, slug) => {
+      await expect(repository().start(slug)).resolves.toBe("not-startable");
+    });
+
+    it("answers busy when the one-in-progress index refuses the start", async () => {
+      // Tournament 2 is in progress: the start that lost the race.
+      await expect(repository().start("clausura-regatas-2027")).resolves.toBe(
+        "busy"
+      );
+      expect((await statusOf("clausura-regatas-2027")).status).toBe("draft");
+    });
+
+    it("answers busy to a second draft's start once the first started", async () => {
+      await run("UPDATE tournaments SET status = 'draft' WHERE id = 2");
+      await run("DELETE FROM matches WHERE tournament_id = 4");
+      await run(
+        "INSERT INTO matches (tournament_id, category_id, stage_id, number, side_a_pair_id, side_b_pair_id) VALUES (4, 'tercera', 'final', 1, 40, 41)"
+      );
+
+      const outcomes = await Promise.all([
+        repository().start("clausura-regatas-2027"),
+        repository().start("otono-regatas-2027"),
+      ]);
+
+      expect([...outcomes].sort()).toEqual(["busy", "started"]);
+    });
+
+    describe("finish", () => {
+      beforeEach(async () => {
+        // Tournament 2 in progress with a played final, a delay and a notice.
+        await run(
+          "UPDATE tournaments SET delay_minutes = 20, notice = 'Llueve', notice_updated_at = '2026-12-15T10:00:00.000Z' WHERE id = 2"
+        );
+        await run(
+          "INSERT INTO pairs (id, tournament_id, category_id, zone, player_1_id, player_2_id) VALUES (20, 2, 'tercera', NULL, 1, 2), (21, 2, 'tercera', NULL, 3, 4)"
+        );
+        await run(
+          "INSERT INTO matches (tournament_id, category_id, stage_id, number, sets, side_a_pair_id, side_b_pair_id) VALUES (2, 'tercera', 'final', 1, '[[12,8],[12,10]]', 20, 21)"
+        );
+      });
+
+      it("finishes a complete tournament and clears its delay and notice", async () => {
+        await expect(
+          repository().finish("apertura-villa-emilia-2027")
+        ).resolves.toBe("finished");
+        expect(await statusOf("apertura-villa-emilia-2027")).toEqual({
+          status: "finished",
+          delay: null,
+          notice: null,
+          noticeAt: null,
+        });
+      });
+
+      it.each([
+        [
+          "a match without a result",
+          "INSERT INTO matches (tournament_id, category_id, stage_id, number, sets, side_a_pair_id, side_b_pair_id) VALUES (2, 'tercera', 'semifinal', 2, NULL, 20, 21)",
+        ],
+        [
+          "a category of the pairs without a final",
+          "INSERT INTO pairs (id, tournament_id, category_id, zone, player_1_id, player_2_id) VALUES (22, 2, 'cuarta', NULL, 1, 3)",
+        ],
+        [
+          "no pairs and no matches (empty)",
+          "DELETE FROM matches WHERE tournament_id = 2; DELETE FROM pairs WHERE tournament_id = 2",
+        ],
+      ])("does not finish a tournament with %s", async (_, statements) => {
+        for (const statement of statements.split("; ")) await run(statement);
+
+        await expect(
+          repository().finish("apertura-villa-emilia-2027")
+        ).resolves.toBe("not-finishable");
+        expect(await statusOf("apertura-villa-emilia-2027")).toMatchObject({
+          status: "in_progress",
+          delay: 20,
+          notice: "Llueve",
+        });
+      });
+
+      it.each([
+        ["a draft", "clausura-regatas-2027"],
+        ["a finished tournament", "clausura-regatas-2026"],
+      ])("does not finish %s", async (_, slug) => {
+        const before = await statusOf(slug);
+        await expect(repository().finish(slug)).resolves.toBe("not-finishable");
+        expect(await statusOf(slug)).toEqual(before);
+      });
+    });
+
+    it("sends a tournament in progress back to draft, keeping its results and clearing its delay and notice", async () => {
+      await run(
+        "UPDATE tournaments SET delay_minutes = 20, notice = 'Llueve', notice_updated_at = '2026-12-15T10:00:00.000Z' WHERE id = 2"
+      );
+      await run(
+        "INSERT INTO pairs (id, tournament_id, category_id, zone, player_1_id, player_2_id) VALUES (20, 2, 'tercera', NULL, 1, 2), (21, 2, 'tercera', NULL, 3, 4)"
+      );
+      await run(
+        "INSERT INTO matches (tournament_id, category_id, stage_id, number, sets, side_a_pair_id, side_b_pair_id) VALUES (2, 'tercera', 'final', 1, '[[12,8],[12,10]]', 20, 21)"
+      );
+
+      await expect(
+        repository().returnToDraft("apertura-villa-emilia-2027")
+      ).resolves.toBe("returned");
+      expect(await statusOf("apertura-villa-emilia-2027")).toEqual({
+        status: "draft",
+        delay: null,
+        notice: null,
+        noticeAt: null,
+      });
+      expect((await matchesOf(2))[0]).toMatchObject({
+        sets: "[[12,8],[12,10]]",
+        version: 0,
+      });
+    });
+
+    it.each([
+      ["a draft", "clausura-regatas-2027", "draft"],
+      ["a finished tournament", "clausura-regatas-2026", "finished"],
+    ])("does not send %s back to draft", async (_, slug, status) => {
+      await expect(repository().returnToDraft(slug)).resolves.toBe(
+        "not-in-progress"
+      );
+      expect((await statusOf(slug)).status).toBe(status);
+    });
   });
 });

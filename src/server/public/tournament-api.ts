@@ -1,5 +1,5 @@
 import { tournamentDataOf } from "../../data/tournament-data";
-import { PUBLIC_CACHE_CONTROL } from "./cache";
+import { publicCacheControl } from "./cache";
 import { resolveTournamentData, type TournamentSources } from "./tournaments";
 
 const json = (body: unknown, status: number, cacheControl: string) =>
@@ -12,9 +12,9 @@ const json = (body: unknown, status: number, cacheControl: string) =>
   });
 
 /**
- * The answer of `/api/torneos/<slug>.json`: the finished tournament's pairs
- * and matches with the public cache policy; a 404 for an unknown slug, a
- * draft or a tournament in progress; an uncached 500 with no detail when D1
+ * The answer of `/api/torneos/<slug>.json`: the pairs and matches of a
+ * finished tournament or of the one in progress, with the public cache
+ * policy (the shorter, live one while in progress); a 404 for an unknown slug or a draft; an uncached 500 with no detail when D1
  * fails.
  */
 export async function tournamentDataResponse(
@@ -26,5 +26,9 @@ export async function tournamentDataResponse(
     return json({ error: "not-found" }, 404, "no-store");
   if (data.kind === "unavailable")
     return json({ error: "unavailable" }, 500, "no-store");
-  return json(tournamentDataOf(data.tournament), 200, PUBLIC_CACHE_CONTROL);
+  return json(
+    tournamentDataOf(data.tournament),
+    200,
+    publicCacheControl(data.tournament.inProgress)
+  );
 }

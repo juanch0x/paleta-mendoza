@@ -2,7 +2,10 @@ import { readdir, readFile } from "node:fs/promises";
 import type { APIContext } from "astro";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { PUBLIC_CACHE_CONTROL } from "../server/public/cache";
+import {
+  LIVE_CACHE_CONTROL,
+  PUBLIC_CACHE_CONTROL,
+} from "../server/public/cache";
 import type { PublicSources } from "../server/public/pages";
 import { failedPage, notFoundPage } from "../server/public/responses";
 
@@ -82,6 +85,13 @@ describe("public routes that read D1", () => {
 
   it("caches public responses for one minute", () => {
     expect(PUBLIC_CACHE_CONTROL).toBe("public, max-age=60");
+  });
+
+  it("caches the tournament in progress for ten seconds only, page and JSON", async () => {
+    expect(LIVE_CACHE_CONTROL).toBe("public, max-age=10");
+    expect(await source("../pages/torneos/[slug].astro")).toContain(
+      "setPublicCache(Astro.response.headers, summary.inProgress);"
+    );
   });
 
   it("the error page renders on demand, uncached, with no error detail", async () => {
