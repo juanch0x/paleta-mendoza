@@ -35,3 +35,7 @@
 - **Reads.** Every open tab of the tournament in progress reads the endpoint every 2 minutes, and every page view reads the live-dot endpoint once. D1 Free allows 5M rows read a day, account-wide and shared with production; issue 29 measures this before production.
 - **Production database.** Agents never run remote commands against the D1 databases.
 - **PRs** target `feat/d1`; the body starts with "## Why this way" then "## Scenarios covered". Vitest runs with `--exclude '.claude/**'`.
+
+## Comments
+
+- 2026-12-15 (agent, from the issue 25 review): since issue 25 the tournament in progress is public, and its reads have no shared cache. Each call of `/api/torneos/<slug>.json` reads about 250 to 400 rows, plus the page's summary query; `max-age=10` only helps one browser. 100 spectators polling every 30 seconds would use up the 5M rows a day (account-wide, shared with production) in about 3 hours, and then admin writes fail too. This issue must add a shared short cache (Workers Cache, or `caches.default` keyed by slug) or a cheap version check before the full read, and pollers must stop on a 404 (the tournament went back to draft).
