@@ -23,6 +23,7 @@ import {
   matchesSummary,
   newMatchPage,
   readMatchFilters,
+  resolveFilters,
   REFRESH_FIELD,
   REFRESH_VALUE,
   type MatchActions,
@@ -461,6 +462,30 @@ describe("matchesList", () => {
     expect(filterBar(list).clearHref).toBe(list.clearHref);
   });
 
+  it("means the same filters from the no-JS Categoría form as from each option's link", () => {
+    const inProgress = tournament({ status: "in_progress" });
+    const now = "2027-02-14T12:00";
+    for (const start of ["", "dia=todos&falta=si", "dia=2027-02-13&falta=si"]) {
+      const bar = filterBar(listAt(start, now, inProgress));
+      for (const option of bar.category.options) {
+        // What the GET form posts: the select (empty for "Todas") and the
+        // hidden fields.
+        const form = new URLSearchParams([
+          ["categoria", option.id],
+          ...bar.category.hidden.map(f => [f.name, f.value]),
+        ]);
+        const link = new URL(option.href, ORIGIN).searchParams;
+        const resolved = (query: URLSearchParams) =>
+          resolveFilters(inProgress, FIXTURE, readMatchFilters(query), now);
+
+        expect(resolved(form)).toEqual(resolved(link));
+        expect(listAt(form.toString(), now, inProgress).add).toEqual(
+          listAt(link.toString(), now, inProgress).add
+        );
+      }
+    }
+  });
+
   it("ignores a malformed filter", () => {
     expect(
       readMatchFilters(
@@ -632,6 +657,34 @@ describe("matchesPage", () => {
       "El partido ya tiene resultado.",
       "Para mostrártelo, se quitó ese filtro.",
     ]);
+  });
+
+  it("turns the default day over at midnight in Mendoza, not in UTC", async () => {
+    const opened = async (now: string, matches = FIXTURE) => {
+      const { options } = setup(matches, tournament({ status: "in_progress" }));
+      const result = await matchesPage({
+        ...options(get("/admin/torneos/t/partidos")),
+        now: new Date(now),
+      });
+      if (result.kind !== "render" || "failure" in result.view)
+        throw new Error("expected the list");
+      return result.view.list;
+    };
+
+    // 23:59 on Saturday in Mendoza, though UTC is already Sunday.
+    const before = await opened("2027-02-14T02:59:00Z");
+    expect(before.groups.map(g => g.key)).toEqual(["2027-02-13"]);
+    expect(before.filters?.strip.days[0].selected).toBe(true);
+
+    // 00:00 on Sunday in Mendoza.
+    const after = await opened("2027-02-14T03:00:00Z");
+    expect(after.groups.map(g => g.key)).toEqual(["2027-02-14"]);
+
+    // Sunday with no match: every day.
+    const saturdayOnly = FIXTURE.filter(m => m.id !== 3);
+    const none = await opened("2027-02-14T03:00:00Z", saturdayOnly);
+    expect(none.filters?.strip.all.selected).toBe(true);
+    expect(none.filters?.strip.days.every(d => !d.selected)).toBe(true);
   });
 
   it("opens on today in a tournament in progress, from the same one read", async () => {
@@ -1427,6 +1480,65 @@ describe("editMatchPage", () => {
       location:
         "/admin/torneos/t/partidos?partido=guardado&fuera=falta&cual=1#partido-1",
     });
+  });
+
+  it("treats a missing dia that opened on today as today, and drops it to Todos when the saved match is on another day", async () => {
+    const { options } = setup(FIXTURE, tournament({ status: "in_progress" }));
+    // Sunday 12:00 in Mendoza: the list with no dia opened on Sunday.
+    const now = new Date("2027-02-14T15:00:00Z");
+
+    const edited = await editMatchPage({
+      ...options(post("/admin/torneos/t/partidos/1", match1()), "1"),
+      now,
+    });
+    expect(edited).toEqual({
+      kind: "redirect",
+      location:
+        "/admin/torneos/t/partidos?dia=todos&partido=guardado&fuera=dia&cual=1#partido-1",
+    });
+
+    const added = await newMatchPage({
+      ...options(post("/admin/torneos/t/partidos/nuevo", matchFields())),
+      now,
+    });
+    expect(added).toEqual({
+      kind: "redirect",
+      location:
+        "/admin/torneos/t/partidos?dia=todos&partido=agregado&fuera=dia&cual=4#partido-4",
+    });
+  });
+
+  it("keeps today, spelled out, when the saved match is on today", async () => {
+    const { options } = setup(FIXTURE, tournament({ status: "in_progress" }));
+
+    const added = await newMatchPage({
+      ...options(
+        post(
+          "/admin/torneos/t/partidos/nuevo",
+          matchFields({ scheduledAt: "2027-02-14T21:30" })
+        )
+      ),
+      now: new Date("2027-02-14T15:00:00Z"),
+    });
+
+    expect(added).toEqual({
+      kind: "redirect",
+      location:
+        "/admin/torneos/t/partidos?dia=2027-02-14&partido=agregado#partido-4",
+    });
+  });
+
+  it("does not carry a stale day or category into the return, so no note claims a move", async () => {
+    for (const query of ["dia=2027-02-20", "categoria=primera"]) {
+      const { options } = setup();
+      const result = await editMatchPage(
+        options(post(`/admin/torneos/t/partidos/1?${query}`, match1()), "1")
+      );
+      expect(result).toEqual({
+        kind: "redirect",
+        location: "/admin/torneos/t/partidos?partido=guardado#partido-1",
+      });
+    }
   });
 
   it("maps an old Estado filter on the edit page to Falta resultado on the way back", async () => {

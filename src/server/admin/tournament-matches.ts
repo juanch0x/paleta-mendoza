@@ -477,6 +477,35 @@ export function effectiveFilters(
   };
 }
 
+/** The days with matches, in order (undated matches have none). */
+const matchDays = (matches: readonly FilteredFacts[]) =>
+  [...new Set(matches.flatMap(m => dayOf(m.scheduledAt) ?? []))].sort();
+
+/**
+ * The filters exactly as the list applied them, from the same matches:
+ * stale or unknown values ignored, and no day resolved to the default
+ * (`defaultDay`) at `now` (Mendoza local time). A save resolves them before
+ * deciding which filters would hide the saved match, so an absent `dia`
+ * that opened on today counts as today. Pure.
+ */
+export function resolveFilters(
+  tournament: Pick<TournamentAdminRecord, "status">,
+  matches: readonly FilteredFacts[],
+  requested: MatchFilters,
+  now: string
+): { day: string | undefined; written: MatchFilters; fallback?: string } {
+  const days = matchDays(matches);
+  const fallback = defaultDay(tournament.status, days, now.slice(0, 10));
+  return {
+    ...effectiveFilters(requested, {
+      days,
+      categoriesWithMatches: new Set(matches.map(m => m.categoryId)),
+      fallback,
+    }),
+    ...(fallback && { fallback }),
+  };
+}
+
 /**
  * The day strip: "Todos" and one chip per day with matches, each a link that
  * keeps Categoría and the toggle. A day with a match missing its result
@@ -588,16 +617,14 @@ export function matchesList(
       (a.scheduledAt ?? "").localeCompare(b.scheduledAt ?? "") ||
       a.number - b.number
   );
-  const days = [
-    ...new Set(ordered.flatMap(m => dayOf(m.scheduledAt) ?? [])),
-  ].sort();
+  const days = matchDays(ordered);
   const withMatches = new Set(ordered.map(m => m.categoryId));
-  const fallback = defaultDay(tournament.status, days, today);
-  const effective = effectiveFilters(requested, {
-    days,
-    categoriesWithMatches: withMatches,
-    fallback,
-  });
+  const { fallback, ...effective } = resolveFilters(
+    tournament,
+    ordered,
+    requested,
+    now
+  );
   const { written } = effective;
 
   const filters: MatchFilterBar | undefined = ordered.length
@@ -1414,17 +1441,23 @@ export async function newMatchPage(
     const errors = await conflictErrors(options, tournament, data, values);
     return render(409, errors, errors.length ? undefined : "conflict");
   }
+  const now = mendozaNow(options.now);
   return {
     kind: "redirect",
-    location: returnToMatches(slug, filters, "added", {
-      match: {
-        id: outcome.created,
-        scheduledAt: check.value.scheduledAt,
-        categoryId: check.value.categoryId,
-        sets: null,
-      },
-      now: mendozaNow(options.now),
-    }),
+    location: returnToMatches(
+      slug,
+      resolveFilters(tournament, data.matches, filters, now).written,
+      "added",
+      {
+        match: {
+          id: outcome.created,
+          scheduledAt: check.value.scheduledAt,
+          categoryId: check.value.categoryId,
+          sets: null,
+        },
+        now,
+      }
+    ),
   };
 }
 
@@ -1579,17 +1612,23 @@ export async function editMatchPage(
     );
     return render(409, errors, errors.length ? undefined : "conflict");
   }
+  const now = mendozaNow(options.now);
   return {
     kind: "redirect",
-    location: returnToMatches(slug, filters, "saved", {
-      match: {
-        id: match.id,
-        scheduledAt: check.value.scheduledAt,
-        categoryId: check.value.categoryId,
-        sets: match.sets,
-      },
-      now: mendozaNow(options.now),
-    }),
+    location: returnToMatches(
+      slug,
+      resolveFilters(tournament, data.matches, filters, now).written,
+      "saved",
+      {
+        match: {
+          id: match.id,
+          scheduledAt: check.value.scheduledAt,
+          categoryId: check.value.categoryId,
+          sets: match.sets,
+        },
+        now,
+      }
+    ),
   };
 }
 
