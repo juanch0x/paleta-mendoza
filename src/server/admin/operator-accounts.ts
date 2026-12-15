@@ -53,6 +53,11 @@ const toOperator = (user: ApiUser): OperatorAccount => ({
   active: !user.banned,
 });
 
+/** Users per `listUsers` call; Better Auth's own default cap is 100. */
+export const OPERATOR_PAGE_SIZE = 100;
+/** A bound on the pages read, so a misbehaving API cannot loop forever. */
+const OPERATOR_PAGES_MAX = 50;
+
 /** Active operators first, then by name. */
 function byStateThenName(a: OperatorAccount, b: OperatorAccount): number {
   if (a.active !== b.active) return a.active ? -1 : 1;
@@ -88,17 +93,32 @@ export function operatorAccounts(service: AuthService, headers: Headers) {
   return {
     get,
 
-    /** Every operator (never the admin), active ones first. */
+    /**
+     * Every operator (never the admin), active ones first. Read page by
+     * page: without a limit Better Auth 1.7.30 returns at most 100 users
+     * (`defaultFindManyLimit`), and an operator past that cap would look
+     * like no account at all ("no disponible" when assigning).
+     */
     async list(): Promise<OperatorAccount[]> {
-      const { users } = await api.listUsers({
-        query: {
-          filterField: "role",
-          filterOperator: "eq",
-          filterValue: ROLES.operator,
-        },
-        headers,
-      });
-      return (users as ApiUser[])
+      const users: ApiUser[] = [];
+      for (let page = 0; page < OPERATOR_PAGES_MAX; page++) {
+        const { users: found } = await api.listUsers({
+          query: {
+            filterField: "role",
+            filterOperator: "eq",
+            filterValue: ROLES.operator,
+            // A unique column, so pages never overlap or skip a user.
+            sortBy: "id",
+            sortDirection: "asc",
+            limit: OPERATOR_PAGE_SIZE,
+            offset: page * OPERATOR_PAGE_SIZE,
+          },
+          headers,
+        });
+        users.push(...(found as ApiUser[]));
+        if (found.length < OPERATOR_PAGE_SIZE) break;
+      }
+      return users
         .filter(user => isOperatorRole(user.role))
         .map(toOperator)
         .sort(byStateThenName);
