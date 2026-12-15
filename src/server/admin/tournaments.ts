@@ -482,6 +482,7 @@ const NOTICES = {
   "operador-ya-asignado": "operator-already",
   "operador-sin-elegir": "operator-not-chosen",
   "operador-no-disponible": "operator-unavailable",
+  "operador-inexistente": "operator-gone",
   "operadores-cambiaron": "operators-changed",
   "operadores-error": "operators-failed",
 } as const satisfies Record<string, TournamentNotice>;

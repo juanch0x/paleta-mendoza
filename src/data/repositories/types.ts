@@ -299,12 +299,13 @@ export interface TournamentAdminRepository {
    * `"assigned"` when a row was added; `"not-assigned"` when none was:
    * they were already assigned (never a second row), or the tournament
    * finished meanwhile. The caller checks that `userId` is an active
-   * operator first; the foreign key refuses an unknown id.
+   * operator first; the foreign key refuses an unknown id: that is
+   * `"unknown-operator"` (the account was deleted meanwhile).
    */
   assignOperator(assignment: {
     slug: string;
     userId: string;
-  }): Promise<"assigned" | "not-assigned">;
+  }): Promise<"assigned" | "not-assigned" | "unknown-operator">;
   /**
    * Removes the operator `userId` from a tournament that is not finished.
    * `"not-removed"` when there was nothing to remove or it finished.

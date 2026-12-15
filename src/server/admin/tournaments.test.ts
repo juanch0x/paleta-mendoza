@@ -28,7 +28,10 @@ import {
   type Panel,
   type TournamentPageOptions,
 } from "./tournaments";
-import { tournamentOperatorsPage } from "./tournament-operators";
+import {
+  OPERATOR_NOTICES,
+  tournamentOperatorsPage,
+} from "./tournament-operators";
 
 const ORIGIN = "https://paleta.example.com";
 
@@ -1448,6 +1451,89 @@ describe("assigning operators (issue 26)", () => {
       location: "/admin/torneos/t?operadores-cambiaron=1",
     });
     expect(db.rows.get("t")?.operatorIds).toEqual([]);
+  });
+
+  it.each([
+    ["assign", "op-ana", true, "operador-ya-asignado"],
+    ["remove", "op-ana", false, "operador-quitado"],
+  ] as const)(
+    "on a double tap to %s, says it is done when the other request already did it",
+    async (action, id, assigned, notice) => {
+      const { db, options } = setup([
+        record("t", { operatorIds: assigned ? [] : [id] }),
+      ]);
+      // The first tap lands between this request's read and its write.
+      const original = {
+        assign: db.repository.assignOperator,
+        remove: db.repository.removeOperator,
+      };
+      db.repository.assignOperator = async assignment => {
+        db.rows.get("t")!.operatorIds = [id];
+        return original.assign(assignment);
+      };
+      db.repository.removeOperator = async assignment => {
+        db.rows.get("t")!.operatorIds = [];
+        return original.remove(assignment);
+      };
+
+      await expect(
+        tournamentOperatorsPage(
+          options({
+            request: action === "assign" ? assign(id) : remove(id),
+            slug: "t",
+            ...directory(),
+          })
+        )
+      ).resolves.toEqual({
+        kind: "redirect",
+        location: `/admin/torneos/t?${notice}=1`,
+      });
+      expect(db.rows.get("t")?.operatorIds).toEqual(assigned ? [id] : []);
+    }
+  );
+
+  it("says the account no longer exists when the foreign key refuses it, and logs it with the slug", async () => {
+    const { db, options } = setup([record("t")]);
+    const logs: string[] = [];
+    db.repository.assignOperator = async () => "unknown-operator";
+
+    await expect(
+      tournamentOperatorsPage(
+        options({
+          request: assign("op-ana"),
+          slug: "t",
+          log: message => logs.push(message),
+          ...directory(),
+        })
+      )
+    ).resolves.toEqual({
+      kind: "redirect",
+      location: "/admin/torneos/t?operador-inexistente=1",
+    });
+    expect(logs).toEqual([
+      "Tournaments admin: operator assignment of t failed (unknown-operator).",
+    ]);
+    expect(OPERATOR_NOTICES["operator-gone"].title).toBe(
+      "Esa cuenta ya no existe. No se asignó."
+    );
+  });
+
+  it("logs a failed read of the accounts with the slug and the kind of error", async () => {
+    const { options } = setup([record("t")]);
+    const logs: string[] = [];
+
+    await tournamentOperatorsPage(
+      options({
+        request: assign("op-ana"),
+        slug: "t",
+        log: message => logs.push(message),
+        ...directory(true),
+      })
+    );
+
+    expect(logs).toEqual([
+      "Tournaments admin: operators (checking the operator) of t failed (Error, D1_ERROR).",
+    ]);
   });
 
   it("keeps the screen working when the accounts cannot be read, and refuses to assign blind", async () => {

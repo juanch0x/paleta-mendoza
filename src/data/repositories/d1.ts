@@ -293,7 +293,7 @@ export function createD1TournamentAdminRepository(
       // the primary key turns a second assignment into nothing written.
       // (`WHERE true`: SQLite needs a WHERE before an upsert's ON CONFLICT
       // after a SELECT.) An id that is not a user is refused by the
-      // foreign key, as nothing written too.
+      // foreign key: nothing written, said apart so the caller can tell.
       try {
         const rows = await db.all(sql`
           INSERT INTO tournament_operators (tournament_id, user_id)
@@ -303,7 +303,9 @@ export function createD1TournamentAdminRepository(
           RETURNING tournament_id`);
         return rows.length ? "assigned" : "not-assigned";
       } catch (error) {
-        if (isConstraintError(error)) return "not-assigned";
+        // The only constraint this statement can break is the user's
+        // foreign key: the tournament id comes from the SELECT itself.
+        if (isConstraintError(error)) return "unknown-operator";
         throw error;
       }
     },

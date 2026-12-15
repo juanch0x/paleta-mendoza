@@ -185,13 +185,13 @@ describe("D1 TournamentAdminRepository", () => {
       ).rejects.toThrow(/UNIQUE constraint failed/);
     });
 
-    it("refuses an id that is not a user (foreign key), writing nothing", async () => {
+    it("refuses an id that is not a user (foreign key) as an unknown operator, writing nothing", async () => {
       await expect(
         repository().assignOperator({
           slug: "otono-regatas-2027",
           userId: "no-existe",
         })
-      ).resolves.toBe("not-assigned");
+      ).resolves.toBe("unknown-operator");
       expect(await ids("otono-regatas-2027")).toEqual([]);
     });
 

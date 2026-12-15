@@ -55,6 +55,7 @@ export type OperatorNotice =
   | "operator-already"
   | "operator-not-chosen"
   | "operator-unavailable"
+  | "operator-gone"
   | "operators-changed"
   | "operators-failed";
 
@@ -76,6 +77,10 @@ export const OPERATOR_NOTICES: Record<
   "operator-unavailable": {
     tone: "warning",
     title: "Ese operador no está activo. No se asignó.",
+  },
+  "operator-gone": {
+    tone: "warning",
+    title: "Esa cuenta ya no existe. No se asignó.",
   },
   "operators-changed": {
     tone: "warning",
@@ -109,6 +114,7 @@ export type OperatorsBlock =
 /** The accounts, or `undefined` when they cannot be read. */
 async function readAccounts(
   options: TournamentPageOptions,
+  slug: string,
   step: string
 ): Promise<OperatorAccountSummary[] | undefined> {
   try {
@@ -116,7 +122,7 @@ async function readAccounts(
     return directory ? await directory.list() : undefined;
   } catch (error) {
     (options.log ?? defaultLog)(
-      `Tournaments admin: operators (${step}) failed (${errorKind(error)}).`
+      `Tournaments admin: operators (${step}) of ${slug} failed (${errorKind(error)}).`
     );
     return undefined;
   }
@@ -138,7 +144,11 @@ export async function operatorsBlock(
   );
   if (!permission.allowed) return undefined;
 
-  const accounts = await readAccounts(options, "reading accounts");
+  const accounts = await readAccounts(
+    options,
+    tournament.slug,
+    "reading accounts"
+  );
   if (!accounts) return { failure: "load" };
   return {
     assigned: assignedOperators(tournament.operatorIds, accounts),
@@ -192,6 +202,27 @@ export async function tournamentOperatorsPage(
       `Tournaments admin: operator ${what} slug=${slug} operator=${userId} user=${panel?.user.id ?? ""}`
     );
 
+  /**
+   * After a write that changed nothing: whether the tournament, read again,
+   * already is as asked (`assigned`: the operator is in it, or not) and
+   * still open. Fails to "no", which says the tournament changed.
+   */
+  const settled = async (assigned: boolean): Promise<boolean> => {
+    try {
+      const now = await options.tournaments.get(slug);
+      return (
+        now !== undefined &&
+        now.status !== "finished" &&
+        now.operatorIds.includes(userId) === assigned
+      );
+    } catch (error) {
+      log(
+        `Tournaments admin: operators (re-reading) of ${slug} failed (${errorKind(error)}).`
+      );
+      return false;
+    }
+  };
+
   switch (field(OPERATOR_FIELDS.action)) {
     case OPERATOR_ACTIONS.remove: {
       // Already gone (a second tab, a retry): nothing to write.
@@ -207,19 +238,28 @@ export async function tournamentOperatorsPage(
         );
         return back("operators-failed");
       }
-      if (outcome === "not-removed") return back("operators-changed");
+      if (outcome === "not-removed") {
+        // A double tap or a second tab removed them first: that is done.
+        return back(
+          (await settled(false)) ? "operator-removed" : "operators-changed"
+        );
+      }
       audit("removed");
       return back("operator-removed");
     }
     case OPERATOR_ACTIONS.assign: {
-      const accounts = await readAccounts(options, "checking the operator");
+      const accounts = await readAccounts(
+        options,
+        slug,
+        "checking the operator"
+      );
       if (!accounts) return back("operators-failed");
       const check = checkAssignment(userId, tournament.operatorIds, accounts);
       if (check === "not-chosen") return back("operator-not-chosen");
       if (check === "already") return back("operator-already");
       if (check === "unavailable") return back("operator-unavailable");
 
-      let outcome: "assigned" | "not-assigned";
+      let outcome: "assigned" | "not-assigned" | "unknown-operator";
       try {
         outcome = await options.tournaments.assignOperator({ slug, userId });
       } catch (error) {
@@ -228,7 +268,18 @@ export async function tournamentOperatorsPage(
         );
         return back("operators-failed");
       }
-      if (outcome === "not-assigned") return back("operators-changed");
+      if (outcome === "unknown-operator") {
+        log(
+          `Tournaments admin: operator assignment of ${slug} failed (unknown-operator).`
+        );
+        return back("operator-gone");
+      }
+      if (outcome === "not-assigned") {
+        // A double tap or a second tab assigned them first.
+        return back(
+          (await settled(true)) ? "operator-already" : "operators-changed"
+        );
+      }
       audit("assigned");
       return back("operator-assigned");
     }
