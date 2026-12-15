@@ -35,7 +35,9 @@ export type { TournamentStatus };
  * `add-pair` and `edit-pair` create and edit a tournament's pairs (issue
  * 22). `add-match`, `edit-match` and `delete-match` create, edit and delete
  * a tournament's matches (issue 23); `delete-match` also needs
- * `context.match`. Every action on one tournament needs `context.tournament`.
+ * `context.match`. `enter-result` loads, corrects and clears a match's
+ * result (issue 24). Every action on one tournament needs
+ * `context.tournament`.
  */
 export type PanelAction = SectionAction | TournamentAction;
 
@@ -52,7 +54,8 @@ export type TournamentAction =
   | { type: "edit-pair" }
   | { type: "add-match" }
   | { type: "edit-match" }
-  | { type: "delete-match" };
+  | { type: "delete-match" }
+  | { type: "enter-result" };
 
 /** What an action on one tournament needs to know about it. */
 export type TournamentFacts = {
@@ -186,13 +189,14 @@ export function can(
     // Name and club, and the pairs: the admin in any status but finished
     // (issue 30). The operator rules for pairs (only in draft, only their
     // tournaments) come with issue 26.
-    // The matches too, in draft and in progress (issue 23); the operator
-    // rules come with issue 26.
+    // The matches too, in draft and in progress (issue 23), and their
+    // results (issue 24); the operator rules come with issue 26.
     case "edit-tournament-details":
     case "add-pair":
     case "edit-pair":
     case "add-match":
     case "edit-match":
+    case "enter-result":
       return firstRefusal([
         () => manageTournaments(role),
         () => notFinished(context.tournament),

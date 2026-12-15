@@ -169,17 +169,48 @@ export const deleteMatchPath = (
   filters: MatchFilters = {}
 ) =>
   `${tournamentPath(slug)}/partidos/${encodeURIComponent(String(id))}/borrar${filterQuery(filters)}`;
+/** A match's result screen (issue 24): where its card leads. */
+export const resultPath = (
+  slug: string,
+  id: number | string,
+  filters: MatchFilters = {}
+) =>
+  `${tournamentPath(slug)}/partidos/${encodeURIComponent(String(id))}/resultado${filterQuery(filters)}`;
 
 /** The anchor of a match's row on the matches page. */
 export { matchAnchor };
 
-/** What the matches page confirms after a write. */
-export type MatchNotice = "added" | "saved" | "deleted";
-const NOTICE_PARAM = "partido";
-const NOTICE_VALUES: Record<MatchNotice, string> = {
+/**
+ * What the matches page confirms after a write. After a result:
+ * `result-saved` (positioned at the next match to load), `result-last`
+ * (none left after it in the list) or `result-cleared`.
+ */
+export type MatchNotice =
+  | "added"
+  | "saved"
+  | "deleted"
+  | "result-saved"
+  | "result-last"
+  | "result-cleared";
+export const NOTICE_PARAM = "partido";
+export const NOTICE_VALUES: Record<MatchNotice, string> = {
   added: "agregado",
   saved: "guardado",
   deleted: "borrado",
+  "result-saved": "resultado",
+  "result-last": "resultado-ultimo",
+  "result-cleared": "resultado-borrado",
+};
+
+/** The notice's title on the matches page (and in the dialog's answer). */
+export const MATCH_NOTICE_TITLES: Record<MatchNotice, string> = {
+  added: "Se agregó el partido",
+  saved: "Se guardaron los cambios del partido",
+  deleted: "Se borró el partido",
+  "result-saved": "Se guardó el resultado",
+  "result-last":
+    "Se guardó el resultado. No quedan partidos sin resultado en esta lista.",
+  "result-cleared": "Se borró el resultado",
 };
 
 /** A filter, by its field in {@link MatchFilters}. */
@@ -201,7 +232,7 @@ type FilteredFacts = Pick<
  * undated matches included; a calendar day keeps only that day's matches.
  * `now` is Mendoza's local time, for "Falta resultado".
  */
-const matchesFilter =
+export const matchesFilter =
   (filters: MatchFilters, now: string) => (match: FilteredFacts) => {
     const day = filterDay(filters);
     return (
@@ -431,8 +462,12 @@ export type MatchesList = {
   clearHref: string;
 };
 
-/** The match actions of the panel user on this tournament. */
-export type MatchActions = { add: ButtonState; edit: ButtonState };
+/**
+ * The match actions of the panel user on this tournament: adding a match,
+ * and opening a match's result screen (its card's link; the screen links
+ * on to the edit page).
+ */
+export type MatchActions = { add: ButtonState; result: ButtonState };
 
 export { A_DEFINIR, resultText };
 export const NO_DATE = "Sin fecha";
@@ -477,8 +512,17 @@ export function effectiveFilters(
   };
 }
 
+/** The list's order: by date and time (undated last), then number. */
+export const byDateAndTime = (
+  a: Pick<MatchAdminEntry, "scheduledAt" | "number">,
+  b: Pick<MatchAdminEntry, "scheduledAt" | "number">
+) =>
+  Number(a.scheduledAt === null) - Number(b.scheduledAt === null) ||
+  (a.scheduledAt ?? "").localeCompare(b.scheduledAt ?? "") ||
+  a.number - b.number;
+
 /** The days with matches, in order (undated matches have none). */
-const matchDays = (matches: readonly FilteredFacts[]) =>
+export const matchDays = (matches: readonly FilteredFacts[]) =>
   [...new Set(matches.flatMap(m => dayOf(m.scheduledAt) ?? []))].sort();
 
 /**
@@ -611,12 +655,7 @@ export function matchesList(
     tournamentLock({ ...tournament, hasResults: false }) !== undefined;
   const categoryName = (id: string) =>
     categories.find(c => c.id === id)?.name ?? id;
-  const ordered = [...matches].sort(
-    (a, b) =>
-      Number(a.scheduledAt === null) - Number(b.scheduledAt === null) ||
-      (a.scheduledAt ?? "").localeCompare(b.scheduledAt ?? "") ||
-      a.number - b.number
-  );
+  const ordered = [...matches].sort(byDateAndTime);
   const days = matchDays(ordered);
   const withMatches = new Set(ordered.map(m => m.categoryId));
   const { fallback, ...effective } = resolveFilters(
@@ -668,8 +707,8 @@ export function matchesList(
       categoryName: categoryName(match.categoryId),
       stage: stages.find(s => s.id === match.stageId),
       edit: rowEdit(
-        actions.edit,
-        editMatchPath(slug, match.id, written),
+        actions.result,
+        resultPath(slug, match.id, written),
         locked
       ),
       now,
@@ -718,7 +757,9 @@ function matchActionsFor(
 ): MatchActions {
   return {
     add: buttonState(permissionFor(panel, { type: "add-match" }, tournament)),
-    edit: buttonState(permissionFor(panel, { type: "edit-match" }, tournament)),
+    result: buttonState(
+      permissionFor(panel, { type: "enter-result" }, tournament)
+    ),
   };
 }
 
@@ -1018,13 +1059,16 @@ export const SEEN_FIELDS = {
   number: "seenNumber",
 } as const;
 
-const seenOf = (match: MatchAdminEntry): MatchSeen => ({
+export const seenOf = (match: MatchAdminEntry): MatchSeen => ({
   version: match.version,
   updatedAt: match.updatedAt ?? "",
   number: match.number,
 });
 
-const sameSeen = (seen: MatchSeen | undefined, match: MatchAdminEntry) => {
+export const sameSeen = (
+  seen: MatchSeen | undefined,
+  match: MatchAdminEntry
+) => {
   const now = seenOf(match);
   return (
     seen !== undefined &&
@@ -1034,7 +1078,7 @@ const sameSeen = (seen: MatchSeen | undefined, match: MatchAdminEntry) => {
   );
 };
 
-const guardOf = (seen: MatchSeen): MatchGuard => ({
+export const guardOf = (seen: MatchSeen): MatchGuard => ({
   expectedVersion: seen.version,
   expectedUpdatedAt: seen.updatedAt || null,
   expectedNumber: seen.number,
@@ -1700,7 +1744,7 @@ export async function deleteMatchPage(
     data.categories,
     data.stages,
     { day: ALL_DAYS },
-    { add: { state: "hidden" }, edit: { state: "hidden" } },
+    { add: { state: "hidden" }, result: { state: "hidden" } },
     mendozaNow(options.now)
   ).groups[0].rows[0];
   const render = (

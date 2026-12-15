@@ -50,7 +50,7 @@ export function parseSets(value: string, rule: ScoringRule): SetScore[] {
     throw new Error("La regla de puntuación no coincide con sus tantos");
   }
   const messages = messagesFor(rule);
-  const setsToWin = Math.floor(rule.mejorDe / 2) + 1;
+  const setsToWin = setsToWinOf(rule);
   if (tokens.length < setsToWin || tokens.length > rule.mejorDe) {
     throw new Error(messages.setCount(setsToWin, rule.mejorDe));
   }
@@ -58,18 +58,50 @@ export function parseSets(value: string, rule: ScoringRule): SetScore[] {
   const sets = tokens.map((token, index) =>
     parseSet(token, index, rule.tantos[index])
   );
+  const problem = setsProblem(sets, rule);
+  if (problem?.kind === "extra") throw new Error(messages.extraSet);
+  if (problem?.kind === "missing") throw new Error(messages.missingSet);
+
+  return sets;
+}
+
+/**
+ * What is wrong with the sequence of finished sets as a whole: a set played
+ * after a side already won the match (`extra`, with that set's 0-based
+ * index), or not enough sets for either side to win (`missing`);
+ * `undefined` when the sets define a winner and stop there.
+ */
+export type SetsProblem =
+  | { kind: "extra"; index: number }
+  | { kind: "missing" };
+
+export function setsProblem(
+  sets: readonly SetScore[],
+  rule: ScoringRule
+): SetsProblem | undefined {
+  const setsToWin = setsToWinOf(rule);
   let winsA = 0;
   let winsB = 0;
   for (let index = 0; index < sets.length; index++) {
-    if (index > 0 && Math.max(winsA, winsB) === setsToWin) {
-      throw new Error(messages.extraSet);
-    }
+    if (Math.max(winsA, winsB) === setsToWin) return { kind: "extra", index };
     if (winnerOf(sets[index]) === "a") winsA++;
     else winsB++;
   }
-  if (Math.max(winsA, winsB) < setsToWin) throw new Error(messages.missingSet);
+  return Math.max(winsA, winsB) < setsToWin ? { kind: "missing" } : undefined;
+}
 
-  return sets;
+/** The sets a side must win to win the match: more than half of `mejorDe`. */
+export function setsToWinOf(rule: ScoringRule): number {
+  return Math.floor(rule.mejorDe / 2) + 1;
+}
+
+/**
+ * Whether a set's score is a finished set of target `target`: it ends
+ * exactly at the target (no win by two), with no tie. The one place this
+ * rule lives; the result form (src/domain/result-entry.ts) asks it too.
+ */
+export function isFinishedSet(score: SetScore, target: number): boolean {
+  return score[0] !== score[1] && Math.max(...score) === target;
 }
 
 function parseSet(token: string, index: number, target: number): SetScore {
@@ -78,7 +110,7 @@ function parseSet(token: string, index: number, target: number): SetScore {
 
   const score: SetScore = [Number(match[1]), Number(match[2])];
 
-  if (score[0] === score[1] || Math.max(...score) !== target) {
+  if (!isFinishedSet(score, target)) {
     throw new Error(
       `El set ${index + 1} debe terminar ${target}-N, sin empate`
     );

@@ -111,6 +111,10 @@ function recordingRepositories() {
     create: record("matches.create"),
     update: record("matches.update"),
     delete: record("matches.delete"),
+    get: record("matches.get"),
+    facts: record("matches.facts"),
+    saveResult: record("matches.saveResult"),
+    clearResult: record("matches.clearResult"),
   };
   const repositories: RouteRepositories = {
     async tournaments() {
@@ -134,7 +138,7 @@ function recordingRepositories() {
 }
 
 describe("tournament routes", () => {
-  it("finds the tournament pages of issues 21 to 23", () => {
+  it("finds the tournament pages of issues 21 to 24", () => {
     expect(routes.map(r => r.route)).toEqual(
       expect.arrayContaining([
         "/admin/torneos",
@@ -149,6 +153,7 @@ describe("tournament routes", () => {
         "/admin/torneos/[slug]/partidos/nuevo",
         "/admin/torneos/[slug]/partidos/[match]",
         "/admin/torneos/[slug]/partidos/[match]/borrar",
+        "/admin/torneos/[slug]/partidos/[match]/resultado",
       ])
     );
   });

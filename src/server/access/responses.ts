@@ -108,7 +108,7 @@ a{color:#1d4ed8}
 <body>
 <main>
 <h1>${escapeHtml(title)}</h1>
-<p>${escapeHtml(body)}</p>
+<p data-refusal-message>${escapeHtml(body)}</p>
 <p>${BACK_LINKS[refusal.status] ?? '<a href="/">Volver al inicio</a>'}</p>
 </main>
 </body>

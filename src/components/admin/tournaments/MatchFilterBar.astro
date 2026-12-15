@@ -1,5 +1,8 @@
 ---
 import type { MatchFilterBar } from "@/server/admin/tournament-matches";
+import DayChip from "./DayChip.astro";
+import { CHIP, IDLE_CHIP, SELECTED_CHIP } from "./day-chip-classes";
+import MissingToggle from "./MissingToggle.astro";
 
 // The filters of the matches page (the owner's chosen prototype, "1 · Tira
 // de días + desplegables"), kept in the URL query so they combine and work
@@ -23,10 +26,6 @@ export interface Props {
 }
 
 const { bar } = Astro.props;
-const chip =
-  "flex min-h-13 min-w-16 shrink-0 flex-col items-center justify-center rounded-lg border-2 px-3 leading-tight no-underline";
-const selectedChip = "border-accent bg-accent text-background";
-const idleChip = "border-foreground/40 bg-background hover:bg-muted";
 ---
 
 <nav aria-label="Filtros de partidos" class="mt-6" data-match-filters>
@@ -35,9 +34,9 @@ const idleChip = "border-foreground/40 bg-background hover:bg-muted";
       href={bar.strip.all.href}
       aria-current={bar.strip.all.selected ? "true" : undefined}
       class:list={[
-        chip,
+        CHIP,
         "text-lg font-semibold",
-        bar.strip.all.selected ? selectedChip : `${idleChip} text-foreground`,
+        bar.strip.all.selected ? SELECTED_CHIP : `${IDLE_CHIP} text-foreground`,
       ]}
       data-day-chip
     >
@@ -50,41 +49,7 @@ const idleChip = "border-foreground/40 bg-background hover:bg-muted";
       aria-label="Días"
       data-day-strip
     >
-      {
-        bar.strip.days.map(day => (
-          <li class="flex">
-            <a
-              href={day.href}
-              aria-label={day.label}
-              aria-current={day.selected ? "true" : undefined}
-              data-day-chip
-              data-today={day.today ? "" : undefined}
-              class:list={[
-                chip,
-                "relative",
-                day.selected
-                  ? selectedChip
-                  : [
-                      idleChip,
-                      day.missingResult ? "text-danger" : "text-foreground",
-                    ],
-              ]}
-            >
-              {day.missingResult && (
-                <span
-                  aria-hidden="true"
-                  class:list={[
-                    "absolute top-1 right-1 size-2 rounded-full",
-                    day.selected ? "bg-background" : "bg-danger",
-                  ]}
-                />
-              )}
-              <span class="text-sm">{day.weekday}</span>
-              <span class="text-base font-bold tabular-nums">{day.date}</span>
-            </a>
-          </li>
-        ))
-      }
+      {bar.strip.days.map(day => <DayChip chip={day} />)}
     </ul>
   </div>
 
@@ -126,23 +91,9 @@ const idleChip = "border-foreground/40 bg-background hover:bg-muted";
       }
     </form>
 
-    {
-      bar.missing && (
-        <a
-          href={bar.missing.href}
-          aria-current={bar.missing.pressed ? "true" : undefined}
-          class:list={[
-            "inline-flex min-h-11 items-center justify-center gap-1 rounded-lg border-2 px-2 text-center text-base leading-tight font-semibold no-underline",
-            bar.missing.pressed
-              ? "border-danger bg-danger text-background"
-              : "border-danger-border bg-danger-subtle text-danger",
-          ]}
-        >
-          {bar.missing.pressed && <span aria-hidden="true">✓</span>}
-          {bar.missing.label}
-        </a>
-      )
-    }
+    <div data-missing-slot>
+      {bar.missing && <MissingToggle toggle={bar.missing} />}
+    </div>
   </div>
 
   {

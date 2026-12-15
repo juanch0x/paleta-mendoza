@@ -117,6 +117,14 @@ export function dayChipParts(day: string): { weekday: string; date: string } {
   return { weekday, date: `${parts.date}/${parts.month}` };
 }
 
+/** A day in a compact header: "Vie 18 dic". */
+export function dayShort(day: string): string {
+  const parts = dateParts(day);
+  if (!parts) return day;
+  const { weekday } = dayChipParts(day);
+  return `${weekday} ${parts.date} ${MONTHS[parts.month - 1].slice(0, 3)}`;
+}
+
 /** Mendoza's offset from UTC: always 3 hours behind (no daylight saving). */
 const MENDOZA_OFFSET_MS = -3 * 60 * 60 * 1000;
 

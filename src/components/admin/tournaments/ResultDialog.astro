@@ -1,0 +1,48 @@
+---
+// The matches page's result dialog: empty until a card is tapped, then the
+// result screen's panel loaded into it (result-dialog.ts explains how).
+// Without JavaScript it is never opened and the cards are plain links.
+//
+// On a phone it takes the whole width and at most the visible height
+// (`dvh`, and the visual viewport while the keyboard is open), and scrolls,
+// so the set inputs and "Guardar" stay reachable above the keyboard. The
+// close button sits in a bar that stays at the top while it scrolls.
+---
+
+<dialog
+  data-result-dialog
+  aria-labelledby="result-dialog-title"
+  class="bg-background text-foreground m-0 mx-auto max-h-dvh w-full max-w-xl overflow-y-auto overscroll-contain p-0 text-lg leading-relaxed backdrop:bg-black/60 sm:mt-6 sm:max-h-[calc(100dvh-3rem)] sm:rounded-lg"
+>
+  <div
+    class="bg-background border-border sticky top-0 z-10 flex items-center gap-2 border-b-2 px-4 py-2"
+  >
+    <h2 id="result-dialog-title" class="flex-1 text-2xl font-semibold">
+      Resultado
+    </h2>
+    <button
+      type="button"
+      data-result-close
+      class="text-accent hover:bg-muted inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg px-3 text-lg font-semibold"
+    >
+      Cerrar <span aria-hidden="true" class="text-2xl leading-none">×</span>
+    </button>
+  </div>
+  <div class="px-4 pb-8">
+    <p
+      data-result-status
+      role="status"
+      class="mt-4 text-lg font-semibold"
+      hidden
+    >
+    </p>
+    <div data-result-slot></div>
+  </div>
+</dialog>
+
+<script>
+  import { setUpResultDialog } from "./result-dialog";
+
+  // Runs on the first load and after Astro client-router navigations.
+  document.addEventListener("astro:page-load", setUpResultDialog);
+</script>

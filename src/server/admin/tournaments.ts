@@ -52,6 +52,7 @@ import {
   newMatchPage,
   type MatchesSummaryRow,
 } from "./tournament-matches";
+import { matchResultPage } from "./match-result";
 
 // Request handling for the tournament pages of the panel
 // (src/pages/admin/torneos/). Every handler first asks the permission helper
@@ -101,6 +102,17 @@ export function logFailure(log: Logger, action: string, error: unknown) {
   log(
     `Tournaments admin: ${action} failed (${error instanceof Error ? error.name : "unknown error"}).`
   );
+}
+
+/**
+ * What kind of error it was, never its message (which may quote data): the
+ * D1 or SQLite code in the message when there is one ("D1_ERROR",
+ * "SQLITE_CONSTRAINT"), else the error's class.
+ */
+export function errorKind(error: unknown): string {
+  if (!(error instanceof Error)) return "unknown error";
+  const code = /\b(?:D1|SQLITE)_[A-Z_]+\b/.exec(error.message)?.[0];
+  return code ? `${error.name}, ${code}` : error.name;
 }
 
 /** What every tournament page handler receives. */
@@ -726,6 +738,7 @@ export const TOURNAMENT_ROUTE_HANDLERS = {
   "/admin/torneos/[slug]/partidos/nuevo": newMatchPage,
   "/admin/torneos/[slug]/partidos/[match]": editMatchPage,
   "/admin/torneos/[slug]/partidos/[match]/borrar": deleteMatchPage,
+  "/admin/torneos/[slug]/partidos/[match]/resultado": matchResultPage,
 } as const satisfies Record<
   string,
   (options: TournamentPageOptions) => Promise<PageResult<unknown>>

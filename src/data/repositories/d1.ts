@@ -471,8 +471,13 @@ export function createD1PairAdminRepository(
  * into `"conflict"`, and so does a time another match of the tournament
  * took meanwhile (`timeFree`).
  */
+/** How many match ids one "unreadable sets" log line names at most. */
+const UNREADABLE_IDS_LOGGED = 10;
+
 export function createD1MatchAdminRepository(
-  database: D1Database
+  database: D1Database,
+  // eslint-disable-next-line no-console -- server log, read in Workers Logs
+  log: (message: string) => void = message => console.error(message)
 ): MatchAdminRepository {
   const db = drizzle(database);
   const editableTournament = (slug: string) =>
@@ -555,46 +560,173 @@ export function createD1MatchAdminRepository(
   };
   const side = (id: number | null, name: string | null) =>
     id === null ? null : { pairId: id, name: name ?? "" };
+  /**
+   * A match's stored sets. Scores stored as text ("6") are read as numbers,
+   * as elsewhere. A row that is not a list of pairs reads as no result (the
+   * screen can then write a good one); its id goes in `unreadable`, which
+   * the read logs once ({@link logUnreadable}).
+   */
+  const setsOf = (
+    id: number,
+    stored: string | null,
+    unreadable: number[]
+  ): [number, number][] | null => {
+    if (stored === null) return null;
+    try {
+      const sets: unknown = JSON.parse(stored);
+      if (
+        Array.isArray(sets) &&
+        sets.every(set => Array.isArray(set) && set.length === 2)
+      ) {
+        const read = (sets as [unknown, unknown][]).map(
+          ([a, b]): [number, number] => [Number(a), Number(b)]
+        );
+        if (read.flat().every(Number.isFinite)) return read;
+      }
+    } catch {
+      // Counted below.
+    }
+    unreadable.push(id);
+    return null;
+  };
+  /** One line per read: how many matches had unreadable sets, and which. */
+  const logUnreadable = (unreadable: readonly number[]) => {
+    if (!unreadable.length) return;
+    const shown = [...unreadable]
+      .sort((a, b) => a - b)
+      .slice(0, UNREADABLE_IDS_LOGGED)
+      .join(", ");
+    const more = unreadable.length > UNREADABLE_IDS_LOGGED ? ", …" : "";
+    log(
+      `Matches admin: ${unreadable.length} match(es) with unreadable sets, read as no result (ids ${shown}${more})`
+    );
+  };
+
+  /** The columns of a match as the admin reads it, with its side names. */
+  const entryColumns = sql`m.id AS id, m.number AS number,
+    m.category_id AS categoryId, m.stage_id AS stageId, m.zone AS zone,
+    m.scheduled_at AS scheduledAt, m.note AS note, m.sets AS sets,
+    m.version AS version, m.updated_at AS updatedAt,
+    m.side_a_pair_id AS sideAId, a1.name || ' / ' || a2.name AS sideAName,
+    m.side_b_pair_id AS sideBId, b1.name || ' / ' || b2.name AS sideBName`;
+  const entryJoins = sql`JOIN tournaments AS t ON t.id = m.tournament_id
+    LEFT JOIN pairs AS pa ON pa.id = m.side_a_pair_id
+    LEFT JOIN players AS a1 ON a1.id = pa.player_1_id
+    LEFT JOIN players AS a2 ON a2.id = pa.player_2_id
+    LEFT JOIN pairs AS pb ON pb.id = m.side_b_pair_id
+    LEFT JOIN players AS b1 ON b1.id = pb.player_1_id
+    LEFT JOIN players AS b2 ON b2.id = pb.player_2_id`;
+  const entryOf = (row: ListRow, unreadable: number[]) => ({
+    id: row.id,
+    number: row.number,
+    categoryId: row.categoryId,
+    stageId: row.stageId,
+    zone: row.zone,
+    scheduledAt: row.scheduledAt,
+    note: row.note,
+    sideA: side(row.sideAId, row.sideAName),
+    sideB: side(row.sideBId, row.sideBName),
+    sets: setsOf(row.id, row.sets, unreadable),
+    version: row.version,
+    updatedAt: row.updatedAt,
+  });
 
   return {
     async list(tournamentSlug) {
       const rows = await db.all<ListRow>(sql`
-        SELECT m.id AS id, m.number AS number, m.category_id AS categoryId,
-          m.stage_id AS stageId, m.zone AS zone, m.scheduled_at AS scheduledAt,
-          m.note AS note, m.sets AS sets, m.version AS version,
-          m.updated_at AS updatedAt,
-          m.side_a_pair_id AS sideAId, a1.name || ' / ' || a2.name AS sideAName,
-          m.side_b_pair_id AS sideBId, b1.name || ' / ' || b2.name AS sideBName
+        SELECT ${entryColumns}
         FROM matches AS m
-        JOIN tournaments AS t ON t.id = m.tournament_id
-        LEFT JOIN pairs AS pa ON pa.id = m.side_a_pair_id
-        LEFT JOIN players AS a1 ON a1.id = pa.player_1_id
-        LEFT JOIN players AS a2 ON a2.id = pa.player_2_id
-        LEFT JOIN pairs AS pb ON pb.id = m.side_b_pair_id
-        LEFT JOIN players AS b1 ON b1.id = pb.player_1_id
-        LEFT JOIN players AS b2 ON b2.id = pb.player_2_id
+        ${entryJoins}
         WHERE t.slug = ${tournamentSlug}
         ORDER BY m.scheduled_at IS NULL, m.scheduled_at, m.number`);
-      return rows.map(row => ({
+      const unreadable: number[] = [];
+      const entries = rows.map(row => entryOf(row, unreadable));
+      logUnreadable(unreadable);
+      return entries;
+    },
+    async get(tournamentSlug, id) {
+      const [row] = await db.all<
+        ListRow & { categoryName: string; stageName: string }
+      >(sql`
+        SELECT ${entryColumns}, c.name AS categoryName, s.name AS stageName
+        FROM matches AS m
+        ${entryJoins}
+        JOIN categories AS c ON c.id = m.category_id
+        JOIN stages AS s ON s.id = m.stage_id
+        WHERE t.slug = ${tournamentSlug} AND m.id = ${id}`);
+      if (!row) return undefined;
+      const unreadable: number[] = [];
+      const entry = {
+        ...entryOf(row, unreadable),
+        categoryName: row.categoryName,
+        stageName: row.stageName,
+      };
+      logUnreadable(unreadable);
+      return entry;
+    },
+    async facts(tournamentSlug) {
+      const rows = await db.all<{
+        id: number;
+        number: number;
+        categoryId: string;
+        scheduledAt: string | null;
+        sets: string | null;
+        ready: number;
+      }>(sql`
+        SELECT m.id AS id, m.number AS number, m.category_id AS categoryId,
+          m.scheduled_at AS scheduledAt, m.sets AS sets,
+          (m.side_a_pair_id IS NOT NULL AND m.side_b_pair_id IS NOT NULL) AS ready
+        FROM matches AS m
+        JOIN tournaments AS t ON t.id = m.tournament_id
+        WHERE t.slug = ${tournamentSlug}`);
+      const unreadable: number[] = [];
+      const facts = rows.map(row => ({
         id: row.id,
         number: row.number,
         categoryId: row.categoryId,
-        stageId: row.stageId,
-        zone: row.zone,
         scheduledAt: row.scheduledAt,
-        note: row.note,
-        sideA: side(row.sideAId, row.sideAName),
-        sideB: side(row.sideBId, row.sideBName),
-        // Scores stored as text ("6") are read as numbers, as elsewhere.
-        sets:
-          row.sets === null
-            ? null
-            : (JSON.parse(row.sets) as [unknown, unknown][]).map(
-                ([a, b]): [number, number] => [Number(a), Number(b)]
-              ),
-        version: row.version,
-        updatedAt: row.updatedAt,
+        sets: setsOf(row.id, row.sets, unreadable),
+        ready: Boolean(row.ready),
       }));
+      logUnreadable(unreadable);
+      return facts;
+    },
+    // A result write is one conditional statement, guarded as the match
+    // edits are (`guard`: a reused id never takes a result meant for the
+    // deleted match), and it stamps `updated_at` with the same clock.
+    async saveResult(result) {
+      // The scoring compared as JSON values (`bestOf` and the targets), so
+      // the stored text's spacing or key order never matters.
+      const rows = await db.all(sql`
+        UPDATE matches SET
+          sets = ${JSON.stringify(result.sets)},
+          note = ${result.note},
+          version = version + 1,
+          updated_by = ${result.updatedBy},
+          updated_at = ${now}
+        WHERE id = ${result.id}
+          AND tournament_id = ${editableTournament(result.tournamentSlug)}
+          AND ${guard(result)}
+          AND side_a_pair_id IS NOT NULL AND side_b_pair_id IS NOT NULL
+          AND EXISTS (SELECT 1 FROM tournaments AS st
+            WHERE st.id = matches.tournament_id
+              AND json_extract(st.scoring, '$.bestOf') = ${result.scoring.bestOf}
+              AND json(json_extract(st.scoring, '$.targets')) = json(${JSON.stringify(result.scoring.targets)}))
+        RETURNING id`);
+      return rows.length ? "saved" : "not-editable";
+    },
+    async clearResult(match) {
+      const rows = await db.all(sql`
+        UPDATE matches SET
+          sets = NULL,
+          version = version + 1,
+          updated_by = ${match.updatedBy},
+          updated_at = ${now}
+        WHERE id = ${match.id}
+          AND tournament_id = ${editableTournament(match.tournamentSlug)}
+          AND ${guard(match)}
+        RETURNING id`);
+      return rows.length ? "cleared" : "not-editable";
     },
     async counts(tournamentSlug) {
       const [row] = await db.all<{ total: number; withoutResult: number }>(sql`

@@ -13,11 +13,13 @@ import {
 // says it) and the accent chevron of the link. A missing result also turns
 // the border red. Then one line per pair, with each set's games in
 // right-aligned columns, so the two pairs' games line up per set. The whole
-// card body is one link to the edit page (its accessible name is
-// `row.label`); a finished tournament gets no link and no chevron. The
-// card's id is its anchor (`#partido-<id>`), so a save comes
-// back positioned on it. The default slot sits inside the card, under the
-// link, for the result action of issue 24 (a link cannot hold another).
+// card body is one link to the match's result screen (issue 24; its
+// accessible name is `row.label`), which links on to the edit page; with
+// JavaScript it opens that screen in a dialog over the list
+// (ResultDialog.astro, through `data-result-link`). A finished tournament
+// gets no link and no chevron. The card's id is its anchor
+// (`#partido-<id>`), so a save comes back positioned on it. The default
+// slot sits inside the card, under the link (a link cannot hold another).
 //
 // Pair names use the system sans-serif (narrower than the site's mono) so
 // "Lucas Ferreyra / Tomás Aguirre" fits one line next to three sets on a
@@ -41,9 +43,11 @@ const pill = "rounded-full px-2 text-sm leading-6 whitespace-nowrap";
     row.missingResult ? "border-danger-border" : "border-border",
   ]}
   data-match-row
+  data-match-id={row.id}
 >
   <Body
     {...cardAttributes(row)}
+    data-result-link={isLink ? "" : undefined}
     class:list={[
       "block min-h-11 rounded-md px-3 py-3",
       isLink && "hover:bg-muted/40 text-foreground no-underline",

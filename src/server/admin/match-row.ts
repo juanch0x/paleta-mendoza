@@ -1,4 +1,4 @@
-import { timeOf } from "../../domain/match-schedule";
+import { dayOf, timeOf } from "../../domain/match-schedule";
 import { GROUP_STAGE } from "../../domain/match-validation";
 import type {
   MatchAdminEntry,
@@ -9,10 +9,11 @@ import type { RowEdit } from "./editable-row";
 // One match of the matches page as its card shows it (the owner's chosen
 // prototype, variant A): the time and the category and stage badges on the
 // left of the first line, a red "!" (missing result, with a red border) and
-// the link's chevron on its right, then one line per pair with each set's games on the
-// right. The whole card is
-// one link to the match's edit page, by the button rule (`rowEdit`). Pure:
-// the clock comes in as Mendoza's local time, so tests fix it.
+// the link's chevron on its right, then one line per pair with each set's
+// games on the right. The whole card is one link to the match's result
+// screen (issue 24, which links on to the edit page), by the button rule
+// (`rowEdit`). Pure: the clock comes in as Mendoza's local time, so tests
+// fix it.
 
 export const A_DEFINIR = "A definir";
 export const NO_TIME = "Sin hora";
@@ -57,12 +58,17 @@ export type MatchRowModel = {
   result?: string;
   /** No result and its time already passed (Mendoza time). */
   missingResult: boolean;
+  /** Both pairs are set: the card's screen takes a result. */
+  ready: boolean;
+  /** `YYYY-MM-DD`, the day of its chip in the day strip; none if undated. */
+  day?: string;
   note?: string;
   /**
-   * The card link's accessible name: "Editar partido de las 09:00", then the
-   * badges, the pairs, the result and the note (the link's name replaces
-   * its content for screen readers), so two matches at the same time read
-   * apart.
+   * The card link's accessible name: what it opens ("Cargar resultado del
+   * partido de las 09:00", "Corregir resultado…", or "Abrir partido…" while
+   * a pair is missing), then the badges, the pairs, the result and the note
+   * (the link's name replaces its content for screen readers), so two
+   * matches at the same time read apart.
    */
   label: string;
   /** The card is a link only when `edit.kind` is `link`. */
@@ -161,8 +167,15 @@ export function matchRow(
     : missingResult
       ? `${MISSING_RESULT}.`
       : "";
+  const ready = match.sideA !== null && match.sideB !== null;
+  const day = dayOf(match.scheduledAt);
+  const opens = result
+    ? "Corregir resultado del partido"
+    : ready
+      ? "Cargar resultado del partido"
+      : "Abrir partido";
   const label = [
-    `Editar partido ${time ? `de las ${time}` : "sin hora"}, ${context.categoryName}, ${stage}:`,
+    `${opens} ${time ? `de las ${time}` : "sin hora"}, ${context.categoryName}, ${stage}:`,
     `${sides[0].name} contra ${sides[1].name}.`,
     status,
     match.note ? `Nota: ${match.note}` : "",
@@ -180,6 +193,8 @@ export function matchRow(
     sides,
     ...(result && { result }),
     missingResult,
+    ready,
+    ...(day && { day }),
     ...(match.note && { note: match.note }),
     label,
     edit: context.edit,

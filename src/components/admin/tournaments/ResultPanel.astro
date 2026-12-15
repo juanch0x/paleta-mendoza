@@ -1,0 +1,404 @@
+---
+import Alert from "@/components/admin/Alert.astro";
+import ErrorSummary from "@/components/admin/ErrorSummary.astro";
+import TextField from "@/components/admin/TextField.astro";
+import { MATCH_NOTE_MAX_LENGTH } from "@/domain/match-validation";
+import { disabledSetReason, setWinner } from "@/domain/result-entry";
+import {
+  MISSING_SIDES,
+  NOTE_FIELD,
+  RESULT_ACTION_FIELD,
+  RESULT_ACTIONS,
+  SEEN_SIDE_FIELDS,
+  RESULT_FAILURES,
+  setFieldName,
+  setLineId,
+  type ResultPageView,
+} from "@/server/admin/match-result";
+import { SEEN_FIELDS } from "@/server/admin/tournament-matches";
+
+// The body of a match's result screen (`matchResultPage`): the result form,
+// the "Borrar resultado" confirmation, or "Faltan las parejas". The page
+// draws it under its heading; with JavaScript the matches page's dialog
+// loads the page and keeps only this (`data-result-panel`), so both show
+// the same markup. Mobile first, as a scoreboard (the owner's "Tablero"
+// prototype): one row per pair, its players one per line in the card's
+// sans font, written once; one column per set ("Set 1", "Set 2", …) with a
+// 52px numeric input per side. Each column (`data-set-line`) holds side A's
+// input then side B's, so the DOM order is A1, B1, A2, B2, … even though it
+// reads as a grid. Each column's header names its set and its target
+// ("Set 3" over "a 7"). When the columns do not fit (large text, best of
+// 5), only the scoreboard scrolls sideways, with the names column fixed.
+// The errors go once, under it. Every input is enabled; with JavaScript
+// only the sets that make sense take games, and no side can go over its
+// set's target (result-form.ts).
+
+type Screen = Extract<
+  ResultPageView,
+  { step: "form" } | { step: "confirm-clear" } | { step: "no-sides" }
+>;
+
+export interface Props {
+  view: Screen;
+}
+
+const { view } = Astro.props;
+const primary =
+  "inline-flex min-h-12 items-center justify-center gap-2 rounded-lg border-2 border-accent bg-accent px-6 py-2 text-lg font-semibold text-background no-underline hover:opacity-90 disabled:opacity-60";
+const secondary =
+  "inline-flex min-h-12 items-center justify-center gap-2 rounded-lg border-2 border-accent bg-background px-6 py-2 text-lg font-semibold text-accent no-underline hover:bg-muted disabled:opacity-60";
+const editLink =
+  "text-accent mt-4 inline-flex min-h-11 items-center text-base font-semibold underline underline-offset-4";
+const pill = "bg-muted rounded-full px-2 text-sm leading-6 whitespace-nowrap";
+/** One row of the scoreboard: the set header, then side A, then side B. */
+const rows = "grid grid-rows-[2.5rem_3.25rem_3.25rem] gap-y-3";
+const games =
+  "border-foreground/40 bg-background text-foreground size-13 rounded-lg border-2 text-center text-xl font-normal tabular-nums data-won:font-bold aria-[invalid=true]:border-danger";
+const rule =
+  view.step === "form"
+    ? { mejorDe: view.bestOf, tantos: view.targets }
+    : undefined;
+const errorOf = (set: number) =>
+  view.step === "form"
+    ? view.errors.find(error => error.set === set)?.message
+    : undefined;
+const summary =
+  view.step === "form"
+    ? [
+        ...view.errors.map(error => ({
+          fieldId: setLineId(error.set),
+          message: `Set ${error.set}: ${error.message}`,
+        })),
+        ...(view.noteError
+          ? [{ fieldId: `field-${NOTE_FIELD}`, message: view.noteError }]
+          : []),
+      ]
+    : [];
+---
+
+<div data-result-panel data-match-id={view.matchId}>
+  <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+    <span class="text-lg leading-7 font-bold tabular-nums">{view.when}</span>
+    <span class={pill}>{view.category}</span>
+    <span class={pill}>{view.stage}</span>
+  </div>
+
+  {
+    view.step === "no-sides" && (
+      <>
+        <Alert
+          tone="warning"
+          title="Faltan las parejas"
+          class="mt-4"
+          id="missing-sides"
+        >
+          <p>{MISSING_SIDES}</p>
+        </Alert>
+        <ul class="mt-4 space-y-1 font-sans">
+          <li>{view.sides[0]}</li>
+          <li>{view.sides[1]}</li>
+        </ul>
+        <a href={view.edit} class={editLink} data-result-edit>
+          Editar fecha, parejas o nota
+        </a>
+        <div class="mt-6">
+          <a href={view.back} class={secondary} data-result-cancel>
+            Volver a los partidos
+          </a>
+        </div>
+      </>
+    )
+  }
+
+  {
+    view.step === "confirm-clear" && (
+      <>
+        {view.failure && (
+          <Alert
+            tone="danger"
+            id="result-failure"
+            title="No se borró"
+            class="mt-4"
+            autofocus
+          >
+            <p>{RESULT_FAILURES[view.failure]}</p>
+          </Alert>
+        )}
+        <p class="mt-6 text-xl font-semibold" id="confirm-clear-title">
+          ¿Borrás el resultado {view.result}?
+        </p>
+        <p class="mt-2">
+          {view.sides[0]} contra {view.sides[1]}. El partido vuelve a quedar sin
+          resultado, y después se pueden cambiar sus parejas.
+        </p>
+        <form
+          method="post"
+          action={view.action}
+          data-astro-reload
+          data-result-form
+          class="mt-6"
+        >
+          <input
+            type="hidden"
+            name={SEEN_FIELDS.version}
+            value={String(view.seen.version)}
+          />
+          <input
+            type="hidden"
+            name={SEEN_FIELDS.updatedAt}
+            value={view.seen.updatedAt}
+          />
+          <input
+            type="hidden"
+            name={SEEN_FIELDS.number}
+            value={String(view.seen.number)}
+          />
+          <input
+            type="hidden"
+            name={SEEN_SIDE_FIELDS.a}
+            value={String(view.seenSides[0])}
+          />
+          <input
+            type="hidden"
+            name={SEEN_SIDE_FIELDS.b}
+            value={String(view.seenSides[1])}
+          />
+          <div class="flex flex-col gap-3 sm:flex-row">
+            <button
+              type="submit"
+              name={RESULT_ACTION_FIELD}
+              value={RESULT_ACTIONS.confirmClear}
+              class={primary}
+              data-busy-label="Borrando…"
+            >
+              Sí, borrar el resultado
+            </button>
+            <a href={view.action} class={secondary} data-result-reload>
+              No, volver al resultado
+            </a>
+          </div>
+        </form>
+      </>
+    )
+  }
+
+  {
+    view.step === "form" && (
+      <>
+        {view.conflict && (
+          <Alert
+            tone="warning"
+            id="result-conflict"
+            title={
+              view.conflict.clearing
+                ? RESULT_FAILURES.clearConflict
+                : RESULT_FAILURES.conflict
+            }
+            class="mt-4"
+            autofocus
+          >
+            <p>
+              {view.conflict.result
+                ? `Resultado guardado ahora: ${view.conflict.result}.`
+                : "Ahora el partido no tiene resultado guardado."}
+            </p>
+            {view.conflict.note && <p>Nota guardada: {view.conflict.note}</p>}
+          </Alert>
+        )}
+        {view.failure && (
+          <Alert
+            tone="danger"
+            id="result-failure"
+            title="No se guardó"
+            class="mt-4"
+            autofocus={!view.conflict}
+          >
+            <p>{RESULT_FAILURES[view.failure]}</p>
+          </Alert>
+        )}
+        {!view.conflict && !view.failure && <ErrorSummary errors={summary} />}
+        <p data-result-message hidden class="text-danger mt-4 font-semibold" />
+
+        <form
+          method="post"
+          action={view.action}
+          novalidate
+          data-astro-reload
+          data-result-form
+          data-best-of={view.bestOf}
+          data-targets={view.targets.join(",")}
+        >
+          <input
+            type="hidden"
+            name={SEEN_FIELDS.version}
+            value={String(view.seen.version)}
+          />
+          <input
+            type="hidden"
+            name={SEEN_FIELDS.updatedAt}
+            value={view.seen.updatedAt}
+          />
+          <input
+            type="hidden"
+            name={SEEN_FIELDS.number}
+            value={String(view.seen.number)}
+          />
+          <input
+            type="hidden"
+            name={SEEN_SIDE_FIELDS.a}
+            value={String(view.seenSides[0])}
+          />
+          <input
+            type="hidden"
+            name={SEEN_SIDE_FIELDS.b}
+            value={String(view.seenSides[1])}
+          />
+
+          <div class="mt-6 overflow-x-auto" data-scoreboard>
+            <div
+              class="grid w-max min-w-full gap-x-2"
+              style={`grid-template-columns: minmax(7.5rem, 1fr) repeat(${view.bestOf}, 3.25rem)`}
+            >
+              <div
+                aria-hidden="true"
+                class:list={[rows, "bg-background sticky left-0 z-10 pr-1"]}
+              >
+                <span />
+                {view.players.map(players => (
+                  <span class="flex flex-col justify-center font-sans text-[0.9375rem] leading-tight break-normal">
+                    {players.map(player => (
+                      <span>{player}</span>
+                    ))}
+                  </span>
+                ))}
+              </div>
+              {view.values.map((set, index) => {
+                const at = index + 1;
+                const winner = rule
+                  ? setWinner(set, view.targets[index])
+                  : undefined;
+                const last = index === view.values.length - 1;
+                const target = view.targets[index];
+                return (
+                  <fieldset
+                    id={setLineId(at)}
+                    data-set-line={at}
+                    aria-describedby={`${setLineId(at)}-error`}
+                    class:list={[
+                      rows,
+                      "m-0 min-w-0 scroll-mt-20 border-0 p-0 disabled:opacity-40",
+                    ]}
+                  >
+                    <legend class="sr-only">Set {at}</legend>
+                    {rule && at > 1 && (
+                      <span
+                        id={`${setLineId(at)}-reason`}
+                        data-set-reason
+                        class="sr-only"
+                      >
+                        {disabledSetReason(at, rule)}
+                      </span>
+                    )}
+                    <span
+                      aria-hidden="true"
+                      class="flex flex-col items-center justify-end text-sm leading-tight font-semibold"
+                    >
+                      <span>Set {at}</span>
+                      {target !== undefined && (
+                        <span class="text-foreground/75 text-xs font-normal">
+                          a {target}
+                        </span>
+                      )}
+                    </span>
+                    {(["a", "b"] as const).map((side, sideIndex) => (
+                      <input
+                        id={setFieldName(index, side)}
+                        name={setFieldName(index, side)}
+                        value={side === "a" ? set.a : set.b}
+                        type="text"
+                        inputmode="numeric"
+                        pattern="[0-9]*"
+                        maxlength={3}
+                        autocomplete="off"
+                        enterkeyhint={last && side === "b" ? "done" : "next"}
+                        aria-label={`${view.sides[sideIndex]}, set ${at}${target === undefined ? "" : ` (a ${target})`}`}
+                        aria-invalid={errorOf(at) ? "true" : undefined}
+                        data-games
+                        data-won={winner === side ? "" : undefined}
+                        class={games}
+                      />
+                    ))}
+                  </fieldset>
+                );
+              })}
+            </div>
+          </div>
+          {view.values.map((_, index) => {
+            const at = index + 1;
+            const error = errorOf(at);
+            return (
+              <p
+                id={`${setLineId(at)}-error`}
+                data-set-error={at}
+                hidden={!error}
+                class="text-danger mt-2 text-base font-semibold"
+              >
+                {error && `Set ${at}: ${error}`}
+              </p>
+            );
+          })}
+          {/* With JavaScript: disabled sets that still hold games. */}
+          <p
+            data-skipped-sets
+            aria-live="polite"
+            class="mt-2 text-base font-semibold empty:mt-0"
+          />
+          {/* With JavaScript: why a typed digit did not appear. */}
+          <p
+            data-games-refusal
+            aria-live="polite"
+            class="mt-2 text-base font-semibold empty:mt-0"
+          />
+
+          <div class="pt-2">
+            <TextField
+              name={NOTE_FIELD}
+              label="Nota"
+              value={view.note}
+              error={view.noteError}
+              maxlength={MATCH_NOTE_MAX_LENGTH}
+            />
+          </div>
+
+          <div class="mt-8">
+            <button
+              type="submit"
+              name={RESULT_ACTION_FIELD}
+              value={RESULT_ACTIONS.save}
+              class:list={[primary, "w-full"]}
+              data-busy-label="Guardando…"
+            >
+              Guardar
+            </button>
+          </div>
+          {view.hasResult && (
+            <div class="border-muted mt-6 border-t-2 pt-4">
+              <button
+                type="submit"
+                name={RESULT_ACTION_FIELD}
+                value={RESULT_ACTIONS.clear}
+                class={secondary}
+              >
+                Borrar resultado
+              </button>
+            </div>
+          )}
+        </form>
+
+        <a href={view.edit} class={editLink} data-result-edit>
+          Editar fecha, parejas o nota
+        </a>
+      </>
+    )
+  }
+</div>

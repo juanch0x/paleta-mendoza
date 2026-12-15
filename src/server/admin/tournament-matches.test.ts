@@ -116,7 +116,7 @@ const writes = (calls: string[]) =>
 
 const ENABLED: MatchActions = {
   add: { state: "enabled" },
-  edit: { state: "enabled" },
+  result: { state: "enabled" },
 };
 
 const listOf = (filters: string, matches = FIXTURE, record = tournament()) =>
@@ -235,7 +235,7 @@ describe("matchesList", () => {
         { name: "Caro Sosa / Dani Gil", outcome: "lost" },
       ],
       result: "12-8, 12-10",
-      edit: { kind: "link", href: "/admin/torneos/t/partidos/2" },
+      edit: { kind: "link", href: "/admin/torneos/t/partidos/2/resultado" },
     });
     expect(list.groups[0].rows[1].sides.map(side => side.name)).toEqual([
       "A definir",
@@ -302,7 +302,7 @@ describe("matchesList", () => {
     });
   });
 
-  it("carries the filters on Agregar partido and on each Editar", () => {
+  it("carries the filters on Agregar partido and on each card (to its result screen)", () => {
     const list = listAt("categoria=tercera&falta=si", "2027-02-14T12:00");
 
     expect(list.add).toEqual({
@@ -311,7 +311,7 @@ describe("matchesList", () => {
     });
     expect(list.groups[0].rows[0].edit).toEqual({
       kind: "link",
-      href: "/admin/torneos/t/partidos/1?categoria=tercera&falta=si",
+      href: "/admin/torneos/t/partidos/1/resultado?categoria=tercera&falta=si",
     });
   });
 
@@ -434,7 +434,7 @@ describe("matchesList", () => {
     ]);
     expect(list.groups[0].rows[0].edit).toEqual({
       kind: "link",
-      href: "/admin/torneos/t/partidos/2?dia=todos",
+      href: "/admin/torneos/t/partidos/2/resultado?dia=todos",
     });
   });
 
