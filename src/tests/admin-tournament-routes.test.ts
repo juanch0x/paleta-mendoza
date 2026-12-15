@@ -112,6 +112,7 @@ function recordingRepositories() {
     update: record("matches.update"),
     delete: record("matches.delete"),
     get: record("matches.get"),
+    facts: record("matches.facts"),
     saveResult: record("matches.saveResult"),
     clearResult: record("matches.clearResult"),
   };

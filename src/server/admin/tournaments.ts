@@ -104,6 +104,17 @@ export function logFailure(log: Logger, action: string, error: unknown) {
   );
 }
 
+/**
+ * What kind of error it was, never its message (which may quote data): the
+ * D1 or SQLite code in the message when there is one ("D1_ERROR",
+ * "SQLITE_CONSTRAINT"), else the error's class.
+ */
+export function errorKind(error: unknown): string {
+  if (!(error instanceof Error)) return "unknown error";
+  const code = /\b(?:D1|SQLITE)_[A-Z_]+\b/.exec(error.message)?.[0];
+  return code ? `${error.name}, ${code}` : error.name;
+}
+
 /** What every tournament page handler receives. */
 export type TournamentPageOptions = {
   /** `Astro.locals.panel`; `undefined` is refused. */

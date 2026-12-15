@@ -472,7 +472,9 @@ export function createD1PairAdminRepository(
  * took meanwhile (`timeFree`).
  */
 export function createD1MatchAdminRepository(
-  database: D1Database
+  database: D1Database,
+  // eslint-disable-next-line no-console -- server log, read in Workers Logs
+  log: (message: string) => void = message => console.error(message)
 ): MatchAdminRepository {
   const db = drizzle(database);
   const editableTournament = (slug: string) =>
@@ -555,6 +557,33 @@ export function createD1MatchAdminRepository(
   };
   const side = (id: number | null, name: string | null) =>
     id === null ? null : { pairId: id, name: name ?? "" };
+  /**
+   * A match's stored sets. Scores stored as text ("6") are read as numbers,
+   * as elsewhere. A row that is not a list of pairs reads as no result (the
+   * screen can then write a good one) and is logged by match id only.
+   */
+  const setsOf = (
+    id: number,
+    stored: string | null
+  ): [number, number][] | null => {
+    if (stored === null) return null;
+    try {
+      const sets: unknown = JSON.parse(stored);
+      if (
+        Array.isArray(sets) &&
+        sets.every(set => Array.isArray(set) && set.length === 2)
+      ) {
+        const read = (sets as [unknown, unknown][]).map(
+          ([a, b]): [number, number] => [Number(a), Number(b)]
+        );
+        if (read.flat().every(Number.isFinite)) return read;
+      }
+    } catch {
+      // Logged below.
+    }
+    log(`Matches admin: match ${id} has unreadable sets, read as no result`);
+    return null;
+  };
 
   /** The columns of a match as the admin reads it, with its side names. */
   const entryColumns = sql`m.id AS id, m.number AS number,
@@ -580,13 +609,7 @@ export function createD1MatchAdminRepository(
     note: row.note,
     sideA: side(row.sideAId, row.sideAName),
     sideB: side(row.sideBId, row.sideBName),
-    // Scores stored as text ("6") are read as numbers, as elsewhere.
-    sets:
-      row.sets === null
-        ? null
-        : (JSON.parse(row.sets) as [unknown, unknown][]).map(
-            ([a, b]): [number, number] => [Number(a), Number(b)]
-          ),
+    sets: setsOf(row.id, row.sets),
     version: row.version,
     updatedAt: row.updatedAt,
   });
@@ -622,7 +645,33 @@ export function createD1MatchAdminRepository(
     // A result write is one conditional statement, guarded as the match
     // edits are (`guard`: a reused id never takes a result meant for the
     // deleted match), and it stamps `updated_at` with the same clock.
+    async facts(tournamentSlug) {
+      const rows = await db.all<{
+        id: number;
+        number: number;
+        categoryId: string;
+        scheduledAt: string | null;
+        sets: string | null;
+        ready: number;
+      }>(sql`
+        SELECT m.id AS id, m.number AS number, m.category_id AS categoryId,
+          m.scheduled_at AS scheduledAt, m.sets AS sets,
+          (m.side_a_pair_id IS NOT NULL AND m.side_b_pair_id IS NOT NULL) AS ready
+        FROM matches AS m
+        JOIN tournaments AS t ON t.id = m.tournament_id
+        WHERE t.slug = ${tournamentSlug}`);
+      return rows.map(row => ({
+        id: row.id,
+        number: row.number,
+        categoryId: row.categoryId,
+        scheduledAt: row.scheduledAt,
+        sets: setsOf(row.id, row.sets),
+        ready: Boolean(row.ready),
+      }));
+    },
     async saveResult(result) {
+      // The scoring compared as JSON values (`bestOf` and the targets), so
+      // the stored text's spacing or key order never matters.
       const rows = await db.all(sql`
         UPDATE matches SET
           sets = ${JSON.stringify(result.sets)},
@@ -634,6 +683,10 @@ export function createD1MatchAdminRepository(
           AND tournament_id = ${editableTournament(result.tournamentSlug)}
           AND ${guard(result)}
           AND side_a_pair_id IS NOT NULL AND side_b_pair_id IS NOT NULL
+          AND EXISTS (SELECT 1 FROM tournaments AS st
+            WHERE st.id = matches.tournament_id
+              AND json_extract(st.scoring, '$.bestOf') = ${result.scoring.bestOf}
+              AND json(json_extract(st.scoring, '$.targets')) = json(${JSON.stringify(result.scoring.targets)}))
         RETURNING id`);
       return rows.length ? "saved" : "not-editable";
     },

@@ -162,6 +162,17 @@ export function fakeMatches(
         stageName: FAKE_STAGES.find(s => s.id === row.stageId)?.name ?? "",
       };
     },
+    async facts(slug) {
+      guard(`facts ${slug}`);
+      return rows.map(row => ({
+        id: row.id,
+        number: row.number,
+        categoryId: row.categoryId,
+        scheduledAt: row.scheduledAt,
+        sets: row.sets,
+        ready: row.sideA !== null && row.sideB !== null,
+      }));
+    },
     async saveResult(result) {
       guard(
         `saveResult ${result.tournamentSlug} ${result.id} at ${result.expectedVersion}`

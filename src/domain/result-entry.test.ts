@@ -146,6 +146,20 @@ describe("checkResult", () => {
       errors: [{ set: 2, message: RESULT_MESSAGES.noWinner }],
     });
   });
+
+  it("takes a best of 1 as one set to its target, and refuses a second set", () => {
+    const bestOf1: ScoringRule = { mejorDe: 1, tantos: [9] };
+    expect(checkResult(sets(["9", "4"]), bestOf1)).toEqual({
+      ok: true,
+      sets: [[9, 4]],
+    });
+    expect(checkResult(sets(["8", "4"]), bestOf1)).toMatchObject({
+      ok: false,
+      errors: [{ set: 1 }],
+    });
+    expect(checkResult(sets(["", ""]), bestOf1)).toMatchObject({ ok: false });
+    expect(visibleSets(sets(["9", "4"]), bestOf1)).toBe(1);
+  });
 });
 
 describe("visibleSets", () => {

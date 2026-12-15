@@ -413,16 +413,28 @@ export type MatchResultEntry = MatchAdminEntry & {
 
 /**
  * A match's final result to write (issue 24): its sets, as `parseSets`
- * accepts them for the tournament's scoring, and its note. `updatedBy` is
- * the user's id.
+ * accepts them for `scoring`, and its note. `updatedBy` is the user's id.
+ * The write holds only while the tournament's stored scoring is still
+ * `scoring` (the one the sets were checked against).
  */
 export type ResultWrite = MatchGuard & {
   tournamentSlug: string;
   id: number;
   sets: [number, number][];
   note: string | null;
+  scoring: TournamentScoring;
   updatedBy: string;
 };
+
+/**
+ * A match as the list's filters, day strip and "Falta resultado" count see
+ * it, without names: what the result screen reads again after a save (no
+ * join to pairs and players). `ready`: both sides are set.
+ */
+export type MatchListFacts = Pick<
+  MatchAdminEntry,
+  "id" | "number" | "categoryId" | "scheduledAt" | "sets"
+> & { ready: boolean };
 
 /** A match stage, in tournament order. */
 export type MatchStage = { id: string; name: string; sortOrder: number };
@@ -490,8 +502,14 @@ export interface MatchAdminRepository {
     id: number
   ): Promise<MatchResultEntry | undefined>;
   /**
-   * Writes the match's result and note while it still is what the form saw
-   * and has both pairs, in one conditional statement (no transaction).
+   * Every match of the tournament as the list's filters see it, without
+   * names: one lean query (no join to pairs or players).
+   */
+  facts(tournamentSlug: string): Promise<MatchListFacts[]>;
+  /**
+   * Writes the match's result and note while it still is what the form saw,
+   * has both pairs and its tournament keeps the scoring the result was
+   * checked against, in one conditional statement (no transaction).
    */
   saveResult(result: ResultWrite): Promise<"saved" | "not-editable">;
   /**

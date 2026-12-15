@@ -18,6 +18,7 @@ import {
 import { scoringRuleOf } from "../../domain/tournament-scoring";
 import type {
   MatchAdminEntry,
+  MatchListFacts,
   MatchResultEntry,
   TournamentAdminRecord,
 } from "../../data/repositories/types";
@@ -59,9 +60,9 @@ import {
 } from "./tournament-matches";
 import {
   defaultLog,
+  errorKind,
   isPost,
   loadTournament,
-  logFailure,
   permissionFor,
   readForm,
   TOURNAMENT_FAILURES,
@@ -83,9 +84,13 @@ import {
 //
 // The writes are guarded as the match edits are (`MatchSeen`): a save after
 // someone else changed the match writes nothing and shows what is stored
-// now. Reads: the tournament and the one match; a save that lands also
-// reads the tournament's matches once, to go back to the list positioned at
-// the next match to load. Only the admin until issue 26.
+// now, unless what is stored now is exactly what was posted (a retry of a
+// save whose answer was lost, or a clear of a match with no result left):
+// that is the same success as a fresh write. Reads: the tournament and the
+// one match; a write that lands also reads the tournament's matches once
+// without names (`facts`), to go back to the list positioned at the next
+// match to load, and the dialog's answer reads the saved match again for its
+// card. Only the admin until issue 26.
 
 /** The header the dialog posts with, to get the saved card back. */
 export { FRAGMENT_HEADER, FRAGMENT_VALUE };
@@ -111,9 +116,9 @@ export const RESULT_FAILURES = {
   clear:
     "No pudimos borrar el resultado. Revisá tu conexión y volvé a intentar.",
   conflict:
-    "Alguien cargó otro resultado mientras tanto. Revisalo y guardá de nuevo si hace falta.",
+    "El resultado cambió desde que abriste el partido (puede haber sido otra persona u otro intento tuyo). Revisá el resultado guardado y guardá de nuevo si hace falta.",
   clearConflict:
-    "El partido cambió mientras tanto, así que no se borró nada. Revisalo y, si hace falta, borrá el resultado de nuevo.",
+    "El resultado cambió desde que abriste el partido (puede haber sido otra persona u otro intento tuyo), así que no se borró nada. Revisá el resultado guardado y borralo de nuevo si hace falta.",
 } as const;
 
 /** "Faltan las parejas": a match with an empty side takes no result. */
@@ -199,11 +204,8 @@ export type ResultSavedView = {
  * Whether a match is the next one to load: in the filtered list, without
  * a result, and with both pairs (a match missing a pair cannot take one).
  */
-const pending = (filters: MatchFilters, now: string) => (m: MatchAdminEntry) =>
-  !m.sets?.length &&
-  m.sideA !== null &&
-  m.sideB !== null &&
-  matchesFilter(filters, now)(m);
+const pending = (filters: MatchFilters, now: string) => (m: MatchListFacts) =>
+  !m.sets?.length && m.ready && matchesFilter(filters, now)(m);
 
 /**
  * The match to load after `savedId`: the next pending one after it in the
@@ -211,7 +213,7 @@ const pending = (filters: MatchFilters, now: string) => (m: MatchAdminEntry) =>
  * `now` is Mendoza's local time. Pure.
  */
 export function nextToLoad(
-  matches: readonly MatchAdminEntry[],
+  matches: readonly MatchListFacts[],
   filters: MatchFilters,
   savedId: number,
   now: string
@@ -285,6 +287,15 @@ const storedNow = (match: MatchAdminEntry): StoredNow => ({
   ...(match.note && { note: match.note }),
 });
 
+/** Whether two results hold the same games, set by set. */
+const sameSets = (
+  a: readonly (readonly [number, number])[] | null,
+  b: readonly (readonly [number, number])[]
+) =>
+  a !== null &&
+  a.length === b.length &&
+  a.every(([x, y], index) => x === b[index][0] && y === b[index][1]);
+
 const matchIdOf = (value: string | undefined) =>
   /^[1-9][0-9]{0,15}$/.test(value ?? "") ? Number(value) : undefined;
 
@@ -336,11 +347,20 @@ export async function matchResultPage(
 
   const id = matchIdOf(options.matchId);
   if (id === undefined) return { kind: "not-found" };
+  /**
+   * Logs a failed read or write: action, tournament, match and error kind,
+   * never the error's message or what was typed.
+   */
+  const failed = (action: string, error: unknown) =>
+    log(
+      `Tournaments admin: ${action} failed (tournament ${slug}, match ${id}, ${errorKind(error)}).`
+    );
+
   let match: MatchResultEntry | undefined;
   try {
     match = await options.matches.get(slug, id);
   } catch (error) {
-    logFailure(log, "result (reading)", error);
+    failed("result (reading)", error);
     return { kind: "render", status: 503, view: { failure: "load" } };
   }
   if (!match) return { kind: "not-found" };
@@ -405,19 +425,26 @@ export async function matchResultPage(
   const posted = await readResultPost(request, scoring.bestOf);
   const updatedBy = panel?.user.id ?? "";
 
-  /** After a write the store refused: what is stored now, as a conflict. */
+  /**
+   * After a write the store refused: what is stored now, as a conflict, or
+   * the same success as a fresh write when it already is what was asked
+   * (`already`: a retry whose first answer was lost).
+   */
   const refusedNow = async (
     form: { values: SetInput[]; note: string },
+    already: (stored: MatchResultEntry) => "saved" | "cleared" | undefined,
     failure?: "clearConflict"
   ): Promise<PageResult<ResultPageView>> => {
     let now: MatchResultEntry | undefined;
     try {
       now = await options.matches.get(slug, id);
     } catch (error) {
-      logFailure(log, "result (reading again)", error);
+      failed("result (reading again)", error);
       return { kind: "render", status: 503, view: { failure: "load" } };
     }
     if (!now) return { kind: "not-found" };
+    const outcome = already(now);
+    if (outcome) return done(outcome);
     if (now.sideA === null || now.sideB === null)
       return {
         kind: "render",
@@ -438,12 +465,15 @@ export async function matchResultPage(
   const done = async (
     outcome: "saved" | "cleared"
   ): Promise<PageResult<ResultPageView>> => {
-    let matches: MatchAdminEntry[];
+    let matches: MatchListFacts[];
+    let stored: MatchResultEntry | undefined;
     try {
-      matches = await options.matches.list(slug);
+      matches = await options.matches.facts(slug);
+      // Only the dialog draws the card, so only it reads the match again.
+      stored = fragment ? await options.matches.get(slug, id) : undefined;
     } catch (error) {
       // Written, but the list could not be read: back to it unpositioned.
-      logFailure(log, "result (reading the list)", error);
+      failed("result (reading the list)", error);
       const location = `${matchesPath(slug, filters)}`;
       return fragment
         ? {
@@ -481,10 +511,10 @@ export async function matchResultPage(
       view: {
         step: "saved",
         outcome,
-        ...(saved && {
-          card: matchRow(saved, {
-            categoryName: match.categoryName,
-            stage: { id: match.stageId, name: match.stageName },
+        ...(stored && {
+          card: matchRow(stored, {
+            categoryName: stored.categoryName,
+            stage: { id: stored.stageId, name: stored.stageName },
             edit: rowEdit(
               buttonState(permission),
               resultPath(slug, id, written),
@@ -534,8 +564,12 @@ export async function matchResultPage(
       values: resultInputs(match.sets, rule),
       note: match.note ?? "",
     };
+    // No result left (a retry, or someone cleared it): already done.
+    const cleared = (now: MatchResultEntry) =>
+      now.sets?.length ? undefined : ("cleared" as const);
+    if (cleared(match)) return done("cleared");
     if (!posted.seen || !sameSeen(posted.seen, match))
-      return refusedNow(stored, "clearConflict");
+      return refusedNow(stored, cleared, "clearConflict");
     let outcome: "cleared" | "not-editable";
     try {
       outcome = await options.matches.clearResult({
@@ -545,7 +579,7 @@ export async function matchResultPage(
         updatedBy,
       });
     } catch (error) {
-      logFailure(log, "clear result", error);
+      failed("clear result", error);
       return {
         kind: "render",
         status: 503,
@@ -558,7 +592,8 @@ export async function matchResultPage(
         },
       };
     }
-    if (outcome === "not-editable") return refusedNow(stored, "clearConflict");
+    if (outcome === "not-editable")
+      return refusedNow(stored, cleared, "clearConflict");
     return done("cleared");
   }
 
@@ -572,15 +607,27 @@ export async function matchResultPage(
       : undefined;
   const errors = check.ok ? [] : check.errors;
 
+  // Exactly what was posted is stored already (a retry of a save whose
+  // answer was lost): the same success as a fresh save.
+  const saved = (now: MatchResultEntry) =>
+    check.ok &&
+    !noteError &&
+    sameSets(now.sets, check.sets) &&
+    (now.note ?? "") === note
+      ? ("saved" as const)
+      : undefined;
+
   // Someone saved in between: write nothing, show what is stored now, and
   // keep what was typed, with the form now on the stored version.
-  if (!posted.seen || !sameSeen(posted.seen, match))
+  if (!posted.seen || !sameSeen(posted.seen, match)) {
+    if (saved(match)) return done("saved");
     return formOf(409, match, {
       ...typed,
       errors,
       ...(noteError && { noteError }),
       conflict: storedNow(match),
     });
+  }
   if (!check.ok || noteError)
     return formOf(422, match, {
       ...typed,
@@ -597,12 +644,15 @@ export async function matchResultPage(
       ...guardOf(posted.seen),
       sets: check.sets,
       note: note || null,
+      scoring,
       updatedBy,
     });
   } catch (error) {
-    logFailure(log, "save result", error);
+    failed("save result", error);
     return formOf(503, match, { ...typed, seen: posted.seen, failure: "save" });
   }
-  if (outcome === "not-editable") return refusedNow(typed);
+  // Changed meanwhile (the match, or the tournament's scoring or status):
+  // what is stored now, unless it is what was posted.
+  if (outcome === "not-editable") return refusedNow(typed, saved);
   return done("saved");
 }

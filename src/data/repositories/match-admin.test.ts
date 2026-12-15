@@ -400,6 +400,8 @@ describe("D1 MatchAdminRepository", () => {
       expectedUpdatedAt: null,
       expectedNumber: 2,
     };
+    /** The seed's scoring (the column's default). */
+    const scoring = { bestOf: 3, targets: [12, 12, 7] };
 
     it("reads one match with its side, category and stage names", async () => {
       expect(await repository().get("borrador", 11)).toMatchObject({
@@ -430,6 +432,7 @@ describe("D1 MatchAdminRepository", () => {
             [12, 0],
           ],
           note: "W.O.: no se presentó",
+          scoring,
           updatedBy: "u7",
         })
       ).resolves.toBe("saved");
@@ -462,6 +465,7 @@ describe("D1 MatchAdminRepository", () => {
             [12, games],
           ],
           note: null,
+          scoring,
           updatedBy: "u1",
         });
 
@@ -509,6 +513,7 @@ describe("D1 MatchAdminRepository", () => {
             [12, 4],
           ],
           note: null,
+          scoring,
         })
       ).resolves.toBe("not-editable");
       await expect(repository().clearResult(stale)).resolves.toBe(
@@ -530,6 +535,7 @@ describe("D1 MatchAdminRepository", () => {
             [12, 4],
           ],
           note: null,
+          scoring,
           updatedBy: "u1",
         })
       ).resolves.toBe("not-editable");
@@ -583,6 +589,105 @@ describe("D1 MatchAdminRepository", () => {
           expectedNumber: 1,
         })
       ).resolves.toBe("updated");
+    });
+
+    it("refuses a result checked against a scoring the tournament no longer has", async () => {
+      const save = (checkedAgainst: { bestOf: number; targets: number[] }) =>
+        repository().saveResult({
+          tournamentSlug: "borrador",
+          id: 10,
+          ...seen10,
+          sets: [
+            [12, 3],
+            [12, 4],
+          ],
+          note: null,
+          scoring: checkedAgainst,
+          updatedBy: "u1",
+        });
+      // Someone changed the tournament to best of 1, to 9 games.
+      await proxy.env.DB.prepare(
+        `UPDATE tournaments SET scoring = '{"bestOf":1,"targets":[9]}' WHERE id = 1`
+      ).run();
+      await expect(save(scoring)).resolves.toBe("not-editable");
+      expect(await resultRow(10)).toMatchObject({ sets: null, version: 3 });
+
+      // Stored with other spacing and key order, it is still the same.
+      await proxy.env.DB.prepare(
+        `UPDATE tournaments SET scoring = '{ "targets": [12, 12, 7], "bestOf": 3 }' WHERE id = 1`
+      ).run();
+      await expect(save(scoring)).resolves.toBe("saved");
+    });
+
+    it("refuses to clear a result from a stale form", async () => {
+      await expect(
+        repository().clearResult({
+          tournamentSlug: "borrador",
+          id: 11,
+          expectedVersion: 4,
+          expectedUpdatedAt: null,
+          expectedNumber: 1,
+          updatedBy: "u1",
+        })
+      ).resolves.toBe("not-editable");
+      expect(await resultRow(11)).toMatchObject({
+        sets: "[[12,8],[12,10]]",
+        version: 5,
+      });
+    });
+
+    it("reads every match's list facts without names, in one query", async () => {
+      const facts = await repository().facts("borrador");
+      expect(facts.sort((a, b) => a.id - b.id)).toEqual([
+        {
+          id: 10,
+          number: 2,
+          categoryId: "tercera",
+          scheduledAt: "2027-02-13T20:00",
+          sets: null,
+          ready: true,
+        },
+        {
+          id: 11,
+          number: 1,
+          categoryId: "tercera",
+          scheduledAt: "2027-02-13T18:30",
+          sets: [
+            [12, 8],
+            [12, 10],
+          ],
+          ready: true,
+        },
+        {
+          id: 12,
+          number: 3,
+          categoryId: "tercera",
+          scheduledAt: null,
+          sets: null,
+          ready: false,
+        },
+      ]);
+    });
+
+    it("reads a corrupt stored result as no result, and logs only the match id", async () => {
+      const logs: string[] = [];
+      const logged = createD1MatchAdminRepository(proxy.env.DB, message =>
+        logs.push(message)
+      );
+      // The CHECK keeps it a JSON array, but not necessarily of pairs.
+      await proxy.env.DB.prepare(
+        "UPDATE matches SET sets = '[12,8]' WHERE id = 11"
+      ).run();
+      expect((await logged.get("borrador", 11))?.sets).toBeNull();
+      await proxy.env.DB.prepare(
+        `UPDATE matches SET sets = '[[12,8,1]]' WHERE id = 11`
+      ).run();
+      const listed = await logged.list("borrador");
+      expect(listed.find(m => m.id === 11)?.sets).toBeNull();
+      expect(logs).toEqual([
+        "Matches admin: match 11 has unreadable sets, read as no result",
+        "Matches admin: match 11 has unreadable sets, read as no result",
+      ]);
     });
   });
 });

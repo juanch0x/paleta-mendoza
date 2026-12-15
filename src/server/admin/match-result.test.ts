@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { RESULT_MESSAGES } from "../../domain/result-entry";
 import type {
   MatchAdminEntry,
+  MatchListFacts,
   TournamentAdminRecord,
   TournamentAdminRepository,
 } from "../../data/repositories/types";
@@ -77,6 +78,16 @@ const FIXTURE: MatchAdminEntry[] = [
     sideB: { pairId: 21, name: "Fede Luna / Gabi Mar" },
   }),
 ];
+
+/** The fixture as the lean list read (`facts`) returns it. */
+const FACTS: MatchListFacts[] = FIXTURE.map(m => ({
+  id: m.id,
+  number: m.number,
+  categoryId: m.categoryId,
+  scheduledAt: m.scheduledAt,
+  sets: m.sets,
+  ready: m.sideA !== null && m.sideB !== null,
+}));
 
 function setup(
   matches: MatchAdminEntry[] = FIXTURE,
@@ -304,7 +315,11 @@ describe("matchResultPage", () => {
       });
       expect(store.written).toEqual([{ id: 1, updatedBy: "u1" }]);
       expect(reads).toEqual(["tournament t"]);
-      expect(store.calls).toEqual(["get t 1", "saveResult t 1 at 1", "list t"]);
+      expect(store.calls).toEqual([
+        "get t 1",
+        "saveResult t 1 at 1",
+        "facts t",
+      ]);
     });
 
     it("refuses a split result without its third set, next to that set, and accepts 7-5 there", async () => {
@@ -721,15 +736,13 @@ describe("matchResultPage", () => {
 
     it("picks the next match by date and time in the filtered list, skipping those with a result or a missing pair", () => {
       const now = "2027-02-14T12:00";
-      expect(nextToLoad(FIXTURE, {}, 1, now)).toBe(4);
-      expect(nextToLoad(FIXTURE, {}, 4, now)).toBe(5);
-      expect(
-        nextToLoad(FIXTURE, { day: "2027-02-13" }, 4, now)
-      ).toBeUndefined();
-      expect(nextToLoad(FIXTURE, { categoryId: "cuarta" }, 1, now)).toBe(5);
+      expect(nextToLoad(FACTS, {}, 1, now)).toBe(4);
+      expect(nextToLoad(FACTS, {}, 4, now)).toBe(5);
+      expect(nextToLoad(FACTS, { day: "2027-02-13" }, 4, now)).toBeUndefined();
+      expect(nextToLoad(FACTS, { categoryId: "cuarta" }, 1, now)).toBe(5);
       // Falta resultado: only due matches; Sunday 10:00 is due at 12:00.
       expect(
-        nextToLoad(FIXTURE, { missing: true }, 4, "2027-02-14T09:00")
+        nextToLoad(FACTS, { missing: true }, 4, "2027-02-14T09:00")
       ).toBeUndefined();
     });
 
@@ -875,7 +888,12 @@ describe("matchResultPage", () => {
           list: "/admin/torneos/t/partidos?dia=2027-02-13&falta=si",
         },
       });
-      expect(store.calls).toEqual(["get t 1", "saveResult t 1 at 1", "list t"]);
+      expect(store.calls).toEqual([
+        "get t 1",
+        "saveResult t 1 at 1",
+        "facts t",
+        "get t 1",
+      ]);
     });
 
     it("turns the day's red dot off and the toggle away when the last due match gets its result", async () => {
@@ -937,6 +955,288 @@ describe("matchResultPage", () => {
         kind: "render",
         status: 422,
         view: { step: "form" },
+      });
+    });
+  });
+
+  describe("the next match to load", () => {
+    const now = "2027-02-14T12:00";
+    const fact = (
+      id: number,
+      scheduledAt: string | null,
+      overrides: Partial<MatchListFacts> = {}
+    ): MatchListFacts => ({
+      id,
+      number: id,
+      categoryId: "tercera",
+      scheduledAt,
+      sets: null,
+      ready: true,
+      ...overrides,
+    });
+
+    it("orders matches at the same time by number", () => {
+      const same = [
+        fact(3, "2027-02-13T18:30", { number: 2 }),
+        fact(1, "2027-02-13T18:30", { number: 1 }),
+        fact(2, "2027-02-13T18:30", { number: 3 }),
+      ];
+      expect(nextToLoad(same, {}, 1, now)).toBe(3);
+      expect(nextToLoad(same, {}, 3, now)).toBe(2);
+    });
+
+    it("goes on to the undated matches after the last dated one", () => {
+      const list = [fact(1, "2027-02-13T18:30"), fact(2, null)];
+      expect(nextToLoad(list, {}, 1, now)).toBe(2);
+      expect(nextToLoad(list, {}, 2, now)).toBeUndefined();
+    });
+
+    it("never goes back to an earlier pending match when one is saved out of order", () => {
+      const list = [
+        fact(1, "2027-02-13T18:30"),
+        fact(2, "2027-02-13T19:00"),
+        fact(3, "2027-02-13T20:00"),
+      ];
+      expect(nextToLoad(list, {}, 2, now)).toBe(3);
+      expect(nextToLoad(list, {}, 3, now)).toBeUndefined();
+    });
+  });
+
+  describe("retries and refusals", () => {
+    const fragment = { [FRAGMENT_HEADER]: FRAGMENT_VALUE };
+    const twelveEight = (
+      seen = { version: 1, number: 1 },
+      headers: Record<string, string> = {},
+      path = `${PATH}?dia=2027-02-13`
+    ) =>
+      post(
+        path,
+        resultFields(
+          [
+            ["12", "8"],
+            ["12", "10"],
+          ],
+          seen
+        ),
+        headers
+      );
+
+    it("treats a retry of a save that already landed as the same success, writing once", async () => {
+      const { store, options } = setup();
+
+      const first = await matchResultPage(options(twelveEight(), "1"));
+      // The answer was lost; the same form is sent again, still at version 1.
+      const again = await matchResultPage(options(twelveEight(), "1"));
+
+      expect(locationOf(again)).toBe(locationOf(first));
+      expect(writes(store.calls)).toEqual(["saveResult t 1 at 1"]);
+    });
+
+    it("treats a retry on the dialog as the same success too, with the card and the next match", async () => {
+      const { store, options } = setup();
+
+      await matchResultPage(options(twelveEight(undefined, fragment), "1"));
+      const again = await matchResultPage(
+        options(twelveEight(undefined, fragment), "1")
+      );
+
+      expect(again).toMatchObject({
+        kind: "render",
+        status: 200,
+        view: {
+          step: "saved",
+          outcome: "saved",
+          card: { id: 1, result: "12-8, 12-10" },
+          next: 4,
+        },
+      });
+      expect(writes(store.calls)).toEqual(["saveResult t 1 at 1"]);
+    });
+
+    it("treats a save the store refused as a success when what is stored is what was posted", async () => {
+      const { store, options } = setup();
+      // The write landed, but its answer says otherwise (a lost reply that
+      // the connection retried): the stored match is what was posted.
+      const repository = store.repository;
+      const save = repository.saveResult.bind(repository);
+      repository.saveResult = async result => {
+        await save(result);
+        return "not-editable";
+      };
+
+      const result = await matchResultPage(options(twelveEight(), "1"));
+
+      expect(locationOf(result)).toBe(
+        "/admin/torneos/t/partidos?dia=2027-02-13&partido=resultado#partido-4"
+      );
+    });
+
+    it("shows a conflict when correcting a result someone else changed meanwhile", async () => {
+      const { store, options } = setup();
+      const PATH2 = "/admin/torneos/t/partidos/2/resultado?dia=2027-02-13";
+
+      const result = await matchResultPage(
+        options(
+          post(
+            PATH2,
+            resultFields(
+              [
+                ["12", "3"],
+                ["12", "4"],
+              ],
+              { version: 0, number: 2 }
+            )
+          ),
+          "2"
+        )
+      );
+
+      expect(result).toMatchObject({ kind: "render", status: 409 });
+      const view = formOf(result);
+      expect(view.conflict).toEqual({ result: "12-8, 12-10" });
+      expect(view.values.slice(0, 2)).toEqual([
+        { a: "12", b: "3" },
+        { a: "12", b: "4" },
+      ]);
+      expect(view.seen.version).toBe(1);
+      expect(writes(store.calls)).toEqual([]);
+    });
+
+    it("treats clearing a match that has no result left as done, writing nothing", async () => {
+      const { store, options } = setup();
+      const clear = (headers: Record<string, string> = {}) =>
+        post(
+          `${PATH}?dia=2027-02-13`,
+          resultFields(
+            [],
+            { version: 0, number: 1 },
+            {
+              [RESULT_ACTION_FIELD]: RESULT_ACTIONS.confirmClear,
+            }
+          ),
+          headers
+        );
+
+      expect(locationOf(await matchResultPage(options(clear(), "1")))).toBe(
+        "/admin/torneos/t/partidos?dia=2027-02-13&partido=resultado-borrado#partido-1"
+      );
+      expect(
+        await matchResultPage(options(clear(fragment), "1"))
+      ).toMatchObject({
+        kind: "render",
+        status: 200,
+        view: { step: "saved", outcome: "cleared", card: { id: 1 } },
+      });
+      expect(writes(store.calls)).toEqual([]);
+    });
+
+    it("shows what is stored now when the store refuses a clear", async () => {
+      const { store, options } = setup();
+      store.state.answer = "not-editable";
+
+      const result = await matchResultPage(
+        options(
+          post(
+            "/admin/torneos/t/partidos/2/resultado",
+            resultFields(
+              [],
+              { version: 1, number: 2 },
+              {
+                [RESULT_ACTION_FIELD]: RESULT_ACTIONS.confirmClear,
+              }
+            )
+          ),
+          "2"
+        )
+      );
+
+      expect(result).toMatchObject({ kind: "render", status: 409 });
+      expect(formOf(result).conflict).toEqual({
+        result: "12-8, 12-10",
+        clearing: true,
+      });
+      expect(store.calls).toEqual([
+        "get t 2",
+        "clearResult t 2 at 1",
+        "get t 2",
+      ]);
+    });
+
+    it("writes the result only against the scoring it was checked with", async () => {
+      const { store, options } = setup();
+      const written: unknown[] = [];
+      const repository = store.repository;
+      const save = repository.saveResult.bind(repository);
+      repository.saveResult = async result => {
+        written.push(result.scoring);
+        return save(result);
+      };
+
+      await matchResultPage(options(twelveEight(), "1"));
+
+      expect(written).toEqual([{ bestOf: 3, targets: [12, 12, 7] }]);
+    });
+
+    it("logs a failed write by action, tournament, match and error code, never its message", async () => {
+      const { store, options } = setup();
+      const logs: string[] = [];
+      store.repository.saveResult = async () => {
+        throw new Error("D1_ERROR: network connection lost for Ana Díaz");
+      };
+
+      await matchResultPage({
+        ...options(twelveEight(), "1"),
+        log: message => logs.push(message),
+      });
+
+      expect(logs).toEqual([
+        "Tournaments admin: save result failed (tournament t, match 1, Error, D1_ERROR).",
+      ]);
+    });
+
+    it("keeps Falta resultado through two saves in a row on the dialog", async () => {
+      const { options } = setup();
+      const missing =
+        "/admin/torneos/t/partidos/1/resultado?dia=2027-02-13&falta=si";
+
+      const first = await matchResultPage(
+        options(twelveEight(undefined, fragment, missing), "1")
+      );
+      expect(first).toMatchObject({
+        view: {
+          next: 4,
+          list: "/admin/torneos/t/partidos?dia=2027-02-13&falta=si",
+        },
+      });
+
+      const second = await matchResultPage(
+        options(
+          post(
+            "/admin/torneos/t/partidos/4/resultado?dia=2027-02-13&falta=si",
+            resultFields(
+              [
+                ["12", "1"],
+                ["12", "2"],
+              ],
+              { version: 1, number: 4 }
+            ),
+            fragment
+          ),
+          "4"
+        )
+      );
+      expect(second).toMatchObject({
+        view: {
+          step: "saved",
+          card: {
+            id: 4,
+            edit: {
+              href: "/admin/torneos/t/partidos/4/resultado?dia=2027-02-13&falta=si",
+            },
+          },
+          missing: { label: "Falta resultado (1)", pressed: true },
+          list: "/admin/torneos/t/partidos?dia=2027-02-13&falta=si",
+        },
       });
     });
   });
