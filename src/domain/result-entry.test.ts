@@ -10,6 +10,7 @@ import {
   enabledSets,
   gamesComplete,
   gamesFit,
+  overTargetText,
   setWinner,
   skippedSetsText,
   type SetInput,
@@ -243,6 +244,11 @@ describe("gamesFit", () => {
     expect(gamesFit("", 12)).toBe(true);
     expect(gamesFit("ab", 12)).toBe(true);
     expect(gamesFit("99", undefined)).toBe(true);
+  });
+
+  it("says why a refused digit did not appear, with the set's target", () => {
+    expect(overTargetText(12)).toBe("El máximo en este set es 12.");
+    expect(overTargetText(7)).toBe("El máximo en este set es 7.");
   });
 });
 

@@ -220,6 +220,14 @@ export function gamesFit(value: string, target: number | undefined): boolean {
 }
 
 /**
+ * Why a digit did not appear in a set to `target` (`gamesFit` refused it):
+ * "El máximo en este set es 12.". Pure.
+ */
+export function overTargetText(target: number): string {
+  return `El máximo en este set es ${target}.`;
+}
+
+/**
  * Why set `set` (1-based) takes no games yet, for screen readers: a set a
  * side needs to win waits for the one before it; a later one only plays
  * while nobody has won ("Solo si quedan 1 a 1" for the third of a best of

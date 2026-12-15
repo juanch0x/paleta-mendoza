@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { disabledSetReason } from "../../../domain/result-entry";
 import { enhanceResultForm } from "./result-form";
@@ -48,6 +48,7 @@ function draw(
       </div>
       ${values.map((_, index) => `<p id="set-${index + 1}-error" data-set-error="${index + 1}" hidden></p>`).join("")}
       <p data-skipped-sets aria-live="polite"></p>
+      <p data-games-refusal aria-live="polite"></p>
       <input name="note">
       <button type="submit" name="accion" value="guardar">Guardar</button>
     </form>`;
@@ -64,23 +65,71 @@ const enabled = (sets = 3) =>
   Array.from({ length: sets }, (_, index) => !line(index + 1).disabled);
 const skippedLine = () =>
   document.querySelector<HTMLElement>("[data-skipped-sets]")!.textContent;
+const refusalLine = () =>
+  document.querySelector<HTMLElement>("[data-games-refusal]")!.textContent;
 
-/** Types `value` one character at a time into `name`, as a keyboard does. */
-function typeInto(name: string, value: string) {
+/**
+ * One key as a keyboard types it into `name`: the character replaces the
+ * selection (or goes in at the caret), then an `input` event.
+ */
+function press(name: string, character: string) {
+  const field = input(name);
+  const start = field.selectionStart ?? field.value.length;
+  const end = field.selectionEnd ?? start;
+  field.value =
+    field.value.slice(0, start) + character + field.value.slice(end);
+  field.setSelectionRange(start + 1, start + 1);
+  field.dispatchEvent(
+    new InputEvent("input", {
+      bubbles: true,
+      inputType: "insertText",
+      data: character,
+    })
+  );
+}
+
+/** Backspace in `name`: removes the selection, or the character before the caret. */
+function backspace(name: string) {
+  const field = input(name);
+  const end = field.selectionEnd ?? field.value.length;
+  const start =
+    field.selectionStart !== end
+      ? (field.selectionStart ?? end)
+      : Math.max(0, end - 1);
+  field.value = field.value.slice(0, start) + field.value.slice(end);
+  field.setSelectionRange(start, start);
+  field.dispatchEvent(
+    new InputEvent("input", {
+      bubbles: true,
+      inputType: "deleteContentBackward",
+    })
+  );
+}
+
+/** Goes into `name`, which selects what it holds, as tapping it does. */
+function enterField(name: string) {
   const field = input(name);
   if (document.activeElement !== field) field.focus();
-  field.value = "";
-  for (const character of value) {
-    field.value += character;
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-  }
+  else field.select();
+}
+
+/**
+ * Types `value` into `name` one key at a time, as a person does: tapping
+ * the field selects what it holds, so the first key replaces it.
+ */
+function typeInto(name: string, value: string) {
+  enterField(name);
+  for (const character of value) press(name, character);
 }
 
 /** Pastes `value` into `name` in one go, replacing what focus selected. */
 function pasteInto(name: string, value: string) {
+  enterField(name);
   const field = input(name);
-  field.focus();
-  field.value = value;
+  const start = field.selectionStart ?? 0;
+  const end = field.selectionEnd ?? field.value.length;
+  field.value = field.value.slice(0, start) + value + field.value.slice(end);
+  field.setSelectionRange(start + value.length, start + value.length);
   field.dispatchEvent(
     new InputEvent("input", { bubbles: true, inputType: "insertFromPaste" })
   );
@@ -210,9 +259,14 @@ describe("sets that will not be saved", () => {
 });
 
 describe("games over the set's target", () => {
-  it("refuses a 13 in a set to 12, keeping the 1", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("refuses a 13 in a set to 12, keeping the 1, caret after it", () => {
     typeInto("set1a", "13");
     expect(input("set1a").value).toBe("1");
+    expect(input("set1a").selectionStart).toBe(1);
     expect(document.activeElement).toBe(input("set1a"));
   });
 
@@ -226,7 +280,6 @@ describe("games over the set's target", () => {
     expect(input("set3a").value).toBe("");
 
     typeInto("set3a", "5");
-    input("set3a").focus();
     typeInto("set3a", "9");
     expect(input("set3a").value).toBe("5");
   });
@@ -237,12 +290,141 @@ describe("games over the set's target", () => {
     expect(input("set1a").value).toBe("9");
   });
 
+  it("rejects a paste over a selected value when it is over the target", () => {
+    draw([
+      ["12", "8"],
+      ["", ""],
+      ["", ""],
+    ]);
+    pasteInto("set1b", "20");
+    expect(input("set1b").value).toBe("8");
+    pasteInto("set1b", "10");
+    expect(input("set1b").value).toBe("10");
+  });
+
   it("still takes 12 and 10 in a set to 12", () => {
     typeInto("set1a", "12");
     expect(input("set1a").value).toBe("12");
     typeInto("set1b", "10");
     expect(input("set1b").value).toBe("10");
     expect(enabled()).toEqual([true, true, false]);
+  });
+
+  it("overtyping a selected 12: 1 waits, 3 is refused, 0 makes 10 (a correction, so focus stays)", () => {
+    draw([
+      ["12", "8"],
+      ["", ""],
+      ["", ""],
+    ]);
+    enterField("set1a");
+    press("set1a", "1");
+    expect(input("set1a").value).toBe("1");
+    press("set1a", "3");
+    expect(input("set1a").value).toBe("1");
+    expect(document.activeElement).toBe(input("set1a"));
+    press("set1a", "0");
+    expect(input("set1a").value).toBe("10");
+    // The field held games when entered: correcting it never moves on.
+    expect(document.activeElement).toBe(input("set1a"));
+  });
+
+  it("in an empty field: 1 waits, 3 is refused, 0 makes 10 and moves on", () => {
+    enterField("set1a");
+    press("set1a", "1");
+    press("set1a", "3");
+    expect(input("set1a").value).toBe("1");
+    expect(document.activeElement).toBe(input("set1a"));
+    press("set1a", "0");
+    expect(input("set1a").value).toBe("10");
+    expect(document.activeElement).toBe(input("set1b"));
+  });
+
+  it("a refused key never moves on nor closes the keyboard, even next to a win", () => {
+    draw([
+      ["12", "8"],
+      ["12", ""],
+      ["", ""],
+    ]);
+    enterField("set2b");
+    press("set2b", "1");
+    press("set2b", "5");
+    expect(input("set2b").value).toBe("1");
+    expect(document.activeElement).toBe(input("set2b"));
+    press("set2b", "9");
+    expect(input("set2b").value).toBe("1");
+    expect(document.activeElement).toBe(input("set2b"));
+  });
+
+  it("takes a backspace, then a retyped digit", () => {
+    typeInto("set1a", "11");
+    enterField("set1a");
+    input("set1a").setSelectionRange(2, 2);
+    backspace("set1a");
+    expect(input("set1a").value).toBe("1");
+    press("set1a", "3");
+    expect(input("set1a").value).toBe("1");
+    press("set1a", "2");
+    expect(input("set1a").value).toBe("12");
+  });
+
+  it("says politely why the digit did not appear, and clears it on the next accepted key", () => {
+    expect(refusalLine()).toBe("");
+    typeInto("set1a", "13");
+    expect(refusalLine()).toBe("El máximo en este set es 12.");
+    expect(
+      document.querySelector("[data-games-refusal]")!.getAttribute("aria-live")
+    ).toBe("polite");
+    press("set1a", "0");
+    expect(refusalLine()).toBe("");
+  });
+
+  it("names the set's own target, and clears the line after a few seconds", () => {
+    vi.useFakeTimers();
+    draw([
+      ["12", "8"],
+      ["8", "12"],
+      ["", ""],
+    ]);
+    typeInto("set3a", "9");
+    expect(refusalLine()).toBe("El máximo en este set es 7.");
+    vi.advanceTimersByTime(5000);
+    expect(refusalLine()).toBe("");
+  });
+
+  it("waits for the end of a keyboard's composition before refusing", () => {
+    const field = input("set1a");
+    enterField("set1a");
+    field.dispatchEvent(
+      new CompositionEvent("compositionstart", { bubbles: true })
+    );
+    field.value = "1";
+    field.dispatchEvent(
+      new InputEvent("input", { bubbles: true, isComposing: true, data: "1" })
+    );
+    field.value = "13";
+    field.dispatchEvent(
+      new InputEvent("input", { bubbles: true, isComposing: true, data: "13" })
+    );
+    expect(field.value).toBe("13");
+    expect(refusalLine()).toBe("");
+
+    field.dispatchEvent(
+      new CompositionEvent("compositionend", { bubbles: true, data: "13" })
+    );
+    expect(field.value).toBe("");
+    expect(refusalLine()).toBe("El máximo en este set es 12.");
+  });
+
+  it("goes back to a value set by autofill or dictation, not an older one", () => {
+    typeInto("set1a", "9");
+    const field = input("set1a");
+    field.focus();
+    // Dictation fills the field without a keystroke, then says "change".
+    field.value = "11";
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+    field.setSelectionRange(2, 2);
+    press("set1a", "5");
+    expect(field.value).toBe("11");
   });
 });
 

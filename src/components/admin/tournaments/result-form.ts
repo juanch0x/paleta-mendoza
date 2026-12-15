@@ -4,6 +4,7 @@ import {
   enabledSets,
   gamesComplete,
   gamesFit,
+  overTargetText,
   setWinner,
   skippedSetsText,
   type ResultError,
@@ -27,8 +28,11 @@ import {
 //   "El set 3 no se va a guardar.", and kept as typed.
 // - A set's winner shows bold, as on the match card (`setWinner`).
 // - No side goes over its set's target (`gamesFit`): a keystroke or paste
-//   that would ("13" in a set to 12, "8" in a set to 7) is undone, and the
-//   field keeps what it held. The server still checks everything.
+//   that would ("13" in a set to 12, "8" in a set to 7) is undone, the
+//   field keeps what it held, and a polite line says why ("El máximo en
+//   este set es 12.") until the next accepted value or a few seconds. While
+//   an Android keyboard composes, the check waits for `compositionend`.
+//   The server still checks everything.
 // - Focus moves on by itself, to the first empty field in A1, B1, A2, …
 //   order, only when a field that was empty is complete and cannot grow
 //   (`gamesComplete`: "8" or "12" in a set to 12, never a lone "1");
@@ -170,6 +174,9 @@ export type ResultFormOptions = {
   ) => void;
 };
 
+/** How long a refusal ("El máximo en este set es 12.") stays shown. */
+const REFUSAL_SHOWN_MS = 4000;
+
 /** The button that submits the result (not "Borrar resultado"). */
 const SAVE_ACTION = "guardar";
 
@@ -215,32 +222,58 @@ export function enhanceResultForm(
     accepted.set(input, input.value);
     input.select();
   });
-  form.addEventListener("input", event => {
-    const line = (event.target as HTMLElement).closest<HTMLElement>(
+  const refusal = form.querySelector<HTMLElement>("[data-games-refusal]");
+  let refusalTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Says (politely) why a digit did not appear, or clears the line. */
+  const sayRefusal = (text: string) => {
+    clearTimeout(refusalTimer);
+    if (refusal && refusal.textContent !== text) refusal.textContent = text;
+    if (text) refusalTimer = setTimeout(() => sayRefusal(""), REFUSAL_SHOWN_MS);
+  };
+
+  /** Keeps the value to go back to, when it fits (autofill, dictation). */
+  const remember = (event: Event) => {
+    if (!isGames(event.target)) return;
+    const input = event.target;
+    const index = linesOf(form).findIndex(line => line.contains(input));
+    if (gamesFit(input.value, ruleOf(form).tantos[index]))
+      accepted.set(input, input.value);
+  };
+  form.addEventListener("change", remember);
+  form.addEventListener("focusout", remember);
+
+  /** What a typed (or pasted, or composed) value does to the form. */
+  const typed = (target: EventTarget | null) => {
+    const line = (target as HTMLElement).closest<HTMLElement>(
       "[data-set-line]"
     );
     const index = line
       ? linesOf(form).indexOf(line as HTMLFieldSetElement)
       : -1;
     const rule = ruleOf(form);
-    if (isGames(event.target)) {
-      const input = event.target;
-      if (!gamesFit(input.value, rule.tantos[index])) {
-        // Over the target: undo the keystroke or paste, caret where it was.
+    if (isGames(target)) {
+      const input = target;
+      const setTarget = rule.tantos[index];
+      if (!gamesFit(input.value, setTarget)) {
+        // Over the target: undo the keystroke or paste, caret where it
+        // was, and say why. Nothing else happens (no advance, no blur).
+        const before = accepted.get(input) ?? "";
         const caret =
           (input.selectionStart ?? input.value.length) -
-          (input.value.length - (accepted.get(input) ?? "").length);
-        input.value = accepted.get(input) ?? "";
+          (input.value.length - before.length);
+        input.value = before;
         const at = Math.max(0, Math.min(caret, input.value.length));
         input.setSelectionRange(at, at);
+        sayRefusal(overTargetText(setTarget));
         return;
       }
       accepted.set(input, input.value);
+      sayRefusal("");
     }
     const enabled = refreshSets(form);
     if (index >= 0) setLineError(form, index + 1, undefined);
-    if (!isGames(event.target)) return;
-    const input = event.target;
+    if (!isGames(target)) return;
+    const input = target;
     // Still growing ("1" on the way to "10"): nothing moves yet, even if
     // the result already reads as a win (12-1).
     if (!gamesComplete(input.value.trim(), rule.tantos[index])) return;
@@ -250,7 +283,15 @@ export function enhanceResultForm(
       return;
     }
     if (startedEmpty.get(input)) firstEmpty(form)?.focus();
+  };
+  form.addEventListener("input", event => {
+    // Some Android keyboards send digits as a composition even on a
+    // numeric field; changing the value mid-composition can duplicate
+    // characters, so the check waits for `compositionend`.
+    if ((event as InputEvent).isComposing) return;
+    typed(event.target);
   });
+  form.addEventListener("compositionend", event => typed(event.target));
   form.addEventListener("keydown", event => {
     if (event.key !== "Enter" || !isGames(event.target)) return;
     event.preventDefault();
