@@ -96,6 +96,27 @@ export function dayButtonLabel(day: string): string {
   return `${weekday} ${parts.date}/${parts.month}`;
 }
 
+const SHORT_WEEKDAYS = [
+  "Dom",
+  "Lun",
+  "Mar",
+  "Mié",
+  "Jue",
+  "Vie",
+  "Sáb",
+] as const;
+
+/** A day as a chip of the day strip: "Mié" over "7/10". */
+export function dayChipParts(day: string): { weekday: string; date: string } {
+  const parts = dateParts(day);
+  if (!parts) return { weekday: "", date: day };
+  const weekday =
+    SHORT_WEEKDAYS[
+      new Date(Date.UTC(parts.year, parts.month - 1, parts.date)).getUTCDay()
+    ];
+  return { weekday, date: `${parts.date}/${parts.month}` };
+}
+
 /** Mendoza's offset from UTC: always 3 hours behind (no daylight saving). */
 const MENDOZA_OFFSET_MS = -3 * 60 * 60 * 1000;
 
