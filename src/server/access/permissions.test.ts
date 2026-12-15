@@ -493,11 +493,13 @@ describe("an operator's tournament actions, by status and assignment (issue 26)"
   );
 
   it.each(SCOPED)(
-    "refuses %s to an operator without the tournament's facts (fails closed)",
+    "refuses %s to an operator without the tournament's facts with never (a 403, fails closed)",
     type => {
-      expect(can(operator, { type })).toEqual(
-        notNow(PERMISSION_REASONS.unknownTournament)
-      );
+      expect(can(operator, { type })).toEqual({
+        allowed: false,
+        kind: "never",
+        reason: PERMISSION_REASONS.unknownTournament,
+      });
     }
   );
 

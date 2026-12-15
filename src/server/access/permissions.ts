@@ -320,8 +320,9 @@ function inScope(
   tournament: TournamentFacts | undefined
 ): Permission {
   if (role === "admin") return ALLOWED;
-  // Fail closed: an operator's scope cannot be known without the facts.
-  if (!tournament) return notNow(PERMISSION_REASONS.unknownTournament);
+  // Fail closed, and as a 403: an operator's scope cannot be known without
+  // the facts, and a "not now" (409) would tell them the tournament exists.
+  if (!tournament) return never(PERMISSION_REASONS.unknownTournament);
   if (!tournament.operatorIds.includes(userId)) {
     return never(PERMISSION_REASONS.notAssigned);
   }
