@@ -7,9 +7,9 @@ import type {
 import type { RowEdit } from "./editable-row";
 
 // One match of the matches page as its card shows it (the owner's chosen
-// prototype, variant A): the time, the category and stage badges and the
-// pencil on the first line (a missing result adds a red "!" after the time
-// and a red border), then one line per pair with each set's games on the
+// prototype, variant A): the time and the category and stage badges on the
+// left of the first line, a red "!" (missing result, with a red border) and
+// the link's chevron on its right, then one line per pair with each set's games on the
 // right. The whole card is
 // one link to the match's edit page, by the button rule (`rowEdit`). Pure:
 // the clock comes in as Mendoza's local time, so tests fix it.

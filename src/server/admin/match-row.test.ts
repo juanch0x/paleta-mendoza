@@ -162,7 +162,7 @@ describe("matchRow", () => {
     );
   });
 
-  it("gives a finished tournament's match no link and no pencil", () => {
+  it("gives a finished tournament's match no link and no chevron", () => {
     const row = rowOf({}, { edit: { kind: "none" } });
 
     expect(row.edit).toEqual({ kind: "none" });
@@ -294,6 +294,21 @@ describe("the missing result marker in MatchRow", () => {
     expect(tag).toContain("bg-danger");
     expect(tag).not.toMatch(/tabindex|role=|onclick|href/i);
     expect(source.match(/data-missing-result/g)).toHaveLength(1);
+  });
+
+  it("keeps the time and badges on the left, the ! and the chevron on the right", async () => {
+    const source = await card();
+    const right = source.indexOf('<div class="flex h-7 shrink-0 items-center');
+
+    expect(right).toBeGreaterThan(source.indexOf("{row.stage}"));
+    expect(source.indexOf("data-missing-result")).toBeGreaterThan(right);
+    expect(source.indexOf("data-chevron")).toBeGreaterThan(
+      source.indexOf("data-missing-result")
+    );
+    expect(source).toMatch(
+      /isLink && \(\s*<svg\s+aria-hidden="true"\s+data-chevron/
+    );
+    expect(source).not.toContain("PencilIcon");
   });
 });
 

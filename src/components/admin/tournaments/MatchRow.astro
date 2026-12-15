@@ -1,5 +1,4 @@
 ---
-import PencilIcon from "@/components/admin/PencilIcon.astro";
 import {
   cardAttributes,
   cardReasonId,
@@ -8,13 +7,15 @@ import {
 
 // One match of the matches list as a card (the owner's chosen prototype,
 // variant A; `matchRow` in src/server/admin/match-row.ts decides what it
-// shows). First line: the time, the category and stage badges, and the
-// pencil on the right. A missing result turns the border red and puts a
-// red "!" after the time (decoration: the link's name says it). Then one
-// line per pair, with each set's games in right-aligned columns, so the two
-// pairs' games line up per set. The whole card body is one link to the edit page (its
-// accessible name is `row.label`); a finished tournament gets no link and
-// no pencil. The card's id is its anchor (`#partido-<id>`), so a save comes
+// shows). First line: on the left the time and the category and stage
+// badges, so they line up across cards; on the right, centered on the first
+// line, a red "!" when the result is missing (decoration: the link's name
+// says it) and the accent chevron of the link. A missing result also turns
+// the border red. Then one line per pair, with each set's games in
+// right-aligned columns, so the two pairs' games line up per set. The whole
+// card body is one link to the edit page (its accessible name is
+// `row.label`); a finished tournament gets no link and no chevron. The
+// card's id is its anchor (`#partido-<id>`), so a save comes
 // back positioned on it. The default slot sits inside the card, under the
 // link, for the result action of issue 24 (a link cannot hold another).
 //
@@ -48,30 +49,44 @@ const pill = "rounded-full px-2 text-sm leading-6 whitespace-nowrap";
       isLink && "hover:bg-muted/40 text-foreground no-underline",
     ]}
   >
-    <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <span class="text-lg leading-7 font-bold tabular-nums">{row.time}</span>
-      {
-        row.missingResult && (
-          <span
-            aria-hidden="true"
-            data-missing-result
-            class="bg-danger text-background inline-flex size-4.5 shrink-0 items-center justify-center rounded-full text-xs leading-none font-bold"
-          >
-            !
-          </span>
-        )
-      }
-      <span class:list={[pill, "bg-muted"]}>{row.category}</span>
-      <span class:list={[pill, "bg-muted"]}>{row.stage}</span>
-      <span class="ml-auto flex items-center gap-2">
+    <div class="flex items-start gap-2">
+      <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+        <span class="text-lg leading-7 font-bold tabular-nums">{row.time}</span>
+        <span class:list={[pill, "bg-muted"]}>{row.category}</span>
+        <span class:list={[pill, "bg-muted"]}>{row.stage}</span>
+      </div>
+      <div class="flex h-7 shrink-0 items-center gap-2">
         {
-          isLink && (
-            <span class="text-accent">
-              <PencilIcon />
+          row.missingResult && (
+            <span
+              aria-hidden="true"
+              data-missing-result
+              class="bg-danger text-background inline-flex size-4.5 shrink-0 items-center justify-center rounded-full text-xs leading-none font-bold"
+            >
+              !
             </span>
           )
         }
-      </span>
+        {
+          isLink && (
+            <svg
+              aria-hidden="true"
+              data-chevron
+              class="text-accent"
+              viewBox="0 0 24 24"
+              width="20"
+              height="20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="m9 6 6 6-6 6" />
+            </svg>
+          )
+        }
+      </div>
     </div>
     <div class="mt-2 space-y-1">
       {
