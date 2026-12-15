@@ -12,8 +12,10 @@ describe("panelMenu", () => {
     ]);
   });
 
-  it("gives an operator no entry: not even Torneos until issue 26", () => {
-    expect(panelMenu({ id: "u2", role: "user" })).toEqual([]);
+  it("gives an operator only Torneos (their assigned tournaments)", () => {
+    expect(panelMenu({ id: "u2", role: "user" })).toEqual([
+      { section: "tournaments", label: "Torneos", href: "/admin/torneos" },
+    ]);
   });
 
   it("gives a user with an unknown role nothing", () => {
@@ -22,22 +24,15 @@ describe("panelMenu", () => {
 });
 
 describe("panelHome (what /admin shows)", () => {
-  it("shows an operator only the Torneos block, with the empty copy", () => {
-    expect(panelHome({ id: "u2", role: "user" }, "operator")).toEqual({
-      menu: [],
-      tournaments: { emptyCopy: "Todavía no tenés torneos asignados." },
-    });
+  it("shows an operator the Torneos entry only", () => {
+    expect(
+      panelHome({ id: "u2", role: "user" }).menu.map(i => i.label)
+    ).toEqual(["Torneos"]);
   });
 
-  it("shows the admin the menu and no operator Torneos block", () => {
-    const home = panelHome({ id: "u1", role: "admin" }, "admin");
-
-    expect(home.menu.map(item => item.label)).toEqual([
-      "Clubes",
-      "Jugadores",
-      "Operadores",
-      "Torneos",
-    ]);
-    expect(home.tournaments).toBeNull();
+  it("shows the admin the whole menu", () => {
+    expect(
+      panelHome({ id: "u1", role: "admin" }).menu.map(i => i.label)
+    ).toEqual(["Clubes", "Jugadores", "Operadores", "Torneos"]);
   });
 });

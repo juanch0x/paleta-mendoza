@@ -267,6 +267,12 @@ export type TournamentAdminRecord = TournamentListEntry & {
   scoring: TournamentScoring | undefined;
   /** Whether any of its matches has a result (`sets` is set). */
   hasResults: boolean;
+  /**
+   * The user ids of the operators assigned to it (issue 26), read in the
+   * same query as the rest, so the per-request assignment check costs no
+   * extra read. Any order.
+   */
+  operatorIds: string[];
 };
 
 /**
@@ -278,10 +284,35 @@ export type TournamentAdminRecord = TournamentListEntry & {
 export interface TournamentAdminRepository {
   /** Every tournament, newest first. */
   list(): Promise<TournamentListEntry[]>;
+  /**
+   * The tournaments an operator is assigned to (`userId` is their
+   * `user.id`) that are in `draft` or `in_progress`, newest first: an
+   * operator's Torneos list. Never a finished one.
+   */
+  listAssignedTo(userId: string): Promise<TournamentListEntry[]>;
   /** The slugs of every tournament, any order. */
   slugs(): Promise<string[]>;
   /** The tournament with this slug, or `undefined`. */
   get(slug: string): Promise<TournamentAdminRecord | undefined>;
+  /**
+   * Assigns the operator `userId` to a tournament that is not finished.
+   * `"assigned"` when a row was added; `"not-assigned"` when none was:
+   * they were already assigned (never a second row), or the tournament
+   * finished meanwhile. The caller checks that `userId` is an active
+   * operator first; the foreign key refuses an unknown id.
+   */
+  assignOperator(assignment: {
+    slug: string;
+    userId: string;
+  }): Promise<"assigned" | "not-assigned">;
+  /**
+   * Removes the operator `userId` from a tournament that is not finished.
+   * `"not-removed"` when there was nothing to remove or it finished.
+   */
+  removeOperator(assignment: {
+    slug: string;
+    userId: string;
+  }): Promise<"removed" | "not-removed">;
   /** Inserts a draft; `"duplicate"` when the slug is already taken. */
   create(tournament: {
     slug: string;
@@ -363,6 +394,11 @@ export type PairWrite = {
   zone: string | null;
   player1: string;
   player2: string;
+  /**
+   * Only while the tournament is still a draft (an operator's write, issue
+   * 26); otherwise any status but finished (the admin's).
+   */
+  onlyInDraft?: boolean;
 };
 
 /**

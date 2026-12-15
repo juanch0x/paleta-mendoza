@@ -26,6 +26,7 @@ import {
   playerPositions,
   players,
   stages,
+  tournamentOperators,
   tournaments,
 } from "../../db/schema.js";
 import { faseOfStageId } from "../../db/stages.js";
@@ -66,6 +67,7 @@ import type {
   MatchAdminRepository,
   MatchGuard,
   PairAdminRepository,
+  PairWrite,
   PlayerAdminRepository,
   PlayerRepository,
   PublicPageReads,
@@ -224,12 +226,40 @@ export function createD1TournamentAdminRepository(
       )
   );
 
+  // The assigned operators' ids as one JSON array, read through the
+  // primary key's (tournament_id, user_id) index: as many rows as there
+  // are operators assigned, usually one or two.
+  const operatorIds = sql<string>`(SELECT json_group_array(${tournamentOperators.userId})
+    FROM ${tournamentOperators}
+    WHERE ${tournamentOperators.tournamentId} = ${tournaments.id})`;
+  const notFinishedId = (slug: string) =>
+    sql`(SELECT id FROM tournaments WHERE slug = ${slug} AND status <> 'finished')`;
+
   return {
     async list() {
       return db
         .select(entry)
         .from(tournaments)
         .innerJoin(clubs, eq(clubs.id, tournaments.clubId))
+        .orderBy(desc(tournaments.id));
+    },
+    async listAssignedTo(userId) {
+      // Through `tournament_operators_user_id_idx`, then each tournament
+      // by its primary key: only the operator's own rows are read.
+      return db
+        .select(entry)
+        .from(tournamentOperators)
+        .innerJoin(
+          tournaments,
+          eq(tournaments.id, tournamentOperators.tournamentId)
+        )
+        .innerJoin(clubs, eq(clubs.id, tournaments.clubId))
+        .where(
+          and(
+            eq(tournamentOperators.userId, userId),
+            inArray(tournaments.status, ["draft", "in_progress"])
+          )
+        )
         .orderBy(desc(tournaments.id));
     },
     async slugs() {
@@ -244,6 +274,7 @@ export function createD1TournamentAdminRepository(
           ...entry,
           scoring: tournaments.scoring,
           hasResults: sql<number>`${withResults}`,
+          operatorIds,
         })
         .from(tournaments)
         .innerJoin(clubs, eq(clubs.id, tournaments.clubId))
@@ -254,7 +285,34 @@ export function createD1TournamentAdminRepository(
         ...row,
         scoring: parseStoredScoring(row.scoring),
         hasResults: Boolean(row.hasResults),
+        operatorIds: parseOperatorIds(row.operatorIds),
       };
+    },
+    async assignOperator({ slug, userId }) {
+      // One guarded statement: the tournament must not be finished, and
+      // the primary key turns a second assignment into nothing written.
+      // (`WHERE true`: SQLite needs a WHERE before an upsert's ON CONFLICT
+      // after a SELECT.) An id that is not a user is refused by the
+      // foreign key, as nothing written too.
+      try {
+        const rows = await db.all(sql`
+          INSERT INTO tournament_operators (tournament_id, user_id)
+          SELECT t.id, ${userId} FROM ${notFinishedId(slug)} AS t
+          WHERE true
+          ON CONFLICT (tournament_id, user_id) DO NOTHING
+          RETURNING tournament_id`);
+        return rows.length ? "assigned" : "not-assigned";
+      } catch (error) {
+        if (isConstraintError(error)) return "not-assigned";
+        throw error;
+      }
+    },
+    async removeOperator({ slug, userId }) {
+      const rows = await db.all(sql`
+        DELETE FROM tournament_operators
+        WHERE tournament_id = ${notFinishedId(slug)} AND user_id = ${userId}
+        RETURNING tournament_id`);
+      return rows.length ? "removed" : "not-removed";
     },
     async create(tournament) {
       // The unique slug decides, so two saves racing for it cannot both win.
@@ -413,6 +471,22 @@ export function createD1TournamentAdminRepository(
 const FINAL_STAGE_ID = "final";
 
 /**
+ * The assigned operators' ids from their `json_group_array`. Anything but
+ * an array of strings is no operator at all: the check fails closed.
+ */
+export function parseOperatorIds(stored: unknown): string[] {
+  if (typeof stored !== "string") return [];
+  try {
+    const parsed: unknown = JSON.parse(stored);
+    return Array.isArray(parsed)
+      ? parsed.filter((id): id is string => typeof id === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
  * The `updated_at` of a write, to the millisecond: a newest match deleted
  * and created again reuses its id, version 1 and number, so `updated_at` is
  * what tells them apart.
@@ -476,8 +550,12 @@ export function createD1PairAdminRepository(
       )
   );
   const resultCount = sql`(SELECT count(*) FROM matches WHERE (matches.side_a_pair_id = ${pairs.id} OR matches.side_b_pair_id = ${pairs.id}) AND matches.sets IS NOT NULL)`;
-  const editableTournament = (slug: string) =>
-    sql`(SELECT id FROM tournaments WHERE slug = ${slug} AND status <> 'finished')`;
+  // An operator's write (`onlyInDraft`) also needs the tournament still in
+  // draft (issue 26): one started meanwhile does not take it.
+  const editableTournament = (pair: PairWrite) =>
+    pair.onlyInDraft
+      ? sql`(SELECT id FROM tournaments WHERE slug = ${pair.tournamentSlug} AND status = 'draft')`
+      : sql`(SELECT id FROM tournaments WHERE slug = ${pair.tournamentSlug} AND status <> 'finished')`;
   const playerId = (slug: string) =>
     sql`(SELECT id FROM players WHERE slug = ${slug})`;
 
@@ -563,7 +641,7 @@ export function createD1PairAdminRepository(
       const rows = await write(sql`
         INSERT INTO pairs (tournament_id, category_id, zone, player_1_id, player_2_id)
         SELECT t.id, ${pair.categoryId}, ${pair.zone}, ${playerId(pair.player1)}, ${playerId(pair.player2)}
-        FROM ${editableTournament(pair.tournamentSlug)} AS t
+        FROM ${editableTournament(pair)} AS t
         RETURNING id`);
       if (rows === "conflict") return "conflict";
       return rows.length ? "created" : "not-editable";
@@ -576,7 +654,7 @@ export function createD1PairAdminRepository(
           player_1_id = ${playerId(pair.player1)},
           player_2_id = ${playerId(pair.player2)}
         WHERE id = ${pair.id}
-          AND tournament_id = ${editableTournament(pair.tournamentSlug)}
+          AND tournament_id = ${editableTournament(pair)}
           AND (category_id = ${pair.categoryId} OR NOT ${usedByMatches})
           ${
             pair.expectedResults === undefined

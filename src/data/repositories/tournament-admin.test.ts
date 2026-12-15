@@ -8,7 +8,10 @@ import { createD1TournamentAdminRepository } from "./d1";
 // Each test starts from the same tables, written with plain SQL (not through
 // the repository under test): tournament 1 is finished with a result, 2 in
 // progress, 3 a draft without results and 4 a draft with a result.
+// Operator op-1 is assigned to 1, 2 and 3; op-2 to 3 only; op-3 to none.
 const RESET = [
+  "DELETE FROM tournament_operators",
+  "DELETE FROM user",
   "DELETE FROM matches",
   "DELETE FROM pairs",
   "DELETE FROM tournaments",
@@ -29,6 +32,12 @@ const RESET = [
     "(1, 'tercera', 'final', 1, '[[12,8],[12,10]]', 10, 11), " +
     "(4, 'tercera', 'final', 1, '[[12,8],[12,10]]', 40, 41), " +
     "(3, 'tercera', 'final', 1, NULL, 30, 31)",
+  "INSERT INTO user (id, name, email, role) VALUES " +
+    "('op-1', 'Operadora Uno', 'op1@example.com', 'user'), " +
+    "('op-2', 'Operador Dos', 'op2@example.com', 'user'), " +
+    "('op-3', 'Operadora Tres', 'op3@example.com', 'user')",
+  "INSERT INTO tournament_operators (tournament_id, user_id) VALUES " +
+    "(1, 'op-1'), (2, 'op-1'), (3, 'op-1'), (3, 'op-2')",
 ];
 
 describe("D1 TournamentAdminRepository", () => {
@@ -89,11 +98,169 @@ describe("D1 TournamentAdminRepository", () => {
       status: "draft",
       scoring: { bestOf: 1, targets: [15] },
       hasResults: false,
+      operatorIds: expect.arrayContaining(["op-1", "op-2"]),
     });
     await expect(repository().get("otono-regatas-2027")).resolves.toMatchObject(
-      { hasResults: true }
+      { hasResults: true, operatorIds: [] }
     );
     await expect(repository().get("no-existe")).resolves.toBeUndefined();
+  });
+
+  describe("operators (issue 26)", () => {
+    const ids = async (slug: string) =>
+      ((await repository().get(slug))?.operatorIds ?? []).sort();
+
+    it("lists an operator's assigned tournaments in draft or in progress, never a finished one", async () => {
+      const list = await repository().listAssignedTo("op-1");
+
+      expect(list.map(t => [t.slug, t.status])).toEqual([
+        ["clausura-regatas-2027", "draft"],
+        ["apertura-villa-emilia-2027", "in_progress"],
+      ]);
+      expect(list[0]).toEqual({
+        slug: "clausura-regatas-2027",
+        name: "Clausura · Regatas",
+        clubId: "regatas",
+        clubName: "Regatas",
+        status: "draft",
+      });
+      await expect(repository().listAssignedTo("op-3")).resolves.toEqual([]);
+      await expect(repository().listAssignedTo("nadie")).resolves.toEqual([]);
+    });
+
+    it("assigns two operators to a tournament and removes one", async () => {
+      await expect(
+        repository().assignOperator({
+          slug: "otono-regatas-2027",
+          userId: "op-1",
+        })
+      ).resolves.toBe("assigned");
+      await expect(
+        repository().assignOperator({
+          slug: "otono-regatas-2027",
+          userId: "op-3",
+        })
+      ).resolves.toBe("assigned");
+      expect(await ids("otono-regatas-2027")).toEqual(["op-1", "op-3"]);
+
+      await expect(
+        repository().removeOperator({
+          slug: "otono-regatas-2027",
+          userId: "op-1",
+        })
+      ).resolves.toBe("removed");
+      expect(await ids("otono-regatas-2027")).toEqual(["op-3"]);
+    });
+
+    it("assigns an operator to several tournaments (many-to-many)", async () => {
+      await repository().assignOperator({
+        slug: "otono-regatas-2027",
+        userId: "op-2",
+      });
+
+      expect(
+        (await repository().listAssignedTo("op-2")).map(t => t.slug)
+      ).toEqual(["otono-regatas-2027", "clausura-regatas-2027"]);
+    });
+
+    it("never writes a second row for the same operator: assigning again is a no-op", async () => {
+      await expect(
+        repository().assignOperator({
+          slug: "clausura-regatas-2027",
+          userId: "op-1",
+        })
+      ).resolves.toBe("not-assigned");
+
+      const { results } = await proxy.env.DB.prepare(
+        "SELECT count(*) AS n FROM tournament_operators WHERE tournament_id = 3 AND user_id = 'op-1'"
+      ).all<{ n: number }>();
+      expect(results[0]?.n).toBe(1);
+    });
+
+    it("refuses a duplicate row in the table itself (composite primary key)", async () => {
+      await expect(
+        proxy.env.DB.prepare(
+          "INSERT INTO tournament_operators (tournament_id, user_id) VALUES (3, 'op-1')"
+        ).run()
+      ).rejects.toThrow(/UNIQUE constraint failed/);
+    });
+
+    it("refuses an id that is not a user (foreign key), writing nothing", async () => {
+      await expect(
+        repository().assignOperator({
+          slug: "otono-regatas-2027",
+          userId: "no-existe",
+        })
+      ).resolves.toBe("not-assigned");
+      expect(await ids("otono-regatas-2027")).toEqual([]);
+    });
+
+    it("neither assigns nor removes in a finished tournament (the row stays for history)", async () => {
+      await expect(
+        repository().assignOperator({
+          slug: "clausura-regatas-2026",
+          userId: "op-2",
+        })
+      ).resolves.toBe("not-assigned");
+      await expect(
+        repository().removeOperator({
+          slug: "clausura-regatas-2026",
+          userId: "op-1",
+        })
+      ).resolves.toBe("not-removed");
+      expect(await ids("clausura-regatas-2026")).toEqual(["op-1"]);
+    });
+
+    it("removes nothing for an operator who is not assigned or a slug that does not exist", async () => {
+      await expect(
+        repository().removeOperator({
+          slug: "clausura-regatas-2027",
+          userId: "op-3",
+        })
+      ).resolves.toBe("not-removed");
+      await expect(
+        repository().assignOperator({ slug: "no-existe", userId: "op-3" })
+      ).resolves.toBe("not-assigned");
+    });
+
+    it("reads the assignment through an index, never by scanning the table", async () => {
+      const plan = async (query: string) =>
+        (
+          await proxy.env.DB.prepare(`EXPLAIN QUERY PLAN ${query}`).all<{
+            detail: string;
+          }>()
+        ).results
+          .map(row => row.detail)
+          .join("\n");
+
+      // The tournament's own check, as `get` reads it.
+      expect(
+        await plan(
+          "SELECT json_group_array(user_id) FROM tournament_operators WHERE tournament_id = 3"
+        )
+      ).toMatch(
+        /SEARCH tournament_operators USING (COVERING )?INDEX sqlite_autoindex_tournament_operators_1/
+      );
+      // An operator's list.
+      expect(
+        await plan(
+          "SELECT tournament_id FROM tournament_operators WHERE user_id = 'op-1'"
+        )
+      ).toMatch(
+        /SEARCH tournament_operators USING (COVERING )?INDEX tournament_operators_user_id_idx/
+      );
+    });
+
+    it("has no expires_at column", async () => {
+      const { results } = await proxy.env.DB.prepare(
+        "SELECT name FROM pragma_table_info('tournament_operators') ORDER BY cid"
+      ).all<{ name: string }>();
+
+      expect(results.map(row => row.name)).toEqual([
+        "tournament_id",
+        "user_id",
+      ]);
+    });
   });
 
   it("reads a stored scoring that is not valid as no scoring", async () => {
@@ -123,6 +290,7 @@ describe("D1 TournamentAdminRepository", () => {
       status: "draft",
       scoring: DEFAULT_SCORING,
       hasResults: false,
+      operatorIds: [],
     });
     const stored = await proxy.env.DB.prepare(
       "SELECT scoring FROM tournaments WHERE slug = 'apertura-regatas-2028'"

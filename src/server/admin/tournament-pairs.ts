@@ -22,6 +22,7 @@ import type {
 } from "../../data/repositories/types";
 import {
   buttonState,
+  pairWritesNeedDraft,
   tournamentLock,
   type ButtonState,
 } from "../access/permissions";
@@ -46,7 +47,13 @@ import {
 // is a pure function of src/domain/pair-validation.ts, shared with a future
 // bulk loader; the store repeats the rules as its last guard, and a store
 // refusal is shown as the same plain message, never as a raw error. Pairs
-// are never deleted here. Only the admin until issue 26.
+// are never deleted here. The admin edits pairs in any status but
+// finished; an assigned operator only in a draft (issue 26), which the
+// store checks again in the write (`onlyInDraft`).
+
+/** Whether this user's pair write must still find the tournament in draft. */
+const onlyInDraft = (options: TournamentPageOptions) =>
+  !options.panel || pairWritesNeedDraft(options.panel.role);
 
 export const newPairPath = (slug: string, categoryId?: string) =>
   `${tournamentPath(slug)}/parejas/nueva${
@@ -146,8 +153,11 @@ export function categoryPairs(
   pairs: readonly PairAdminEntry[],
   actions: PairActions
 ): CategoryPairs {
-  const locked =
-    tournamentLock({ ...tournament, hasResults: false }) !== undefined;
+  const finished = tournamentLock(tournament) !== undefined;
+  // A limit on every pair at once (the tournament finished, or an
+  // operator's pairs while it is in progress) is one notice on the page,
+  // never a disabled "Editar" on each row (the button rule).
+  const locked = finished || actions.edit.state === "disabled";
   const inCategory = pairs.filter(pair => pair.categoryId === categoryId);
   const zoned = inCategory.some(pair => pair.zone !== null);
   const zones = [...new Set(inCategory.map(pair => pair.zone))].sort(byZone);
@@ -168,7 +178,12 @@ export function categoryPairs(
   };
 
   return {
-    add: rowEdit(actions.add, newPairPath(tournament.slug, categoryId), locked),
+    // Shown disabled, with its reason, unless the whole tournament is locked.
+    add: rowEdit(
+      actions.add,
+      newPairPath(tournament.slug, categoryId),
+      finished
+    ),
     count: inCategory.length,
     zones: zones.map(zone => ({
       ...(zoned && { heading: zone === null ? "Sin zona" : `Zona ${zone}` }),
@@ -188,6 +203,11 @@ export type TournamentCategoryView =
       category: { id: string; name: string };
       /** A limit on the whole tournament, shown once at the top. */
       lockNotice?: string;
+      /**
+       * A limit on every pair but not on the tournament: an operator's
+       * pairs while it is in progress (issue 26), shown once at the top.
+       */
+      pairsLock?: string;
       pairs: CategoryPairs;
       notice?: CategoryNotice;
       /** After adding a pair: add another in this category, when allowed. */
@@ -209,7 +229,7 @@ export async function tournamentCategoryPage(
   options: TournamentPageOptions
 ): Promise<PageResult<TournamentCategoryView>> {
   const { panel } = options;
-  if (!permissionFor(panel, { type: "view-tournaments" }).allowed) {
+  if (!permissionFor(panel, { type: "view-tournament-list" }).allowed) {
     return { kind: "forbidden" };
   }
   const categoryId = options.categoryId ?? "";
@@ -234,17 +254,17 @@ export async function tournamentCategoryPage(
   }
   const category = categories.find(c => c.id === categoryId)!;
 
-  const section = categoryPairs(
-    tournament,
-    category.id,
-    pairs,
-    pairActionsFor(panel, tournament)
-  );
+  const actions = pairActionsFor(panel, tournament);
+  const section = categoryPairs(tournament, category.id, pairs, actions);
   const notice =
     CATEGORY_NOTICES[
       new URL(options.request.url).searchParams.get("pareja") ?? ""
     ];
   const lockNotice = tournamentLock(tournament);
+  const pairsLock =
+    !lockNotice && actions.edit.state === "disabled"
+      ? actions.edit.reason
+      : undefined;
   return {
     kind: "render",
     status: 200,
@@ -252,6 +272,7 @@ export async function tournamentCategoryPage(
       tournament,
       category: { id: category.id, name: category.name },
       ...(lockNotice && { lockNotice }),
+      ...(pairsLock && { pairsLock }),
       pairs: section,
       ...(notice && { notice }),
       ...(notice === "pair-added" &&
@@ -351,7 +372,7 @@ async function startPairPage(
   | { done?: undefined; tournament: TournamentAdminRecord; data: PairData }
 > {
   // Refused before anything is read when the role can never do it.
-  const role = permissionFor(options.panel, { type: "view-tournaments" });
+  const role = permissionFor(options.panel, { type: "view-tournament-list" });
   if (!role.allowed) return { done: { kind: "forbidden" } };
 
   const loaded = await loadTournament(options, `${type} (loading)`);
@@ -536,6 +557,7 @@ export async function newPairPage(
     outcome = await options.pairs.create({
       tournamentSlug: tournament.slug,
       ...check.value,
+      ...(onlyInDraft(options) && { onlyInDraft: true }),
     });
   } catch (error) {
     logFailure(log, "add pair", error);
@@ -644,6 +666,7 @@ export async function editPairPage(
       ...check.value,
       // The write holds while the count the user saw (or 0) still holds.
       ...(changesPlayers && { expectedResults: pair.resultCount }),
+      ...(onlyInDraft(options) && { onlyInDraft: true }),
     });
   } catch (error) {
     logFailure(log, "edit pair", error);

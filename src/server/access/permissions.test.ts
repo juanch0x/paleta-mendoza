@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buttonState,
   can,
+  pairWritesNeedDraft,
   panelRole,
   PERMISSION_REASONS,
   type ActingUser,
@@ -83,13 +84,18 @@ describe("can act on tournaments", () => {
   const facts = (
     status: TournamentFacts["status"],
     hasResults = false
-  ): PermissionContext => ({ tournament: { status, hasResults } });
+  ): PermissionContext => ({
+    tournament: { status, hasResults, operatorIds: [] },
+  });
 
   const actions = [
-    "view-tournaments",
+    "view-tournament-list",
+    "view-tournament",
     "create-tournament",
     "edit-tournament-details",
     "edit-tournament-scoring",
+    "assign-operators",
+    "edit-delay-and-notice",
     "add-pair",
     "edit-pair",
     "add-match",
@@ -98,12 +104,49 @@ describe("can act on tournaments", () => {
     "enter-result",
   ] as const satisfies readonly PanelAction["type"][];
 
-  it.each(["view-tournaments", "create-tournament"] as const)(
+  it.each(["view-tournament-list", "create-tournament"] as const)(
     "lets the admin %s",
     type => {
       expect(can(admin, { type })).toEqual({ allowed: true });
     }
   );
+
+  it.each(["draft", "in_progress", "finished"] as const)(
+    "lets the admin open a tournament in %s, assigned or not",
+    status => {
+      expect(can(admin, { type: "view-tournament" }, facts(status))).toEqual({
+        allowed: true,
+      });
+    }
+  );
+
+  it.each(["draft", "in_progress"] as const)(
+    "lets the admin assign operators to a tournament in %s",
+    status => {
+      expect(can(admin, { type: "assign-operators" }, facts(status))).toEqual({
+        allowed: true,
+      });
+    }
+  );
+
+  it("disables assigning operators to a finished tournament, with the lock", () => {
+    expect(can(admin, { type: "assign-operators" }, facts("finished"))).toEqual(
+      { allowed: false, kind: "not-now", reason: PERMISSION_REASONS.finished }
+    );
+  });
+
+  it("lets the admin set the delay and notice only while in progress", () => {
+    expect(
+      can(admin, { type: "edit-delay-and-notice" }, facts("in_progress"))
+    ).toEqual({ allowed: true });
+    expect(
+      can(admin, { type: "edit-delay-and-notice" }, facts("draft"))
+    ).toEqual({
+      allowed: false,
+      kind: "not-now",
+      reason: PERMISSION_REASONS.notInProgress,
+    });
+  });
 
   it.each(["draft", "in_progress"] as const)(
     "lets the admin edit the name and club of a tournament in %s",
@@ -285,19 +328,6 @@ describe("can act on tournaments", () => {
     });
   });
 
-  it.each(actions)(
-    "never lets an operator %s until issue 26, whatever the tournament",
-    type => {
-      for (const status of ["draft", "in_progress", "finished"] as const) {
-        expect(can(operator, { type }, facts(status))).toEqual({
-          allowed: false,
-          kind: "never",
-          reason: PERMISSION_REASONS.tournamentsAdminOnly,
-        });
-      }
-    }
-  );
-
   it.each(actions)("never lets a user with an unknown role %s", type => {
     expect(
       can({ id: "u3", role: "superadmin" }, { type }, facts("draft"))
@@ -309,13 +339,221 @@ describe("can act on tournaments", () => {
   });
 });
 
+describe("an operator's tournament actions, by status and assignment (issue 26)", () => {
+  type Status = TournamentFacts["status"];
+  const context = (
+    status: Status,
+    operatorIds: readonly string[]
+  ): PermissionContext => ({
+    tournament: { status, hasResults: true, operatorIds },
+    match: { hasResult: false },
+  });
+  const assigned = (status: Status) => context(status, ["u9", operator.id]);
+  const unassigned = (status: Status) => context(status, ["u9"]);
+
+  const ALLOWED = { allowed: true };
+  const never = (reason: string) => ({ allowed: false, kind: "never", reason });
+  const notNow = (reason: string) => ({
+    allowed: false,
+    kind: "not-now",
+    reason,
+  });
+  const ADMIN_ONLY = never(PERMISSION_REASONS.tournamentAdminOnly);
+  const FINISHED = never(PERMISSION_REASONS.finished);
+
+  // What an assigned operator may do, per action and status: the spec's
+  // "Operator scope by status".
+  const MATRIX: [
+    PanelAction["type"],
+    Record<Status, ReturnType<typeof never> | typeof ALLOWED>,
+  ][] = [
+    [
+      "view-tournament-list",
+      { draft: ALLOWED, in_progress: ALLOWED, finished: ALLOWED },
+    ],
+    [
+      "view-tournament",
+      { draft: ALLOWED, in_progress: ALLOWED, finished: FINISHED },
+    ],
+    [
+      "create-tournament",
+      { draft: ADMIN_ONLY, in_progress: ADMIN_ONLY, finished: ADMIN_ONLY },
+    ],
+    [
+      "edit-tournament-details",
+      { draft: ADMIN_ONLY, in_progress: ADMIN_ONLY, finished: ADMIN_ONLY },
+    ],
+    [
+      "edit-tournament-scoring",
+      { draft: ADMIN_ONLY, in_progress: ADMIN_ONLY, finished: ADMIN_ONLY },
+    ],
+    [
+      "assign-operators",
+      { draft: ADMIN_ONLY, in_progress: ADMIN_ONLY, finished: ADMIN_ONLY },
+    ],
+    [
+      "add-pair",
+      {
+        draft: ALLOWED,
+        in_progress: notNow(PERMISSION_REASONS.pairsInProgress),
+        finished: FINISHED,
+      },
+    ],
+    [
+      "edit-pair",
+      {
+        draft: ALLOWED,
+        in_progress: notNow(PERMISSION_REASONS.pairsInProgress),
+        finished: FINISHED,
+      },
+    ],
+    ["add-match", { draft: ALLOWED, in_progress: ALLOWED, finished: FINISHED }],
+    [
+      "edit-match",
+      { draft: ALLOWED, in_progress: ALLOWED, finished: FINISHED },
+    ],
+    [
+      "delete-match",
+      { draft: ALLOWED, in_progress: ALLOWED, finished: FINISHED },
+    ],
+    [
+      "enter-result",
+      { draft: ALLOWED, in_progress: ALLOWED, finished: FINISHED },
+    ],
+    [
+      "edit-delay-and-notice",
+      {
+        draft: notNow(PERMISSION_REASONS.notInProgress),
+        in_progress: ALLOWED,
+        finished: FINISHED,
+      },
+    ],
+    [
+      "start-tournament",
+      {
+        draft: never(PERMISSION_REASONS.lifecycleAdminOnly),
+        in_progress: never(PERMISSION_REASONS.lifecycleAdminOnly),
+        finished: never(PERMISSION_REASONS.lifecycleAdminOnly),
+      },
+    ],
+    [
+      "finish-tournament",
+      {
+        draft: never(PERMISSION_REASONS.lifecycleAdminOnly),
+        in_progress: never(PERMISSION_REASONS.lifecycleAdminOnly),
+        finished: never(PERMISSION_REASONS.lifecycleAdminOnly),
+      },
+    ],
+    [
+      "return-tournament-to-draft",
+      {
+        draft: never(PERMISSION_REASONS.lifecycleAdminOnly),
+        in_progress: never(PERMISSION_REASONS.lifecycleAdminOnly),
+        finished: never(PERMISSION_REASONS.lifecycleAdminOnly),
+      },
+    ],
+  ];
+
+  describe.each(MATRIX)("%s", (type, byStatus) => {
+    it.each(["draft", "in_progress", "finished"] as const)(
+      "for an assigned operator in %s",
+      status => {
+        expect(
+          can(operator, { type } as PanelAction, {
+            ...assigned(status),
+            fixture: { pairs: 2, matches: 1 },
+          })
+        ).toEqual(byStatus[status]);
+      }
+    );
+  });
+
+  // The actions on one tournament that an assigned operator may do in
+  // some status: an operator who is not assigned can never do them.
+  const SCOPED = [
+    "view-tournament",
+    "add-pair",
+    "edit-pair",
+    "add-match",
+    "edit-match",
+    "delete-match",
+    "enter-result",
+    "edit-delay-and-notice",
+  ] as const satisfies readonly PanelAction["type"][];
+
+  it.each(SCOPED)(
+    "never lets an operator who is not assigned %s, in any status",
+    type => {
+      for (const status of ["draft", "in_progress", "finished"] as const) {
+        expect(can(operator, { type }, unassigned(status))).toEqual(
+          never(PERMISSION_REASONS.notAssigned)
+        );
+      }
+    }
+  );
+
+  it.each(SCOPED)(
+    "refuses %s to an operator without the tournament's facts (fails closed)",
+    type => {
+      expect(can(operator, { type })).toEqual(
+        notNow(PERMISSION_REASONS.unknownTournament)
+      );
+    }
+  );
+
+  it("compares the user's own id exactly: a similar id is not assigned", () => {
+    for (const ids of [["U2"], [" u2"], ["u2 "], [""], []]) {
+      expect(
+        can(operator, { type: "view-tournament" }, context("draft", ids))
+      ).toEqual(never(PERMISSION_REASONS.notAssigned));
+    }
+  });
+
+  it.each(SCOPED)(
+    "refuses %s to an assigned operator whose user id is missing",
+    type => {
+      // Only a cast can drop the id: the types require it.
+      const noId = { role: "user" } as unknown as ActingUser;
+
+      expect(can(noId, { type }, assigned("draft"))).toEqual(
+        never(PERMISSION_REASONS.unknownUser)
+      );
+      // An empty id never matches an empty assignment either.
+      expect(
+        can({ id: "", role: "user" }, { type }, context("draft", [""]))
+      ).toEqual(never(PERMISSION_REASONS.unknownUser));
+    }
+  );
+
+  it("still never deletes a match with a result, for an assigned operator", () => {
+    expect(
+      can(
+        operator,
+        { type: "delete-match" },
+        { ...assigned("draft"), match: { hasResult: true } }
+      )
+    ).toEqual(notNow(PERMISSION_REASONS.matchHasResult));
+  });
+
+  it("lets the admin still edit pairs in progress, as the exception", () => {
+    for (const type of ["add-pair", "edit-pair"] as const) {
+      expect(can(admin, { type }, unassigned("in_progress"))).toEqual(ALLOWED);
+    }
+  });
+
+  it("asks a pair write by an operator to find the tournament still in draft, not the admin's", () => {
+    expect(pairWritesNeedDraft("operator")).toBe(true);
+    expect(pairWritesNeedDraft("admin")).toBe(false);
+  });
+});
+
 describe("can move a tournament through its lifecycle (issue 25)", () => {
   const ready = { pairs: 4, matches: 6 };
   const context = (
     status: TournamentFacts["status"],
     fixture?: PermissionContext["fixture"]
   ): PermissionContext => ({
-    tournament: { status, hasResults: false },
+    tournament: { status, hasResults: false, operatorIds: [operator.id] },
     ...(fixture && { fixture }),
   });
   const lifecycle = [

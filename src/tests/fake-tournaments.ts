@@ -9,7 +9,9 @@ import type {
 // tournament in progress at a time, only one in progress finishes or goes
 // back to draft). A test can force the next lifecycle write's answer
 // (`state.answer`), as a change by someone else between the page's check
-// and the write would, and apply that change (`state.meanwhile`).
+// and the write would, and apply that change (`state.meanwhile`). The
+// assigned operators live in each row's `operatorIds`, with the store's
+// rules: never twice, and no change once the tournament finished.
 
 /** A tournament as the admin reads it, a draft with the federation scoring. */
 export const tournamentRecord = (
@@ -23,6 +25,7 @@ export const tournamentRecord = (
   status: "draft",
   scoring: { bestOf: 3, targets: [12, 12, 7] },
   hasResults: false,
+  operatorIds: [],
   ...overrides,
 });
 
@@ -54,16 +57,27 @@ export function fakeTournaments(
   const inProgress = () =>
     [...rows.values()].find(row => row.status === "in_progress");
 
+  const entry = (row: TournamentAdminRecord) => ({
+    slug: row.slug,
+    name: row.name,
+    clubId: row.clubId,
+    clubName: row.clubName,
+    status: row.status,
+  });
+
   const repository: TournamentAdminRepository = {
     async list() {
       guard("list");
-      return [...rows.values()].reverse().map(row => ({
-        slug: row.slug,
-        name: row.name,
-        clubId: row.clubId,
-        clubName: row.clubName,
-        status: row.status,
-      }));
+      return [...rows.values()].reverse().map(entry);
+    },
+    async listAssignedTo(userId) {
+      guard(`listAssignedTo ${userId}`);
+      return [...rows.values()]
+        .reverse()
+        .filter(
+          row => row.status !== "finished" && row.operatorIds.includes(userId)
+        )
+        .map(entry);
     },
     async slugs() {
       guard("slugs");
@@ -72,7 +86,23 @@ export function fakeTournaments(
     async get(slug) {
       guard(`get ${slug}`);
       const row = rows.get(slug);
-      return row && { ...row };
+      return row && { ...row, operatorIds: [...row.operatorIds] };
+    },
+    async assignOperator({ slug, userId }) {
+      guard(`assignOperator ${slug} ${userId}`);
+      const row = rows.get(slug);
+      if (!row || row.status === "finished") return "not-assigned";
+      if (row.operatorIds.includes(userId)) return "not-assigned";
+      row.operatorIds = [...row.operatorIds, userId];
+      return "assigned";
+    },
+    async removeOperator({ slug, userId }) {
+      guard(`removeOperator ${slug} ${userId}`);
+      const row = rows.get(slug);
+      if (!row || row.status === "finished") return "not-removed";
+      if (!row.operatorIds.includes(userId)) return "not-removed";
+      row.operatorIds = row.operatorIds.filter(id => id !== userId);
+      return "removed";
     },
     async create(tournament) {
       guard(`create ${tournament.slug}`);
@@ -82,6 +112,7 @@ export function fakeTournaments(
         clubName: clubName(tournament.clubId),
         status: "draft",
         hasResults: false,
+        operatorIds: [],
       });
       return "created";
     },
@@ -151,5 +182,7 @@ export function fakeTournaments(
 /** The calls that write. */
 export const tournamentWrites = (calls: readonly string[]) =>
   calls.filter(call =>
-    /^(create|update\w*|start|finish|returnToDraft)\b/.test(call)
+    /^(create|update\w*|start|finish|returnToDraft|assignOperator|removeOperator)\b/.test(
+      call
+    )
   );

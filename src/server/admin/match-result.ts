@@ -333,7 +333,7 @@ export async function matchResultPage(
   options: TournamentPageOptions
 ): Promise<PageResult<ResultPageView>> {
   const { request, panel, log = defaultLog } = options;
-  if (!permissionFor(panel, { type: "view-tournaments" }).allowed) {
+  if (!permissionFor(panel, { type: "view-tournament-list" }).allowed) {
     return { kind: "forbidden" };
   }
   const filters = readMatchFilters(new URL(request.url).searchParams);

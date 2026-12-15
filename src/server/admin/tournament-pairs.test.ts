@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   PAIR_MESSAGES,
+  PLAYER_NOT_LISTED,
   resultsMoveWarning,
 } from "../../domain/pair-validation";
 import type {
@@ -45,6 +46,7 @@ const tournament = (
   status: "draft",
   scoring: { bestOf: 3, targets: [12, 12, 7] },
   hasResults: false,
+  operatorIds: [],
   ...overrides,
 });
 
@@ -343,8 +345,11 @@ describe("tournamentCategoryPage", () => {
     });
   });
 
-  it("is forbidden for an operator before anything is read", async () => {
-    const { store, options, tournamentCalls } = setup();
+  it("is forbidden for an operator not assigned to the tournament, after reading only the tournament", async () => {
+    const { store, options, tournamentCalls } = setup(
+      [],
+      tournament({ operatorIds: ["otro"] })
+    );
 
     await expect(
       tournamentCategoryPage({
@@ -354,7 +359,52 @@ describe("tournamentCategoryPage", () => {
       })
     ).resolves.toEqual({ kind: "forbidden" });
     expect(store.calls).toEqual([]);
-    expect(tournamentCalls).toEqual([]);
+    expect(tournamentCalls).toEqual(["get t"]);
+  });
+
+  it("shows an assigned operator the pairs in progress with 'Agregar pareja' disabled and the reason once, and no 'Editar'", async () => {
+    const { options } = setup(
+      [storedPair(1, "ana-diaz", "beto-paz")],
+      tournament({ status: "in_progress", operatorIds: ["u2"] })
+    );
+
+    const result = await tournamentCategoryPage({
+      ...options(get("/admin/torneos/t/tercera")),
+      categoryId: "tercera",
+      panel: operator,
+    });
+
+    if (result.kind !== "render" || "failure" in result.view)
+      throw new Error("expected the category page");
+    expect(result.view.pairs.add).toEqual({
+      kind: "disabled",
+      reason: PERMISSION_REASONS.pairsInProgress,
+    });
+    expect(result.view.pairs.zones[0]?.rows.map(row => row.edit)).toEqual([
+      { kind: "none" },
+    ]);
+    expect(result.view.pairsLock).toBe(
+      "Las parejas no se cambian con el torneo en juego"
+    );
+    expect(result.view.lockNotice).toBeUndefined();
+  });
+
+  it("keeps the admin's pair links in progress (the exception), with no pairs notice", async () => {
+    const { options } = setup(
+      [storedPair(1, "ana-diaz", "beto-paz")],
+      tournament({ status: "in_progress" })
+    );
+
+    const result = await tournamentCategoryPage({
+      ...options(get("/admin/torneos/t/tercera")),
+      categoryId: "tercera",
+    });
+
+    if (result.kind !== "render" || "failure" in result.view)
+      throw new Error("expected the category page");
+    expect(result.view.pairs.add.kind).toBe("link");
+    expect(result.view.pairs.zones[0]?.rows[0]?.edit.kind).toBe("link");
+    expect(result.view.pairsLock).toBeUndefined();
   });
 });
 
@@ -869,20 +919,25 @@ describe("editPairPage: new players for a pair with results (owner, 2026-12-11)"
   });
 });
 
-describe("the pair pages as an operator (until issue 26)", () => {
+describe("the pair pages as an operator (issue 26)", () => {
+  const EDIT_ONE = "/admin/torneos/t/parejas/1";
+  const assignedIn = (status: TournamentAdminRecord["status"]) =>
+    tournament({ status, operatorIds: ["u2"] });
+
   it.each([
     ["newPairPage", newPairPage],
     ["editPairPage", editPairPage],
   ] as const)(
-    "%s is forbidden on GET and POST before anything is read or written",
+    "%s is forbidden on GET and POST to an operator not assigned, reading only the tournament and writing nothing",
     async (_, handler) => {
       for (const request of [
         get(NEW),
         post(NEW, pairFields("Ana Díaz", "Beto Paz")),
       ]) {
-        const { store, options, tournamentCalls } = setup([
-          storedPair(1, "caro-sosa", "dani-gil"),
-        ]);
+        const { store, options, tournamentCalls } = setup(
+          [storedPair(1, "caro-sosa", "dani-gil")],
+          tournament({ operatorIds: ["otro"] })
+        );
 
         const result = await handler({
           ...options(request, "1"),
@@ -891,8 +946,110 @@ describe("the pair pages as an operator (until issue 26)", () => {
 
         expect(result).toEqual({ kind: "forbidden" });
         expect(store.calls).toEqual([]);
-        expect(tournamentCalls).toEqual([]);
+        expect(tournamentCalls).toEqual(["get t"]);
       }
     }
   );
+
+  it("lets an assigned operator create a pair in a draft, written only while it is still a draft", async () => {
+    const { store, options } = setup([], assignedIn("draft"));
+
+    const result = await newPairPage({
+      ...options(post(NEW, pairFields("Ana Díaz", "Beto Paz"))),
+      panel: operator,
+    });
+
+    expect(result).toMatchObject({ kind: "redirect" });
+    expect(writes(store.calls)).toEqual(["create t (only in draft)"]);
+  });
+
+  it("lets an assigned operator edit a pair in a draft", async () => {
+    const { store, options } = setup(
+      [storedPair(1, "caro-sosa", "dani-gil")],
+      assignedIn("draft")
+    );
+
+    const result = await editPairPage({
+      ...options(
+        post(EDIT_ONE, pairFields("Caro Sosa", "Dani Gil", { zone: "B" })),
+        "1"
+      ),
+      panel: operator,
+    });
+
+    expect(result).toMatchObject({ kind: "redirect" });
+    expect(writes(store.calls)).toEqual(["update t 1 (only in draft)"]);
+  });
+
+  it.each([
+    ["newPairPage", newPairPage, NEW],
+    ["editPairPage", editPairPage, EDIT_ONE],
+  ] as const)(
+    "%s refuses an assigned operator in progress, with the reason, and writes nothing",
+    async (_, handler, path) => {
+      for (const request of [
+        get(path),
+        post(path, pairFields("Ana Díaz", "Beto Paz")),
+      ]) {
+        const { store, options } = setup(
+          [storedPair(1, "caro-sosa", "dani-gil")],
+          assignedIn("in_progress")
+        );
+
+        const result = await handler({
+          ...options(request, "1"),
+          panel: operator,
+        });
+
+        expect(result).toMatchObject({
+          kind: "render",
+          status: 409,
+          view: { refused: PERMISSION_REASONS.pairsInProgress },
+        });
+        expect(store.calls).toEqual([]);
+      }
+    }
+  );
+
+  it("still lets the admin edit a pair in progress, as the exception", async () => {
+    const { store, options } = setup(
+      [storedPair(1, "caro-sosa", "dani-gil")],
+      tournament({ status: "in_progress" })
+    );
+
+    const result = await editPairPage(
+      options(
+        post(EDIT_ONE, pairFields("Caro Sosa", "Dani Gil", { zone: "B" })),
+        "1"
+      )
+    );
+
+    expect(result).toMatchObject({ kind: "redirect" });
+    expect(writes(store.calls)).toEqual(["update t 1"]);
+  });
+
+  it("offers the player selector without any way to create a player", async () => {
+    const { options } = setup([], assignedIn("draft"));
+
+    const result = await newPairPage({
+      ...options(get(`${NEW}?categoria=tercera`)),
+      panel: operator,
+    });
+
+    const form = formOf(result);
+    expect(JSON.stringify(form)).not.toContain("/admin/jugadores");
+    // The form itself (not renderable here): the copy says who to ask, and
+    // nothing links to creating a player.
+    const [source] = Object.values(
+      import.meta.glob<string>(
+        "../../components/admin/tournaments/PairForm.astro",
+        { query: "?raw", import: "default", eager: true }
+      )
+    );
+    expect(source).toContain("{PLAYER_NOT_LISTED}");
+    expect(PLAYER_NOT_LISTED).toBe(
+      "¿No está? Pedile al administrador que lo cargue"
+    );
+    expect(source).not.toMatch(/jugadores\/nuevo|PLAYERS_PATH|NEW_PLAYER/);
+  });
 });

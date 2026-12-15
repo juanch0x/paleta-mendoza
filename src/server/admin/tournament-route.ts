@@ -7,7 +7,12 @@ import type {
 import { adminRouteKind } from "../access/admin-guard";
 import { can } from "../access/permissions";
 import { refuseAdminRequest } from "../access/responses";
-import type { PageResult, Panel, TournamentPageOptions } from "./tournaments";
+import type {
+  OperatorDirectory,
+  PageResult,
+  Panel,
+  TournamentPageOptions,
+} from "./tournaments";
 
 // The one way a tournament page (src/pages/admin/torneos/**) or endpoint
 // (src/pages/api/admin/torneos/**) runs its handler. It refuses a user who
@@ -31,10 +36,16 @@ export type RouteRepositories = {
   clubs: () => Promise<Pick<ClubRepository, "list">>;
   pairs: () => Promise<PairAdminRepository>;
   matches: () => Promise<MatchAdminRepository>;
+  /** The operator accounts as the user who sent `request` may read them. */
+  operators: (request: Request) => Promise<OperatorDirectory | undefined>;
 };
 
 /** The Worker's repositories, loaded only for a user who passed the check. */
 const workerRepositories: RouteRepositories = {
+  async operators(request) {
+    const { operatorAccountsFor } = await import("./database");
+    return operatorAccountsFor(request);
+  },
   async tournaments() {
     const { tournamentAdminRepository } = await import("./database");
     return tournamentAdminRepository();
@@ -67,9 +78,19 @@ export type RouteOutcome<View> =
       >;
     };
 
-function forbidden(request: Request): Response {
+/**
+ * The 403. An operator is told the tournament is not theirs (or the action
+ * is the admin's), with a way back to their list; anyone else, that the
+ * section is the admin's.
+ */
+function forbidden(request: Request, panel: Panel | undefined): Response {
   const isApi = adminRouteKind(new URL(request.url).pathname) === "api";
-  return refuseAdminRequest({ status: "admin-only" }, isApi);
+  return refuseAdminRequest(
+    {
+      status: panel?.role === "operator" ? "not-your-tournament" : "admin-only",
+    },
+    isApi
+  );
 }
 
 /** Runs a tournament route's handler for the signed-in panel user. */
@@ -80,8 +101,8 @@ export async function tournamentRoute<View>(
 ): Promise<RouteOutcome<View>> {
   const { panel } = context.locals;
   // The least any tournament route needs; each handler checks its own action.
-  if (!panel || !can(panel.user, { type: "view-tournaments" }).allowed) {
-    return { response: forbidden(context.request) };
+  if (!panel || !can(panel.user, { type: "view-tournament-list" }).allowed) {
+    return { response: forbidden(context.request, panel) };
   }
 
   const result = await handler({
@@ -95,9 +116,11 @@ export async function tournamentRoute<View>(
     clubs: await repositories.clubs(),
     pairs: await repositories.pairs(),
     matches: await repositories.matches(),
+    // Lazily: only the pages that show or change the assignment load it.
+    operators: () => repositories.operators(context.request),
   });
   if (result.kind === "forbidden") {
-    return { response: forbidden(context.request) };
+    return { response: forbidden(context.request, panel) };
   }
   if (result.kind === "redirect") {
     return {

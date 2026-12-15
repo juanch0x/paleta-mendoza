@@ -1,7 +1,6 @@
 import {
   can,
   type PanelAction,
-  type PanelRole,
   type PanelSection,
   type ActingUser,
 } from "../access/permissions";
@@ -14,9 +13,9 @@ import { TOURNAMENTS_PATH } from "./tournaments";
 // user sees only the entries `can` lets them open. Hiding an entry is
 // convenience; the middleware and each handler decide.
 //
-// Torneos is listed for whoever may see the tournaments list: only the admin
-// until issue 26 opens it to operators. Until then /admin shows an operator
-// their (empty) Torneos block itself.
+// Torneos is listed for both roles (issue 26): the admin's list holds every
+// tournament, an operator's only those assigned to them in draft or in
+// progress.
 
 export type MenuItem = { section: PanelSection; label: string; href: string };
 
@@ -43,7 +42,7 @@ const MENU: readonly (MenuItem & { action: PanelAction })[] = [
     section: "tournaments",
     label: "Torneos",
     href: TOURNAMENTS_PATH,
-    action: { type: "view-tournaments" },
+    action: { type: "view-tournament-list" },
   },
 ];
 
@@ -54,27 +53,12 @@ export function panelMenu(user: ActingUser): MenuItem[] {
   );
 }
 
-export const NO_TOURNAMENTS_COPY = "Todavía no tenés torneos asignados.";
-
 /**
- * What /admin shows: the role's menu, and for a user who may open the
- * Torneos section but not see the list yet (an operator, until issue 26)
- * the Torneos block with its empty copy (`tournaments`; `null` otherwise).
+ * What /admin shows: the role's menu. An operator's is only "Torneos",
+ * whose list holds their assigned tournaments (or says they have none).
  */
-export type PanelHome = {
-  menu: MenuItem[];
-  tournaments: { emptyCopy: string } | null;
-};
+export type PanelHome = { menu: MenuItem[] };
 
-export function panelHome(user: ActingUser, role: PanelRole): PanelHome {
-  const menu = panelMenu(user);
-  return {
-    menu,
-    tournaments:
-      role === "operator" &&
-      can(user, { type: "open-section", section: "tournaments" }).allowed &&
-      !menu.some(item => item.section === "tournaments")
-        ? { emptyCopy: NO_TOURNAMENTS_COPY }
-        : null,
-  };
+export function panelHome(user: ActingUser): PanelHome {
+  return { menu: panelMenu(user) };
 }

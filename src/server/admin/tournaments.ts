@@ -62,14 +62,23 @@ import {
   startTournamentPage,
   type LifecycleButton,
 } from "./tournament-lifecycle";
+import {
+  operatorsBlock,
+  tournamentOperatorsPage,
+  type OperatorNotice,
+  type OperatorsBlock,
+} from "./tournament-operators";
+import type { OperatorAccountSummary } from "../../domain/tournament-operators";
 
 // Request handling for the tournament pages of the panel
 // (src/pages/admin/torneos/). Every handler first asks the permission helper
 // whether the signed-in user (`Astro.locals.panel`) may do what the page
-// does, and answers `forbidden` before reading or writing anything when not:
-// the middleware lets operators into the Torneos section, so this is the
-// check that keeps them out until issue 26. Only POST ever writes; GET (and
-// any other method) only reads. The pages are thin templates over these.
+// does, and answers `forbidden` before reading or writing anything when not.
+// The middleware lets operators into the Torneos section; `loadTournament`
+// then lets an operator into one tournament only while they are assigned
+// to it and it is not finished (issue 26), and each handler checks its own
+// action on top. Only POST ever writes; GET (and any other method) only
+// reads. The pages are thin templates over these.
 
 export const TOURNAMENTS_PATH = "/admin/torneos";
 export const NEW_TOURNAMENT_PATH = `${TOURNAMENTS_PATH}/nuevo`;
@@ -141,6 +150,12 @@ export type TournamentPageOptions = {
   clubs: Pick<ClubRepository, "list">;
   pairs: PairAdminRepository;
   matches: MatchAdminRepository;
+  /**
+   * The operator accounts (issue 26), loaded only when a page needs them
+   * (the admin's tournament screen and the assignment endpoint), since
+   * they load Better Auth; `undefined` while the login is not configured.
+   */
+  operators?: () => Promise<OperatorDirectory | undefined>;
   /** Today in Mendoza (`YYYY-MM-DD`); tests fix it, else the clock's. */
   today?: string;
   /** The current instant, for "Falta resultado"; tests fix it, else the clock's. */
@@ -148,9 +163,15 @@ export type TournamentPageOptions = {
   log?: Logger;
 };
 
+/** The operator accounts as the tournament pages read them. */
+export type OperatorDirectory = {
+  list(): Promise<OperatorAccountSummary[]>;
+};
+
 /**
  * Whether the panel user may do `action`; no user is never allowed. An
- * action on one match passes the match's facts too.
+ * action on one match passes the match's facts too. The one place the
+ * tournament's facts are built for `can`: a new fact is added here only.
  */
 export function permissionFor(
   panel: Panel | undefined,
@@ -165,6 +186,7 @@ export function permissionFor(
       tournament: {
         status: tournament.status,
         hasResults: tournament.hasResults,
+        operatorIds: tournament.operatorIds,
       },
     }),
     ...(match && { match }),
@@ -214,21 +236,43 @@ const clubOptions = (clubs: readonly Club[]): ClubOption[] =>
 export type TournamentListItem = TournamentListEntry & { statusLabel: string };
 
 export type TournamentListView =
-  | { tournaments: TournamentListItem[]; canCreate: boolean }
+  | {
+      tournaments: TournamentListItem[];
+      canCreate: boolean;
+      /** What the page says when the list is empty, by role. */
+      emptyCopy: string;
+    }
   | { failure: "load" };
 
-/** Every tournament: the one in progress and the drafts first. Never writes. */
+/** The empty list of the admin, who sees every tournament. */
+export const NO_TOURNAMENTS_YET = "Todavía no hay torneos cargados.";
+
+/** The empty list of an operator, who sees only their assigned ones. */
+export const NO_TOURNAMENTS_ASSIGNED = "Todavía no tenés torneos asignados.";
+
+/**
+ * The Torneos list, the one in progress and the drafts first. The admin
+ * sees every tournament; an operator only those assigned to them in draft
+ * or in progress, read by their own id (never a finished one). Never
+ * writes.
+ */
 export async function tournamentListPage(
   options: TournamentPageOptions
 ): Promise<PageResult<TournamentListView>> {
   const { panel, log = defaultLog } = options;
-  if (!permissionFor(panel, { type: "view-tournaments" }).allowed) {
+  if (
+    !panel ||
+    !permissionFor(panel, { type: "view-tournament-list" }).allowed
+  ) {
     return { kind: "forbidden" };
   }
+  const isAdmin = panel.role === "admin";
 
   let list: TournamentListEntry[];
   try {
-    list = await options.tournaments.list();
+    list = isAdmin
+      ? await options.tournaments.list()
+      : await options.tournaments.listAssignedTo(panel.user.id);
   } catch (error) {
     logFailure(log, "list", error);
     return { kind: "render", status: 503, view: { failure: "load" } };
@@ -242,6 +286,7 @@ export async function tournamentListPage(
         statusLabel: TOURNAMENT_STATUS_LABELS[tournament.status],
       })),
       canCreate: permissionFor(panel, { type: "create-tournament" }).allowed,
+      emptyCopy: isAdmin ? NO_TOURNAMENTS_YET : NO_TOURNAMENTS_ASSIGNED,
     },
   };
 }
@@ -402,6 +447,12 @@ export type TournamentView =
        * means no block at all.
        */
       lifecycle: LifecycleButton[];
+      /**
+       * The operators part of "Acciones del torneo" (issue 26): only for
+       * whoever may assign them (the admin) in a tournament that is not
+       * finished; `undefined` draws nothing.
+       */
+      operators?: OperatorsBlock;
       /** The confirmation after a create, a save or a status change. */
       notice?: TournamentNotice;
     }
@@ -414,7 +465,8 @@ export type TournamentNotice =
   | "scoring-cleared"
   | "started"
   | "finished"
-  | "returned";
+  | "returned"
+  | OperatorNotice;
 
 /** The screen's query keys, each the notice it asks for. */
 const NOTICES = {
@@ -425,6 +477,13 @@ const NOTICES = {
   empezado: "started",
   terminado: "finished",
   borrador: "returned",
+  "operador-asignado": "operator-assigned",
+  "operador-quitado": "operator-removed",
+  "operador-ya-asignado": "operator-already",
+  "operador-sin-elegir": "operator-not-chosen",
+  "operador-no-disponible": "operator-unavailable",
+  "operadores-cambiaron": "operators-changed",
+  "operadores-error": "operators-failed",
 } as const satisfies Record<string, TournamentNotice>;
 
 /** The tournament screen with a notice, after a write. */
@@ -504,7 +563,9 @@ export function tournamentScreen(
 
 /**
  * Loads the tournament of the URL: `found`, or the page's answer when it is
- * not there (404) or could not be read (503, with a way to retry).
+ * not there (404 for the admin, 403 for anyone else), is not the user's
+ * (403: `view-tournament`, with the assigned operators read in the same
+ * query) or could not be read (503, with a way to retry).
  */
 export async function loadTournament(
   options: TournamentPageOptions,
@@ -513,15 +574,35 @@ export async function loadTournament(
   | { found: TournamentAdminRecord }
   | { found?: undefined; answer: PageResult<{ failure: "load" }> }
 > {
+  let found: TournamentAdminRecord | undefined;
   try {
-    const found = await options.tournaments.get(options.slug ?? "");
-    return found ? { found } : { answer: { kind: "not-found" } };
+    found = await options.tournaments.get(options.slug ?? "");
   } catch (error) {
     logFailure(options.log ?? defaultLog, action, error);
     return {
       answer: { kind: "render", status: 503, view: { failure: "load" } },
     };
   }
+  // Only the admin learns that a slug does not exist: anyone else gets the
+  // same 403 for a missing tournament as for one that is not theirs, so a
+  // draft's slug cannot be probed.
+  if (!found) {
+    return {
+      answer:
+        options.panel?.role === "admin"
+          ? { kind: "not-found" }
+          : { kind: "forbidden" },
+    };
+  }
+  // The one-tournament check every page and endpoint passes, before it
+  // reads anything else of the tournament (issue 26): an operator not
+  // assigned to it, or whose tournament finished, gets 403.
+  if (
+    !permissionFor(options.panel, { type: "view-tournament" }, found).allowed
+  ) {
+    return { answer: { kind: "forbidden" } };
+  }
+  return { found };
 }
 
 /**
@@ -533,7 +614,7 @@ export async function tournamentPage(
   options: TournamentPageOptions
 ): Promise<PageResult<TournamentView>> {
   const { panel } = options;
-  if (!permissionFor(panel, { type: "view-tournaments" }).allowed) {
+  if (!permissionFor(panel, { type: "view-tournament-list" }).allowed) {
     return { kind: "forbidden" };
   }
 
@@ -556,6 +637,7 @@ export async function tournamentPage(
     logFailure(options.log ?? defaultLog, "screen (reading pairs)", error);
     return { kind: "render", status: 503, view: { failure: "load" } };
   }
+  const operators = await operatorsBlock(options, tournament);
 
   return {
     kind: "render",
@@ -570,6 +652,7 @@ export async function tournamentPage(
         pairs: counts.reduce((sum, row) => sum + row.count, 0),
         matches: matchCounts.total,
       }),
+      ...(operators && { operators }),
       notice: noticeOf(new URL(options.request.url).searchParams),
     },
   };
@@ -641,9 +724,12 @@ async function startEdit(
   | { done: PageResult<EditView<never>> }
   | { done?: undefined; tournament: TournamentAdminRecord }
 > {
-  // Refused before anything is read when the role can never do it.
-  const role = permissionFor(options.panel, { type: "view-tournaments" });
-  if (!role.allowed) return { done: { kind: "forbidden" } };
+  // Refused before anything is read when the role can never do it: the
+  // name, club and scoring are the admin's alone.
+  const role = permissionFor(options.panel, { type });
+  if (!role.allowed && role.kind === "never") {
+    return { done: { kind: "forbidden" } };
+  }
 
   const loaded = await loadTournament(options, `${type} (loading)`);
   if (!loaded.found) return { done: loaded.answer };
@@ -908,6 +994,7 @@ export const TOURNAMENT_ROUTE_HANDLERS = {
   "/admin/torneos/[slug]/empezar": startTournamentPage,
   "/admin/torneos/[slug]/terminar": finishTournamentPage,
   "/admin/torneos/[slug]/volver-a-borrador": returnToDraftPage,
+  "/admin/torneos/[slug]/operadores": tournamentOperatorsPage,
   "/admin/torneos/[slug]/[category]": tournamentCategoryPage,
   "/admin/torneos/[slug]/parejas/nueva": newPairPage,
   "/admin/torneos/[slug]/parejas/[pair]": editPairPage,

@@ -50,8 +50,14 @@ const tournament = (
   status: "draft",
   scoring: { bestOf: 3, targets: [12, 12, 7] },
   hasResults: false,
+  operatorIds: [],
   ...overrides,
 });
+
+const operator: Panel = {
+  role: "operator",
+  user: { id: "u2", name: "Op", email: "operador@example.com", role: "user" },
+};
 
 const ANA_BETO = { pairId: 10, name: "Ana Díaz / Beto Paz" };
 const CARO_DANI = { pairId: 11, name: "Caro Sosa / Dani Gil" };
@@ -1941,4 +1947,103 @@ describe("deleteMatchPage", () => {
     });
     expect(writes(store.calls)).toEqual([]);
   });
+});
+
+describe("the match pages as an operator (issue 26)", () => {
+  const NEW = "/admin/torneos/t/partidos/nuevo";
+  const EDIT = "/admin/torneos/t/partidos/1";
+  const DELETE = "/admin/torneos/t/partidos/1/borrar";
+  const asOperator = <T extends object>(options: T) => ({
+    ...options,
+    panel: operator,
+  });
+  const assignedIn = (status: TournamentAdminRecord["status"]) =>
+    tournament({ status, operatorIds: ["u2"] });
+
+  it.each(["draft", "in_progress"] as const)(
+    "lets an assigned operator create, edit and delete a match without a result in %s",
+    async status => {
+      const { store, options } = setup(FIXTURE, assignedIn(status));
+
+      await expect(
+        newMatchPage(asOperator(options(post(NEW, matchFields()))))
+      ).resolves.toMatchObject({ kind: "redirect" });
+      await expect(
+        editMatchPage(
+          asOperator(
+            options(
+              post(EDIT, {
+                ...matchFields({ zone: "A", scheduledAt: "2027-02-13T20:00" }),
+                ...seenFields(1, 1),
+                note: "Cancha 2",
+              }),
+              "1"
+            )
+          )
+        )
+      ).resolves.toMatchObject({ kind: "redirect" });
+      await expect(
+        deleteMatchPage(
+          asOperator(
+            options(
+              post("/admin/torneos/t/partidos/3/borrar", seenFields(1, 3)),
+              "3"
+            )
+          )
+        )
+      ).resolves.toMatchObject({ kind: "redirect" });
+
+      expect(writes(store.calls)).toEqual([
+        "create t",
+        expect.stringMatching(/^update t 1/),
+        expect.stringMatching(/^delete t 3/),
+      ]);
+    }
+  );
+
+  it("never lets an assigned operator delete a match with a result", async () => {
+    const { store, options } = setup(FIXTURE, assignedIn("draft"));
+
+    const result = await deleteMatchPage(
+      asOperator(
+        options(
+          post("/admin/torneos/t/partidos/2/borrar", seenFields(1, 2)),
+          "2"
+        )
+      )
+    );
+
+    expect(result).toMatchObject({
+      kind: "render",
+      status: 409,
+      view: { refused: PERMISSION_REASONS.matchHasResult },
+    });
+    expect(writes(store.calls)).toEqual([]);
+  });
+
+  it.each([
+    ["not assigned to the tournament", tournament({ operatorIds: ["otro"] })],
+    [
+      "assigned to a finished tournament",
+      tournament({ status: "finished", operatorIds: ["u2"] }),
+    ],
+  ])(
+    "answers 403 on every match page to an operator %s, reading and writing nothing of the matches",
+    async (_, record) => {
+      const { store, pairs, options } = setup(FIXTURE, record);
+
+      const answers = await Promise.all([
+        matchesPage(asOperator(options(get("/admin/torneos/t/partidos")))),
+        newMatchPage(asOperator(options(post(NEW, matchFields())))),
+        editMatchPage(asOperator(options(post(EDIT, matchFields()), "1"))),
+        deleteMatchPage(
+          asOperator(options(post(DELETE, seenFields(1, 1)), "1"))
+        ),
+      ]);
+
+      expect(answers).toEqual(Array(4).fill({ kind: "forbidden" }));
+      expect(store.calls).toEqual([]);
+      expect(pairs.calls).toEqual([]);
+    }
+  );
 });
