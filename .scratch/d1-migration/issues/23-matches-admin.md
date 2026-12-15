@@ -90,3 +90,5 @@
   - **Small:** the timetable is sorted by id, so with two clashes the message always names the same match.
 
 - **2026-12-14, resolved:** the owner checked the step-by-step form and the same-time rule on a phone on the Worker Preview and approved it. Merged as PR #55 (b47fa73).
+
+- **2026-12-15 (agent, owner feedback after phone testing):** the three groups of toggle buttons took half the phone screen and would not scale to long tournaments. They are replaced by the chosen prototype "1 · Tira de días + desplegables": a sideways day strip (red days for missing results), a default day of today in a tournament in progress, a Categoría select and a "Falta resultado (N)" toggle, and "Limpiar filtros". The Estado filter is gone (`estado=sin-resultado` maps to the toggle). Details in the spec ("Matches are not per category"). This replaces the "Filters" bullet above.

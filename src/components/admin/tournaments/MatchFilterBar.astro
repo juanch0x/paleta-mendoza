@@ -1,0 +1,192 @@
+---
+import type { MatchFilterBar } from "@/server/admin/tournament-matches";
+
+// The filters of the matches page (the owner's chosen prototype, "1 · Tira
+// de días + desplegables"), kept in the URL query so they combine and work
+// without JavaScript. `matchesList` in src/server/admin/tournament-matches.ts
+// decides it all; this only draws it.
+//
+// 1. The day strip: "Todos" pinned at the left, a divider, then one chip per
+//    day with matches ("Mié" over "7/10") in a row that scrolls sideways. A
+//    day with a match missing its result has red text and a red dot (not
+//    color alone), and its name says "falta cargar resultados". Each chip
+//    is a link at least 44px tall; the selected one is filled and marked
+//    `aria-current`. A small script scrolls the strip to the selected day,
+//    or to today under "Todos"; without it the strip scrolls by hand.
+// 2. One row: the Categoría select (a GET form keeping the other filters;
+//    with JavaScript a change applies at once and "Filtrar" goes away), and
+//    the red-tinted "Falta resultado (N)" toggle, when there is one.
+// 3. "Limpiar filtros", while Categoría or the toggle is on; it keeps the day.
+
+export interface Props {
+  bar: MatchFilterBar;
+}
+
+const { bar } = Astro.props;
+const chip =
+  "flex min-h-13 min-w-16 shrink-0 flex-col items-center justify-center rounded-lg border-2 px-3 leading-tight no-underline";
+const selectedChip = "border-accent bg-accent text-background";
+const idleChip = "border-foreground/40 bg-background hover:bg-muted";
+---
+
+<nav aria-label="Filtros de partidos" class="mt-6" data-match-filters>
+  <div class="flex items-stretch gap-2">
+    <a
+      href={bar.strip.all.href}
+      aria-current={bar.strip.all.selected ? "true" : undefined}
+      class:list={[
+        chip,
+        "text-lg font-semibold",
+        bar.strip.all.selected ? selectedChip : `${idleChip} text-foreground`,
+      ]}
+      data-day-chip
+    >
+      Todos
+    </a>
+    <span aria-hidden="true" class="bg-foreground/30 my-1 w-0.5 shrink-0"
+    ></span>
+    <ul
+      class="relative -mr-4 flex min-w-0 flex-1 gap-2 overflow-x-auto pr-4 pb-1"
+      aria-label="Días"
+      data-day-strip
+    >
+      {
+        bar.strip.days.map(day => (
+          <li class="flex">
+            <a
+              href={day.href}
+              aria-label={day.label}
+              aria-current={day.selected ? "true" : undefined}
+              data-day-chip
+              data-today={day.today ? "" : undefined}
+              class:list={[
+                chip,
+                "relative",
+                day.selected
+                  ? selectedChip
+                  : [
+                      idleChip,
+                      day.missingResult ? "text-danger" : "text-foreground",
+                    ],
+              ]}
+            >
+              {day.missingResult && (
+                <span
+                  aria-hidden="true"
+                  class:list={[
+                    "absolute top-1 right-1 size-2 rounded-full",
+                    day.selected ? "bg-background" : "bg-danger",
+                  ]}
+                />
+              )}
+              <span class="text-sm">{day.weekday}</span>
+              <span class="text-base font-bold tabular-nums">{day.date}</span>
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+
+  <div class="mt-3 grid grid-cols-2 items-end gap-3">
+    <form method="get" action={bar.category.action} data-category-form>
+      <label for="filtro-categoria" class="text-base font-semibold">
+        Categoría
+      </label>
+      <div class="mt-1 flex gap-2">
+        <select
+          id="filtro-categoria"
+          name="categoria"
+          class="bg-background text-foreground border-foreground/40 block min-h-11 w-full min-w-0 rounded-lg border-2 px-2 text-lg"
+        >
+          {
+            bar.category.options.map(option => (
+              <option
+                value={option.id}
+                selected={option.selected}
+                data-href={option.href}
+              >
+                {option.label}
+              </option>
+            ))
+          }
+        </select>
+        <button
+          type="submit"
+          class="border-accent text-accent min-h-11 shrink-0 rounded-lg border-2 px-3 text-lg font-semibold"
+          data-category-submit
+        >
+          Filtrar
+        </button>
+      </div>
+      {
+        bar.category.hidden.map(field => (
+          <input type="hidden" name={field.name} value={field.value} />
+        ))
+      }
+    </form>
+
+    {
+      bar.missing && (
+        <a
+          href={bar.missing.href}
+          aria-current={bar.missing.pressed ? "true" : undefined}
+          class:list={[
+            "inline-flex min-h-11 items-center justify-center gap-1 rounded-lg border-2 px-2 text-center text-base leading-tight font-semibold no-underline",
+            bar.missing.pressed
+              ? "border-danger bg-danger text-background"
+              : "border-danger-border bg-danger-subtle text-danger",
+          ]}
+        >
+          {bar.missing.pressed && <span aria-hidden="true">✓</span>}
+          {bar.missing.label}
+        </a>
+      )
+    }
+  </div>
+
+  {
+    bar.clearHref && (
+      <a
+        href={bar.clearHref}
+        class="text-accent mt-2 inline-flex min-h-11 items-center text-base font-semibold underline underline-offset-4"
+      >
+        Limpiar filtros
+      </a>
+    )
+  }
+</nav>
+
+<script>
+  // Brings the selected day into view in the strip, or today's chip under
+  // "Todos", without moving the page. A Categoría change applies at once
+  // (the option carries the list's link, so the URL stays clean), so the
+  // no-JavaScript "Filtrar" button goes away.
+  function setUpMatchFilters() {
+    const strip = document.querySelector<HTMLElement>("[data-day-strip]");
+    if (strip) {
+      const target =
+        strip.querySelector<HTMLElement>("[aria-current]") ??
+        strip.querySelector<HTMLElement>("[data-today]");
+      if (target) {
+        strip.scrollLeft =
+          target.offsetLeft - (strip.clientWidth - target.offsetWidth) / 2;
+      }
+    }
+
+    const form = document.querySelector<HTMLFormElement>(
+      "[data-category-form]"
+    );
+    const select = form?.querySelector("select");
+    if (!form || !select) return;
+    form.querySelector("[data-category-submit]")?.remove();
+    select.addEventListener("change", () => {
+      const href = select.selectedOptions[0]?.dataset.href;
+      if (href) window.location.assign(href);
+      else form.requestSubmit();
+    });
+  }
+
+  // Runs on the first load and after Astro client-router navigations.
+  document.addEventListener("astro:page-load", setUpMatchFilters);
+</script>

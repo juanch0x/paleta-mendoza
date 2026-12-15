@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   dayButtonLabel,
+  dayChipParts,
   dayHeading,
   dayOf,
   isRealDay,
@@ -493,5 +494,13 @@ describe("match schedule", () => {
   it("names a day by its weekday, whatever the server's time zone", () => {
     expect(dayHeading("2027-02-13")).toBe("Sábado 13 de febrero");
     expect(dayButtonLabel("2027-02-14")).toBe("Domingo 14/2");
+    expect(dayChipParts("2027-10-07")).toEqual({
+      weekday: "Jue",
+      date: "7/10",
+    });
+    expect(dayChipParts("2027-02-13")).toEqual({
+      weekday: "Sáb",
+      date: "13/2",
+    });
   });
 });
