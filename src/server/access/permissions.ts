@@ -7,11 +7,14 @@ import { isAdminRole, isOperatorRole } from "../auth/roles";
 // all call it, and the menu is built from it. Hiding a button is never the
 // check: a handler calls `can` again before it writes.
 //
-// Issue 20 added the panel sections, issue 21 the tournament actions (admin
-// only until issue 26 opens them to the operators assigned to a tournament).
-// Issues 22 to 26 add their actions (and the context they need) here. The
-// lifecycle actions of issue 25 (start, finish, back to draft) are the
-// admin's alone, in every phase: issue 26 must not open them to operators.
+// Issue 20 added the panel sections, issue 21 the tournament actions,
+// issues 22 to 25 theirs. Issue 26 opens a tournament to the operators
+// assigned to it (spec, "Operator scope by status"): in `draft` its pairs,
+// matches and results; in `in_progress` the same without pair edits; never
+// a `finished` one, and never the admin's own actions (create, name and
+// club, scoring, the lifecycle, assigning operators). An operator who is
+// not assigned, or whose tournament finished, is refused with `never`, so
+// every handler answers 403 and draws nothing of it.
 
 /** The roles that may use the panel. Anyone else has no panel at all. */
 export type PanelRole = "admin" | "operator";
@@ -31,17 +34,21 @@ export type { TournamentStatus };
 
 /**
  * Something a user wants to do in the panel. The tournament actions:
- * `view-tournaments` opens the Torneos list and a tournament's screen;
+ * `view-tournament-list` opens the Torneos list (each role sees its own:
+ * every tournament, or the operator's assigned ones in draft or in
+ * progress), and `view-tournament` one tournament's screen and pages;
  * `create-tournament` creates a draft; `edit-tournament-details` changes a
- * tournament's name and club, and `edit-tournament-scoring` its scoring.
- * `add-pair` and `edit-pair` create and edit a tournament's pairs (issue
- * 22). `add-match`, `edit-match` and `delete-match` create, edit and delete
- * a tournament's matches (issue 23); `delete-match` also needs
- * `context.match`. `enter-result` loads, corrects and clears a match's
- * result (issue 24). `start-tournament`, `finish-tournament` and
- * `return-tournament-to-draft` move a tournament through its lifecycle
- * (issue 25); starting also needs `context.fixture`. Every action on one
- * tournament needs `context.tournament`.
+ * tournament's name and club, and `edit-tournament-scoring` its scoring;
+ * `assign-operators` assigns and removes its operators (issue 26);
+ * `edit-delay-and-notice` sets the delay and the notice of a tournament in
+ * progress (issue 27 builds its screen). `add-pair` and `edit-pair` create
+ * and edit a tournament's pairs (issue 22). `add-match`, `edit-match` and
+ * `delete-match` create, edit and delete a tournament's matches (issue
+ * 23); `delete-match` also needs `context.match`. `enter-result` loads,
+ * corrects and clears a match's result (issue 24). `start-tournament`,
+ * `finish-tournament` and `return-tournament-to-draft` move a tournament
+ * through its lifecycle (issue 25); starting also needs `context.fixture`.
+ * Every action on one tournament needs `context.tournament`.
  */
 export type PanelAction = SectionAction | TournamentAction;
 
@@ -50,10 +57,13 @@ export type SectionAction = { type: "open-section"; section: PanelSection };
 
 /** A tournament action: needs the user's id too ({@link ActingUser}). */
 export type TournamentAction =
-  | { type: "view-tournaments" }
+  | { type: "view-tournament-list" }
+  | { type: "view-tournament" }
   | { type: "create-tournament" }
   | { type: "edit-tournament-details" }
   | { type: "edit-tournament-scoring" }
+  | { type: "assign-operators" }
+  | { type: "edit-delay-and-notice" }
   | { type: "add-pair" }
   | { type: "edit-pair" }
   | { type: "add-match" }
@@ -73,6 +83,12 @@ export type TournamentFacts = {
   status: TournamentStatus;
   /** Whether any of its matches has a result (`matches.sets` is set). */
   hasResults: boolean;
+  /**
+   * The user ids of the operators assigned to it (`tournament_operators`),
+   * compared with the acting user's own id, never with a value from the
+   * request.
+   */
+  operatorIds: readonly string[];
 };
 
 /** What an action on one match needs to know about it. */
@@ -86,10 +102,9 @@ export type FixtureFacts = { pairs: number; matches: number };
 
 /**
  * What a decision may need to know beyond the user and the action: for an
- * action on one tournament, its status and whether it has results; for an
- * action on one match, whether it has a result; to start a tournament, its
- * pair and match counts. Issue 26 adds who is assigned to the tournament,
- * compared with the user's `id`.
+ * action on one tournament, its status, whether it has results and who is
+ * assigned to it; for an action on one match, whether it has a result; to
+ * start a tournament, its pair and match counts.
  */
 export type PermissionContext = {
   tournament?: TournamentFacts;
@@ -116,8 +131,9 @@ export type PanelUser = { role: string | null };
 
 /**
  * A signed-in user acting on tournaments: their role and their id
- * (`user.id`), which the assignment check of issue 26 compares. A tournament
- * action without an id is refused, also at run time.
+ * (`user.id`), which the assignment check compares with the tournament's
+ * `operatorIds`. A tournament action without an id is refused, also at run
+ * time.
  */
 export type ActingUser = PanelUser & { id: string };
 
@@ -125,7 +141,8 @@ export const PERMISSION_REASONS = {
   adminOnly: "Solo el administrador puede usar esta sección.",
   noPanel: "Tu cuenta no puede usar el panel de administración.",
   unknownUser: "No pudimos saber quién sos. Volvé a ingresar.",
-  tournamentsAdminOnly: "Por ahora, solo el administrador maneja los torneos.",
+  tournamentAdminOnly: "Solo el administrador puede hacer esto.",
+  notAssigned: "Este torneo no está asignado a vos.",
   unknownTournament: "No pudimos leer el estado del torneo.",
   finished: "Este torneo terminó. Por ahora no se puede editar.",
   scoringNotDraft:
@@ -139,6 +156,7 @@ export const PERMISSION_REASONS = {
   noMatches: "Falta cargar partidos",
   unknownMatch: "No pudimos leer el estado del partido.",
   matchHasResult: "Ya tiene resultado: un partido con resultado no se borra.",
+  pairsInProgress: "Las parejas no se cambian con el torneo en juego",
 } as const;
 
 const ALLOWED: Permission = { allowed: true };
@@ -202,38 +220,58 @@ export function can(
   if (typeof user.id !== "string" || user.id === "") {
     return never(PERMISSION_REASONS.unknownUser);
   }
+  const userId = user.id;
+  const scope = () => inScope(role, userId, context.tournament);
 
   switch (action.type) {
-    case "view-tournaments":
+    // Both roles: what the list holds depends on the role.
+    case "view-tournament-list":
+      return ALLOWED;
+    case "view-tournament":
+      return scope();
+    // The admin's own actions, whatever the tournament.
     case "create-tournament":
-      return manageTournaments(role);
-    // Name and club, and the pairs: the admin in any status but finished
-    // (issue 30). The operator rules for pairs (only in draft, only their
-    // tournaments) come with issue 26.
-    // The matches too, in draft and in progress (issue 23), and their
-    // results (issue 24); the operator rules come with issue 26.
+      return tournamentAdminOnly(role);
     case "edit-tournament-details":
-    case "add-pair":
-    case "edit-pair":
-    case "add-match":
-    case "edit-match":
-    case "enter-result":
+    case "assign-operators":
       return firstRefusal([
-        () => manageTournaments(role),
+        () => tournamentAdminOnly(role),
         () => notFinished(context.tournament),
       ]);
     case "edit-tournament-scoring":
       return firstRefusal([
-        () => manageTournaments(role),
+        () => tournamentAdminOnly(role),
         () => notFinished(context.tournament),
         () => scoringChangeable(context.tournament),
       ]);
+    // The pairs: the admin in any status but finished (issue 30 edits
+    // finished ones), an assigned operator only in draft.
+    case "add-pair":
+    case "edit-pair":
+      return firstRefusal([
+        scope,
+        () => notFinished(context.tournament),
+        () => pairsEditable(role, context.tournament),
+      ]);
+    // The matches (issue 23) and their results (issue 24), in draft and in
+    // progress, for the admin and the assigned operators.
+    case "add-match":
+    case "edit-match":
+    case "enter-result":
+      return firstRefusal([scope, () => notFinished(context.tournament)]);
     // A match with a result is never deleted, by anyone, in any status.
     case "delete-match":
       return firstRefusal([
-        () => manageTournaments(role),
+        scope,
         () => notFinished(context.tournament),
         () => withoutResult(context.match),
+      ]);
+    // The delay and the notice (issue 27): only while in progress.
+    case "edit-delay-and-notice":
+      return firstRefusal([
+        scope,
+        () => notFinished(context.tournament),
+        () => inStatus(context.tournament, "in_progress", "notInProgress"),
       ]);
     // The lifecycle (issue 25). Nothing ever leaves `finished` in phase 4:
     // the finished lock refuses every transition first.
@@ -256,18 +294,66 @@ export function can(
   }
 }
 
-/** Until issue 26, only the admin manages tournaments. */
-function manageTournaments(role: PanelRole): Permission {
+/** The admin's own tournament actions: never an operator's. */
+function tournamentAdminOnly(role: PanelRole): Permission {
   return role === "admin"
     ? ALLOWED
-    : never(PERMISSION_REASONS.tournamentsAdminOnly);
+    : never(PERMISSION_REASONS.tournamentAdminOnly);
 }
 
-/** Only the admin, whatever issue 26 opens to operators. */
+/** The lifecycle: only the admin, never an operator (issue 25). */
 function adminOnly(role: PanelRole): Permission {
   return role === "admin"
     ? ALLOWED
     : never(PERMISSION_REASONS.lifecycleAdminOnly);
+}
+
+/**
+ * Whether the tournament is the user's to work on: the admin's always; an
+ * operator's only while they are assigned to it and it is not finished.
+ * Outside that scope the operator can never act on it (`never`: a 403, and
+ * nothing of it is drawn).
+ */
+function inScope(
+  role: PanelRole,
+  userId: string,
+  tournament: TournamentFacts | undefined
+): Permission {
+  if (role === "admin") return ALLOWED;
+  // Fail closed, and as a 403: an operator's scope cannot be known without
+  // the facts, and a "not now" (409) would tell them the tournament exists.
+  if (!tournament) return never(PERMISSION_REASONS.unknownTournament);
+  if (!tournament.operatorIds.includes(userId)) {
+    return never(PERMISSION_REASONS.notAssigned);
+  }
+  if (tournament.status === "finished") {
+    return never(PERMISSION_REASONS.finished);
+  }
+  return ALLOWED;
+}
+
+/**
+ * An operator edits pairs only in a draft; the admin also in progress, as
+ * an exception (spec, "Operator scope by status").
+ */
+function pairsEditable(
+  role: PanelRole,
+  tournament: TournamentFacts | undefined
+): Permission {
+  if (role === "admin") return ALLOWED;
+  if (!tournament) return notNow(PERMISSION_REASONS.unknownTournament);
+  return tournament.status === "draft"
+    ? ALLOWED
+    : notNow(PERMISSION_REASONS.pairsInProgress);
+}
+
+/**
+ * Whether a pair write by this role must still find the tournament in
+ * draft when it lands (the store's guard): a tournament started between
+ * an operator's check and their write does not take the edit.
+ */
+export function pairWritesNeedDraft(role: PanelRole): boolean {
+  return role !== "admin";
 }
 
 /** The transition applies only from `status`. */
@@ -297,7 +383,7 @@ function fixtureReady(fixture: FixtureFacts | undefined): Permission {
  * a finished tournament (issue 30 adds editing it).
  */
 export function tournamentLock(
-  tournament: TournamentFacts
+  tournament: Pick<TournamentFacts, "status">
 ): string | undefined {
   return tournament.status === "finished"
     ? PERMISSION_REASONS.finished

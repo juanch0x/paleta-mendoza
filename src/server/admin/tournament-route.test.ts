@@ -47,6 +47,10 @@ function repositories() {
       made.push("matches");
       return matches;
     },
+    async operators() {
+      made.push("operators");
+      return { list: async () => [] };
+    },
   };
   return { value, made };
 }
@@ -123,8 +127,14 @@ describe("tournamentRoute", () => {
   });
 
   it.each([
-    ["an operator", operator],
     ["no panel user", undefined],
+    [
+      "a user whose role has no panel",
+      {
+        role: "operator",
+        user: { id: "u3", name: "X", email: "x@example.com", role: "otro" },
+      } satisfies Panel,
+    ],
   ])(
     "refuses %s before making a repository or calling the handler",
     async (_, panel) => {
@@ -143,16 +153,49 @@ describe("tournamentRoute", () => {
     }
   );
 
-  it("answers an endpoint under /api/admin/torneos with a JSON 403", async () => {
+  it("lets an operator through to the handler, which decides on the tournament (issue 26)", async () => {
+    calls = [];
+    const repos = repositories();
+
+    const outcome = await tournamentRoute(
+      context(operator),
+      answering({ kind: "render", status: 200, view: "vista" }),
+      repos.value
+    );
+
+    expect(outcome.result).toEqual({
+      kind: "render",
+      status: 200,
+      view: "vista",
+    });
+    expect(calls[0]?.panel).toBe(operator);
+    // The operator accounts are loaded only if the handler asks for them.
+    expect(repos.made).not.toContain("operators");
+  });
+
+  it("tells an operator refused by the handler that the tournament is not theirs, with a way back", async () => {
+    const outcome = await tournamentRoute(
+      context(operator),
+      answering({ kind: "forbidden" }),
+      repositories().value
+    );
+
+    expect(outcome.response?.status).toBe(403);
+    const html = (await outcome.response?.text()) ?? "";
+    expect(html).toContain("Este torneo no está asignado a vos");
+    expect(html).toContain('href="/admin/torneos"');
+  });
+
+  it("answers an operator's refused endpoint under /api/admin/torneos with a JSON 403", async () => {
     const outcome = await tournamentRoute(
       context(operator, "/api/admin/torneos/x"),
-      answering({ kind: "render", status: 200, view: "vista" }),
+      answering({ kind: "forbidden" }),
       repositories().value
     );
 
     expect(outcome.response?.status).toBe(403);
     await expect(outcome.response?.json()).resolves.toEqual({
-      error: "No tenés acceso a esta sección",
+      error: "No tenés acceso a esto",
     });
   });
 });

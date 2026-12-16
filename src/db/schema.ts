@@ -429,3 +429,29 @@ export const rateLimit = sqliteTable("rate_limit", {
   count: integer("count").notNull(),
   lastRequest: integer("last_request").notNull(),
 });
+
+/**
+ * Which operators may run which tournament (issue 26; spec, "Assignment"):
+ * many-to-many, assigned and removed by the admin on the tournament screen.
+ * The composite primary key makes a second assignment of the same operator
+ * impossible. There is no `expires_at`: access already ends when the
+ * tournament finishes and when the operator is deactivated, and the row
+ * stays for history. `user_id` is Better Auth's `user.id`, referenced by id
+ * only. The primary key serves the per-tournament check; the index serves
+ * an operator's Torneos list.
+ */
+export const tournamentOperators = sqliteTable(
+  "tournament_operators",
+  {
+    tournamentId: integer("tournament_id")
+      .notNull()
+      .references(() => tournaments.id, { onDelete: "restrict" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "restrict" }),
+  },
+  table => [
+    primaryKey({ columns: [table.tournamentId, table.userId] }),
+    index("tournament_operators_user_id_idx").on(table.userId),
+  ]
+);

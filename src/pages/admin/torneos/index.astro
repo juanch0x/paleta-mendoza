@@ -14,7 +14,8 @@ import {
 
 // Rendered on demand behind src/middleware.ts, which lets the admin and the
 // operators into the Torneos section. The handler asks the permission
-// helper who may see the list (only the admin until issue 26). Only reads.
+// helper, and lists every tournament for the admin, or only the ones
+// assigned to an operator in draft or in progress (issue 26). Only reads.
 export const prerender = false;
 
 const outcome = await tournamentRoute(Astro, tournamentListPage);
@@ -49,7 +50,9 @@ const view = result.view;
         )}
 
         {view.tournaments.length === 0 ? (
-          <p class="mt-6">Todavía no hay torneos cargados.</p>
+          <p class="mt-6 text-xl" data-testid="tournaments-empty">
+            {view.emptyCopy}
+          </p>
         ) : (
           <ul class="mt-6 space-y-3" aria-label="Torneos">
             {view.tournaments.map(tournament => (

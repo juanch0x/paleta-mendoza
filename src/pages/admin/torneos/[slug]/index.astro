@@ -3,7 +3,14 @@ import AdminLayout from "@/components/admin/AdminLayout.astro";
 import Alert from "@/components/admin/Alert.astro";
 import Button from "@/components/admin/Button.astro";
 import EditableRow from "@/components/admin/EditableRow.astro";
+import SelectField from "@/components/admin/SelectField.astro";
 import StatusBadge from "@/components/admin/tournaments/StatusBadge.astro";
+import {
+  OPERATOR_ACTIONS,
+  OPERATOR_FIELDS,
+  OPERATOR_NOTICES,
+  OPERATORS_FAILURE,
+} from "@/server/admin/tournament-operators";
 import { tournamentRoute } from "@/server/admin/tournament-route";
 import {
   TOURNAMENT_FAILURES,
@@ -24,8 +31,11 @@ import {
 // row (issue 23): two counts, a link to the matches page. Last, the
 // "Acciones del torneo" block (issue 25): start, finish or back to draft,
 // each a link to its confirmation page; a disabled one shows its reason.
-// The block is drawn only when it has a button, so an operator (who can
-// never use it) gets no block and no hole. Issue 26 adds the operators.
+// Then the tournament's operators (issue 26): each assigned one by name
+// with "Quitar", and "Asignar operador" with the active ones not yet
+// assigned, as plain forms (no JavaScript). The block is drawn only for
+// the admin, so an operator (who can never use it) gets no block and no
+// hole.
 export const prerender = false;
 
 const slug = Astro.params.slug ?? "";
@@ -34,15 +44,34 @@ if (outcome.response) return outcome.response;
 const result = outcome.result;
 Astro.response.status = result.kind === "not-found" ? 404 : result.status;
 
-const NOTICE_TITLES = {
-  created: "Se creó el torneo, en borrador",
-  details: "Se guardaron el nombre y el club",
-  scoring: "Se guardó la puntuación",
-  "scoring-cleared": "Se guardó la puntuación y se borraron los resultados",
-  started: "Empezó el torneo. Ya se ve en el sitio.",
-  finished: "Se terminó el torneo",
-  returned: "El torneo volvió a borrador. Ya no se ve en el sitio.",
-} as const satisfies Record<TournamentNotice, string>;
+const NOTICES: Record<
+  TournamentNotice,
+  { tone: "success" | "warning" | "danger"; title: string }
+> = {
+  created: { tone: "success", title: "Se creó el torneo, en borrador" },
+  details: { tone: "success", title: "Se guardaron el nombre y el club" },
+  scoring: { tone: "success", title: "Se guardó la puntuación" },
+  "scoring-cleared": {
+    tone: "success",
+    title: "Se guardó la puntuación y se borraron los resultados",
+  },
+  started: {
+    tone: "success",
+    title: "Empezó el torneo. Ya se ve en el sitio.",
+  },
+  finished: { tone: "success", title: "Se terminó el torneo" },
+  returned: {
+    tone: "success",
+    title: "El torneo volvió a borrador. Ya no se ve en el sitio.",
+  },
+  ...OPERATOR_NOTICES,
+};
+
+const view =
+  result.kind === "render" && "screen" in result.view ? result.view : undefined;
+const operators = view?.operators;
+const showActions =
+  view !== undefined && (view.lifecycle.length > 0 || operators !== undefined);
 ---
 
 {
@@ -99,8 +128,10 @@ const NOTICE_TITLES = {
 
       {result.view.notice && (
         <Alert
-          tone="success"
-          title={NOTICE_TITLES[result.view.notice]}
+          tone={NOTICES[result.view.notice].tone}
+          title={NOTICES[result.view.notice].title}
+          autofocus={NOTICES[result.view.notice].tone !== "success"}
+          id="aviso"
           class="mt-6"
         />
       )}
@@ -165,45 +196,130 @@ const NOTICE_TITLES = {
         </li>
       </ul>
 
-      {result.view.lifecycle.length > 0 && (
+      {showActions && (
         <section class="mt-8" aria-labelledby="acciones-title">
           <h2 id="acciones-title" class="text-2xl font-semibold">
             Acciones del torneo
           </h2>
-          <ul class="border-border divide-border mt-3 divide-y-2 rounded-lg border-2">
-            {result.view.lifecycle.map(action => (
-              <li class="px-4 py-3">
-                {action.state.state === "enabled" ? (
-                  <Button
-                    href={action.href}
-                    variant="secondary"
-                    class="w-full sm:w-auto"
-                  >
-                    {action.label}
-                  </Button>
-                ) : (
-                  <span
-                    role="link"
-                    aria-disabled="true"
-                    aria-describedby={`accion-${action.transition}-razon`}
-                    class="border-border text-foreground/50 inline-flex min-h-12 w-full cursor-not-allowed items-center justify-center rounded-lg border-2 px-6 py-2 text-lg font-semibold sm:w-auto"
-                  >
-                    {action.label}
-                  </span>
-                )}
-                {action.state.state === "disabled" ? (
-                  <p
-                    id={`accion-${action.transition}-razon`}
-                    class="text-foreground/75 mt-2 text-base"
-                  >
-                    {action.state.reason}
-                  </p>
-                ) : (
-                  <p class="text-foreground/75 mt-2 text-base">{action.hint}</p>
-                )}
-              </li>
-            ))}
-          </ul>
+          {result.view.lifecycle.length > 0 && (
+            <ul class="border-border divide-border mt-3 divide-y-2 rounded-lg border-2">
+              {result.view.lifecycle.map(action => (
+                <li class="px-4 py-3">
+                  {action.state.state === "enabled" ? (
+                    <Button
+                      href={action.href}
+                      variant="secondary"
+                      class="w-full sm:w-auto"
+                    >
+                      {action.label}
+                    </Button>
+                  ) : (
+                    <span
+                      role="link"
+                      aria-disabled="true"
+                      aria-describedby={`accion-${action.transition}-razon`}
+                      class="border-border text-foreground/50 inline-flex min-h-12 w-full cursor-not-allowed items-center justify-center rounded-lg border-2 px-6 py-2 text-lg font-semibold sm:w-auto"
+                    >
+                      {action.label}
+                    </span>
+                  )}
+                  {action.state.state === "disabled" ? (
+                    <p
+                      id={`accion-${action.transition}-razon`}
+                      class="text-foreground/75 mt-2 text-base"
+                    >
+                      {action.state.reason}
+                    </p>
+                  ) : (
+                    <p class="text-foreground/75 mt-2 text-base">
+                      {action.hint}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {operators && (
+            <div
+              id="operadores"
+              class="border-border mt-6 rounded-lg border-2 px-4 py-4"
+            >
+              <h3 id="operadores-title" class="text-xl font-semibold">
+                Operadores
+              </h3>
+              {"failure" in operators ? (
+                <p class="mt-2 text-base">{OPERATORS_FAILURE}</p>
+              ) : (
+                <>
+                  {operators.assigned.length === 0 ? (
+                    <p class="text-foreground/75 mt-2 text-base">
+                      Todavía no hay operadores asignados a este torneo.
+                    </p>
+                  ) : (
+                    <ul
+                      class="divide-border mt-2 divide-y-2"
+                      aria-labelledby="operadores-title"
+                    >
+                      {operators.assigned.map(operator => (
+                        <li class="flex flex-wrap items-center gap-3 py-3">
+                          <span class="min-w-0 flex-1 text-lg break-words">
+                            {operator.name}
+                            {!operator.active && (
+                              <span class="text-foreground/75 block text-base">
+                                Desactivado: no puede ingresar.
+                              </span>
+                            )}
+                          </span>
+                          <form method="post" action={operators.action}>
+                            <input
+                              type="hidden"
+                              name={OPERATOR_FIELDS.action}
+                              value={OPERATOR_ACTIONS.remove}
+                            />
+                            <input
+                              type="hidden"
+                              name={OPERATOR_FIELDS.operator}
+                              value={operator.id}
+                            />
+                            <Button variant="secondary">
+                              Quitar
+                              <span class="sr-only"> a {operator.name}</span>
+                            </Button>
+                          </form>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {operators.choices.length === 0 ? (
+                    <p class="text-foreground/75 mt-4 text-base">
+                      No hay más operadores activos para asignar. Se crean en
+                      Operadores, desde el panel.
+                    </p>
+                  ) : (
+                    <form method="post" action={operators.action}>
+                      <input
+                        type="hidden"
+                        name={OPERATOR_FIELDS.action}
+                        value={OPERATOR_ACTIONS.assign}
+                      />
+                      <SelectField
+                        id="operador"
+                        name={OPERATOR_FIELDS.operator}
+                        label="Asignar operador"
+                        placeholder="Elegí un operador"
+                        options={operators.choices}
+                        hint="Va a poder cargar parejas, partidos y resultados de este torneo."
+                      />
+                      <Button class="mt-4 w-full sm:w-auto">
+                        Asignar operador
+                      </Button>
+                    </form>
+                  )}
+                </>
+              )}
+            </div>
+          )}
         </section>
       )}
     </AdminLayout>

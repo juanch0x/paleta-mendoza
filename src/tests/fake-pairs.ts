@@ -72,7 +72,9 @@ export function fakePairs(initial: PairAdminEntry[] = []) {
       return FAKE_CATEGORIES;
     },
     async create(pair) {
-      guard(`create ${pair.tournamentSlug}`);
+      guard(
+        `create ${pair.tournamentSlug}${pair.onlyInDraft ? " (only in draft)" : ""}`
+      );
       const answer = forced();
       if (answer) return answer;
       rows.push({
@@ -92,7 +94,7 @@ export function fakePairs(initial: PairAdminEntry[] = []) {
           pair.expectedResults === undefined
             ? ""
             : ` expecting ${pair.expectedResults}`
-        }`
+        }${pair.onlyInDraft ? " (only in draft)" : ""}`
       );
       const answer = forced();
       if (answer) return answer === "not-editable" ? answer : "conflict";

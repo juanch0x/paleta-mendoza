@@ -95,6 +95,19 @@ const NOTICE_TITLES = {
               Agregar pareja
             </a>
           )}
+          {result.view.pairs.add.kind === "disabled" && (
+            <span
+              role="link"
+              aria-disabled="true"
+              aria-describedby="parejas-bloqueadas-title"
+              class="text-foreground/50 inline-flex min-h-11 shrink-0 cursor-not-allowed items-center gap-2 rounded-lg px-3 text-lg font-semibold"
+            >
+              <span aria-hidden="true" class="text-2xl leading-none">
+                +
+              </span>
+              Agregar pareja
+            </span>
+          )}
         </div>
         <p class="text-foreground/75 mt-1 text-base break-words">
           {result.view.tournament.name}
@@ -120,6 +133,15 @@ const NOTICE_TITLES = {
 
       {result.view.lockNotice && (
         <Alert tone="warning" title={result.view.lockNotice} class="mt-6" />
+      )}
+
+      {result.view.pairsLock && (
+        <Alert
+          tone="warning"
+          id="parejas-bloqueadas"
+          title={result.view.pairsLock}
+          class="mt-6"
+        />
       )}
 
       {result.view.pairs.count === 0 ? (

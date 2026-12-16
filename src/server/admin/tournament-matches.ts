@@ -651,8 +651,7 @@ export function matchesList(
 ): MatchesList {
   const { slug } = tournament;
   const today = now.slice(0, 10);
-  const locked =
-    tournamentLock({ ...tournament, hasResults: false }) !== undefined;
+  const locked = tournamentLock(tournament) !== undefined;
   const categoryName = (id: string) =>
     categories.find(c => c.id === id)?.name ?? id;
   const ordered = [...matches].sort(byDateAndTime);
@@ -772,7 +771,7 @@ export async function matchesPage(
   options: TournamentPageOptions
 ): Promise<PageResult<MatchesPageView>> {
   const { panel } = options;
-  if (!permissionFor(panel, { type: "view-tournaments" }).allowed) {
+  if (!permissionFor(panel, { type: "view-tournament-list" }).allowed) {
     return { kind: "forbidden" };
   }
   const loaded = await loadTournament(options, "matches (loading)");
@@ -960,7 +959,7 @@ async function startMatchPage(
   | { done?: undefined; tournament: TournamentAdminRecord; data: MatchData }
 > {
   // Refused before anything is read when the role can never do it.
-  const role = permissionFor(options.panel, { type: "view-tournaments" });
+  const role = permissionFor(options.panel, { type: "view-tournament-list" });
   if (!role.allowed) return { done: { kind: "forbidden" } };
 
   const loaded = await loadTournament(options, `${type} (loading)`);
@@ -1698,7 +1697,7 @@ export async function deleteMatchPage(
   options: TournamentPageOptions
 ): Promise<PageResult<DeleteMatchView>> {
   const { request, panel, log = defaultLog } = options;
-  if (!permissionFor(panel, { type: "view-tournaments" }).allowed) {
+  if (!permissionFor(panel, { type: "view-tournament-list" }).allowed) {
     return { kind: "forbidden" };
   }
   const filters = readMatchFilters(new URL(request.url).searchParams);

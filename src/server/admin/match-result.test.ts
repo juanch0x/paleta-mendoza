@@ -46,6 +46,7 @@ const tournament = (
   status: "in_progress",
   scoring: { bestOf: 3, targets: [12, 12, 7] },
   hasResults: false,
+  operatorIds: [],
   ...overrides,
 });
 
@@ -269,7 +270,7 @@ describe("matchResultPage", () => {
       expect(writes(store.calls)).toEqual([]);
     });
 
-    it("is refused in a finished tournament, and to an operator before reading anything", async () => {
+    it("is refused in a finished tournament, and to an operator not assigned after reading only the tournament", async () => {
       const finished = setup(FIXTURE, tournament({ status: "finished" }));
       expect(
         await matchResultPage(finished.options(get(PATH), "1"))
@@ -280,11 +281,76 @@ describe("matchResultPage", () => {
       });
       expect(finished.store.calls).toEqual([]);
 
-      const asOperator = setup(FIXTURE, tournament(), operator);
+      const asOperator = setup(
+        FIXTURE,
+        tournament({ operatorIds: ["otro"] }),
+        operator
+      );
       expect(await matchResultPage(asOperator.options(get(PATH), "1"))).toEqual(
         { kind: "forbidden" }
       );
-      expect(asOperator.reads).toEqual([]);
+      expect(asOperator.reads).toEqual(["tournament t"]);
+      expect(asOperator.store.calls).toEqual([]);
+    });
+
+    it.each(["draft", "in_progress"] as const)(
+      "lets an assigned operator load a result in %s, recorded as theirs",
+      async status => {
+        const { store, options } = setup(
+          FIXTURE,
+          tournament({ status, operatorIds: ["u2"] }),
+          operator
+        );
+
+        const result = await matchResultPage(
+          options(
+            post(
+              PATH,
+              resultFields(
+                [
+                  ["12", "8"],
+                  ["12", "10"],
+                  ["", ""],
+                ],
+                { version: 1, number: 1 }
+              )
+            ),
+            "1"
+          )
+        );
+
+        expect(result).toMatchObject({ kind: "redirect" });
+        expect(store.written).toEqual([{ id: 1, updatedBy: "u2" }]);
+      }
+    );
+
+    it("refuses an assigned operator's result once the tournament finished, writing nothing", async () => {
+      const { store, options } = setup(
+        FIXTURE,
+        tournament({ status: "finished", operatorIds: ["u2"] }),
+        operator
+      );
+
+      expect(
+        await matchResultPage(
+          options(
+            post(
+              PATH,
+              resultFields(
+                [
+                  ["12", "8"],
+                  ["12", "10"],
+                  ["", ""],
+                ],
+                { version: 1, number: 1 }
+              )
+            ),
+            "1"
+          )
+        )
+      ).toEqual({ kind: "forbidden" });
+      expect(store.calls).toEqual([]);
+      expect(store.written).toEqual([]);
     });
 
     it("answers not found for an unknown match", async () => {

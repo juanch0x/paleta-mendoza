@@ -155,6 +155,54 @@ describe("D1 PairAdminRepository", () => {
     ).resolves.toBe("not-editable");
   });
 
+  it("writes an operator's pair (onlyInDraft) only while the tournament is a draft", async () => {
+    await expect(
+      repository().create(write({ onlyInDraft: true }))
+    ).resolves.toBe("created");
+
+    // Started between the operator's check and the write.
+    await proxy.env.DB.prepare(
+      "UPDATE tournaments SET status = 'in_progress' WHERE id = 1"
+    ).run();
+    const before = await pairRows();
+
+    await expect(
+      repository().create(
+        write({
+          categoryId: "segunda",
+          player2: "caro-sosa",
+          onlyInDraft: true,
+        })
+      )
+    ).resolves.toBe("not-editable");
+    await expect(
+      repository().update(
+        write({
+          id: 11,
+          categoryId: "tercera",
+          player1: "caro-sosa",
+          player2: "dani-gil",
+          zone: "B",
+          onlyInDraft: true,
+        })
+      )
+    ).resolves.toBe("not-editable");
+    expect(await pairRows()).toEqual(before);
+
+    // The admin's write (no onlyInDraft) still lands in progress.
+    await expect(
+      repository().update(
+        write({
+          id: 11,
+          categoryId: "tercera",
+          player1: "caro-sosa",
+          player2: "dani-gil",
+          zone: "B",
+        })
+      )
+    ).resolves.toBe("updated");
+  });
+
   it("changes the players and zone of a pair used by a match", async () => {
     await expect(
       repository().update(write({ id: 10, categoryId: "tercera", zone: "C" }))

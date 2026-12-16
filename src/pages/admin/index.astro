@@ -20,7 +20,8 @@ if (!panel) {
 }
 
 const { user, role } = panel;
-const { menu, tournaments } = panelHome(user, role);
+// An operator's menu is only "Torneos": their assigned tournaments (issue 26).
+const { menu } = panelHome(user);
 ---
 
 <Layout title={`Administración | ${SITE.title}`}>
@@ -57,25 +58,6 @@ const { menu, tournaments } = panelHome(user, role);
             ))}
           </ul>
         </>
-      )
-    }
-
-    {
-      // An operator's menu is only "Torneos" (panelHome). Issue 21 adds the
-      // Torneos screen (for both roles) and issue 26 lists the tournaments
-      // assigned to the operator; until then the list is empty.
-      tournaments && (
-        <section id="torneos" aria-labelledby="torneos-titulo">
-          <h2 id="torneos-titulo" class="mt-10 text-2xl font-semibold">
-            Torneos
-          </h2>
-          <p class="mt-4 text-xl" data-testid="operator-no-tournaments">
-            {tournaments.emptyCopy}
-          </p>
-          <p class="text-foreground/75 mt-2 text-lg">
-            Cuando el administrador te asigne un torneo, lo vas a ver acá.
-          </p>
-        </section>
       )
     }
 
