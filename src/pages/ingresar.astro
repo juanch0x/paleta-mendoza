@@ -27,7 +27,7 @@ Astro.response.status = result.status;
 const { view } = result;
 ---
 
-<AdminLayout title="Ingresar" logout={false}>
+<AdminLayout title="Ingresar">
   {
     view.notice && (
       <Alert tone="success" title={view.notice} class="mt-6" autofocus />

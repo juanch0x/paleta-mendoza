@@ -29,7 +29,7 @@ Astro.response.status = result.status;
 const { view } = result;
 ---
 
-<AdminLayout title="Elegí tu contraseña" logout={false}>
+<AdminLayout title="Elegí tu contraseña">
   {
     view.state === "invalid-link" ? (
       <Alert

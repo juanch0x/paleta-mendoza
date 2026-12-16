@@ -6,10 +6,11 @@ import Layout from "@/layouts/Layout.astro";
 import LogoutButton from "./LogoutButton.astro";
 
 // Page shell for every admin screen: the site header and footer, a large
-// base font for phones, an optional "back" link above the title, and the
-// "Cerrar sesión" button (left out on the login pages). A page that needs
-// more than a plain title (a badge, a line under it) fills the `heading`
-// slot with its own `<h1>`; `title` still names the browser tab.
+// base font for phones, an optional "back" link above the title, and,
+// only where asked (the panel's home, /admin), the "Cerrar sesión" button.
+// Every other admin screen reaches /admin through its back links. A page
+// that needs more than a plain title (a badge, a line under it) fills the
+// `heading` slot with its own `<h1>`; `title` still names the browser tab.
 
 export interface Props {
   /** Page heading, also used in the browser tab title. */
@@ -17,14 +18,18 @@ export interface Props {
   /** Where the back link goes, such as the list a form belongs to. */
   backHref?: string;
   backLabel?: string;
-  /** Show "Cerrar sesión". Off on the login pages, where nobody is signed in. */
+  /** Show "Cerrar sesión". Only the panel's home (/admin) turns it on. */
   logout?: boolean;
 }
 
-const { title, backHref, backLabel = "Volver", logout = true } = Astro.props;
+const { title, backHref, backLabel = "Volver", logout = false } = Astro.props;
+// "Administración" once, also on the panel's home, whose title it is.
+const tabTitle = [...new Set([title, "Administración", SITE.title])].join(
+  " | "
+);
 ---
 
-<Layout title={`${title} | Administración | ${SITE.title}`}>
+<Layout title={tabTitle}>
   <Header />
 
   <main
