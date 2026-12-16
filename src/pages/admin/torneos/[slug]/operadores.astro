@@ -26,7 +26,9 @@ import {
 // select; then where to create or reactivate an account. Plain forms that
 // post here (no JavaScript); the handler asks the permission helper first
 // (only the admin, never an operator: 403), writes on POST and comes back
-// here with a notice. Rendered on demand behind src/middleware.ts.
+// here with a notice. Rendered on demand behind src/middleware.ts. The
+// heading says "Operadores"; the tab says "Operadores del torneo", apart
+// from the accounts list (/admin/operadores).
 export const prerender = false;
 
 const slug = Astro.params.slug ?? "";
@@ -45,7 +47,7 @@ const lists =
 ---
 
 <AdminLayout
-  title="Operadores"
+  title="Operadores del torneo"
   backHref={result.kind === "not-found"
     ? TOURNAMENTS_PATH
     : tournamentPath(slug)}
@@ -53,6 +55,7 @@ const lists =
     ? "Torneos"
     : (view?.tournamentName ?? "Torneo")}
 >
+  <h1 slot="heading" class="text-3xl font-semibold">Operadores</h1>
   {
     result.kind === "not-found" ? (
       <p class="mt-6">
