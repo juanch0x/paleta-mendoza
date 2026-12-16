@@ -1,0 +1,47 @@
+---
+// One row of a list card that opens another screen: an optional label, the
+// value in bold, an optional count after it, and "›". The whole row is the
+// link, at least 48px tall. Without `href` (a locked tournament) the row
+// only shows its facts, with no "›".
+
+export interface Props {
+  href?: string;
+  /** Shown before the value, as the label of an editable row. */
+  label?: string;
+  value: string;
+  /** Shown after the value, smaller: a count. */
+  detail?: string;
+}
+
+const { href, label, value, detail } = Astro.props;
+const Tag = href ? "a" : "div";
+---
+
+<li>
+  <Tag
+    href={href}
+    class:list={[
+      "flex min-h-12 items-center gap-3 px-4 py-3",
+      href && "hover:bg-muted no-underline",
+    ]}
+  >
+    <span class="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-4">
+      {
+        label && (
+          <span class="text-foreground/75 block text-base sm:w-32 sm:shrink-0">
+            {label}
+          </span>
+        )
+      }
+      <span class="block text-xl font-semibold break-words">{value}</span>
+    </span>
+    {detail && <span class="text-foreground/75 text-base">{detail}</span>}
+    {
+      href && (
+        <span aria-hidden="true" class="text-foreground/75 text-2xl">
+          ›
+        </span>
+      )
+    }
+  </Tag>
+</li>

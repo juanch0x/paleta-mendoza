@@ -1,0 +1,29 @@
+---
+import LifecycleBarBody from "./LifecycleBarBody.astro";
+import type { LifecycleButton } from "@/server/admin/tournament-lifecycle";
+
+// The tournament screen's step forward (start a draft, finish one in
+// progress), in a bar fixed to the bottom of the screen, so it is always
+// in reach. Goes in AdminLayout's `bar` slot, after the footer. No
+// JavaScript: an invisible, inert copy of the bar sits in the page flow,
+// so the page ends with room exactly as tall as the bar (however its
+// line wraps) and the bar never covers the footer or the last row. The
+// bar's bottom padding includes the phone's safe area.
+
+export interface Props {
+  action: LifecycleButton;
+}
+
+const { action } = Astro.props;
+---
+
+<div aria-hidden="true" inert class="invisible border-t-2">
+  <LifecycleBarBody action={action} ghost />
+</div>
+<aside
+  aria-label="Estado del torneo"
+  data-lifecycle-bar
+  class="border-foreground/25 bg-background fixed inset-x-0 bottom-0 z-20 border-t-2"
+>
+  <LifecycleBarBody action={action} />
+</aside>

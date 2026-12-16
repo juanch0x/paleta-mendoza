@@ -11,6 +11,8 @@ import LogoutButton from "./LogoutButton.astro";
 // Every other admin screen reaches /admin through its back links. A page
 // that needs more than a plain title (a badge, a line under it) fills the
 // `heading` slot with its own `<h1>`; `title` still names the browser tab.
+// The `bar` slot, after the footer, takes a bar fixed to the bottom of the
+// screen (the tournament's status change), with its own room in the page.
 
 export interface Props {
   /** Page heading, also used in the browser tab title. */
@@ -63,4 +65,5 @@ const tabTitle = [...new Set([title, "Administración", SITE.title])].join(
   </main>
 
   <Footer />
+  <slot name="bar" />
 </Layout>
