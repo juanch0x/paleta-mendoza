@@ -57,15 +57,19 @@ import {
 import { matchResultPage } from "./match-result";
 import {
   finishTournamentPage,
-  lifecycleActions,
+  forwardAction,
   returnToDraftPage,
   startTournamentPage,
-  type LifecycleActions,
+  type LifecycleButton,
 } from "./tournament-lifecycle";
 import {
   tournamentOperatorsPage,
   tournamentOperatorsPath,
 } from "./tournament-operators";
+import {
+  tournamentSettingsPage,
+  tournamentSettingsPath,
+} from "./tournament-settings";
 import type { OperatorAccountSummary } from "../../domain/tournament-operators";
 
 // Request handling for the tournament pages of the panel
@@ -412,10 +416,8 @@ export type TournamentActions = {
 };
 
 /**
- * What the tournament screen draws: the header (status badge, public
- * address) and the editable rows, with the refined button rule
- * (./editable-row.ts): a whole-tournament lock is one notice and no
- * "Editar"; a row limit disables that row's "Editar" with its reason.
+ * The tournament screen's header: the name, the status badge, the public
+ * address and, once the tournament is locked, the one notice that says so.
  */
 export type TournamentScreen = {
   name: string;
@@ -426,7 +428,6 @@ export type TournamentScreen = {
   draft: boolean;
   /** A limit on the whole tournament, shown once at the top. */
   lockNotice?: string;
-  rows: EditableRowModel[];
 };
 
 export type TournamentView =
@@ -441,16 +442,16 @@ export type TournamentView =
       /** The "Partidos" row: the counts, a link to the matches page (issue 23). */
       matches: MatchesSummaryRow;
       /**
-       * The status changes (issue 25) the user may make now or, disabled
-       * with the reason, could make: the step forward in the bottom bar, a
-       * step back as a quiet row. None for an operator.
+       * The step forward (issue 25), start or finish, enabled or disabled
+       * with the reason: the bar at the bottom. None for an operator, or
+       * once nothing leaves the status; then there is no bar.
        */
-      lifecycle: LifecycleActions;
+      bar?: LifecycleButton;
       /**
-       * The "Operadores" row of "Configuración" (issue 26): only for whoever
-       * may assign them (the admin); `undefined` draws nothing.
+       * The quiet "Configurar" link next to the title, to the
+       * configuration screen: only for the admin.
        */
-      operators?: OperatorsRow;
+      settingsHref?: string;
       /** The confirmation after a create, a save or a status change. */
       notice?: TournamentNotice;
     }
@@ -518,14 +519,11 @@ function actionsFor(
   };
 }
 
-/** The tournament screen's view model. Pure: the record and its actions. */
+/** The tournament screen's header. Pure. */
 export function tournamentScreen(
-  tournament: TournamentAdminRecord,
-  actions: TournamentActions
+  tournament: TournamentAdminRecord
 ): TournamentScreen {
   const lockNotice = tournamentLock(tournament);
-  const locked = lockNotice !== undefined;
-  const summary = tournament.scoring && scoringSummary(tournament.scoring);
   return {
     name: tournament.name,
     status: tournament.status,
@@ -533,31 +531,46 @@ export function tournamentScreen(
     publicPath: publicTournamentPath(tournament.slug),
     draft: tournament.status === "draft",
     ...(lockNotice && { lockNotice }),
-    rows: [
-      {
-        label: "Nombre y club",
-        value: tournament.name,
-        detail: tournament.clubName,
-        editName: "nombre y club",
-        edit: rowEdit(
-          actions.editDetails,
-          editTournamentDetailsPath(tournament.slug),
-          locked
-        ),
-      },
-      {
-        label: "Puntuación",
-        value: summary?.sets ?? TOURNAMENT_FAILURES.scoringUnreadable,
-        ...(summary && { detail: summary.targets }),
-        editName: "puntuación",
-        edit: rowEdit(
-          actions.editScoring,
-          editTournamentScoringPath(tournament.slug),
-          locked
-        ),
-      },
-    ],
   };
+}
+
+/**
+ * The editable rows of the configuration screen, by the refined button
+ * rule (./editable-row.ts): a whole-tournament lock is one notice and no
+ * "Editar"; a row limit disables that row's "Editar" with its reason.
+ * Pure: the record and the user's permissions.
+ */
+export function tournamentSettingsRows(
+  panel: Panel | undefined,
+  tournament: TournamentAdminRecord
+): EditableRowModel[] {
+  const actions = actionsFor(panel, tournament);
+  const locked = tournamentLock(tournament) !== undefined;
+  const summary = tournament.scoring && scoringSummary(tournament.scoring);
+  return [
+    {
+      label: "Nombre y club",
+      value: tournament.name,
+      detail: tournament.clubName,
+      editName: "nombre y club",
+      edit: rowEdit(
+        actions.editDetails,
+        editTournamentDetailsPath(tournament.slug),
+        locked
+      ),
+    },
+    {
+      label: "Puntuación",
+      value: summary?.sets ?? TOURNAMENT_FAILURES.scoringUnreadable,
+      ...(summary && { detail: summary.targets }),
+      editName: "puntuación",
+      edit: rowEdit(
+        actions.editScoring,
+        editTournamentScoringPath(tournament.slug),
+        locked
+      ),
+    },
+  ];
 }
 
 /** "1 asignado", "3 asignados", "Ninguno asignado". */
@@ -567,7 +580,7 @@ export function operatorsCountLabel(count: number): string {
 }
 
 /** The "Operadores" row for the panel user, or `undefined` for an operator. */
-function operatorsRow(
+export function operatorsRow(
   panel: Panel | undefined,
   tournament: TournamentAdminRecord
 ): OperatorsRow | undefined {
@@ -630,9 +643,10 @@ export async function loadTournament(
 }
 
 /**
- * A tournament's screen, a summary: name, club, status and scoring, then
- * one row per category with its pair count, linking to the category's page,
- * and the "Partidos" row with two counts, linking to the matches page.
+ * A tournament's screen, a summary: name, status and address (with the
+ * admin's "Configurar" link), then one row per category with its pair
+ * count, linking to the category's page, the "Partidos" row with two
+ * counts, linking to the matches page, and the step forward for the bar.
  */
 export async function tournamentPage(
   options: TournamentPageOptions
@@ -661,22 +675,26 @@ export async function tournamentPage(
     logFailure(options.log ?? defaultLog, "screen (reading pairs)", error);
     return { kind: "render", status: 503, view: { failure: "load" } };
   }
-  const operators = operatorsRow(panel, tournament);
+  // From the counts already read: the bar adds no read.
+  const bar = forwardAction(panel, tournament, {
+    pairs: counts.reduce((sum, row) => sum + row.count, 0),
+    matches: matchCounts.total,
+  });
+  const settings = permissionFor(panel, { type: "edit-tournament-details" });
+  const settingsVisible = settings.allowed || settings.kind !== "never";
 
   return {
     kind: "render",
     status: 200,
     view: {
       tournament,
-      screen: tournamentScreen(tournament, actionsFor(panel, tournament)),
+      screen: tournamentScreen(tournament),
       categories: categoriesSummary(tournament.slug, categories, counts),
       matches: matchesSummary(tournament.slug, matchCounts),
-      // From the counts already read: the actions add no read.
-      lifecycle: lifecycleActions(panel, tournament, {
-        pairs: counts.reduce((sum, row) => sum + row.count, 0),
-        matches: matchCounts.total,
+      ...(bar && { bar }),
+      ...(settingsVisible && {
+        settingsHref: tournamentSettingsPath(tournament.slug),
       }),
-      ...(operators && { operators }),
       notice: noticeOf(new URL(options.request.url).searchParams),
     },
   };
@@ -1019,6 +1037,7 @@ export const TOURNAMENT_ROUTE_HANDLERS = {
   "/admin/torneos/[slug]/terminar": finishTournamentPage,
   "/admin/torneos/[slug]/volver-a-borrador": returnToDraftPage,
   "/admin/torneos/[slug]/operadores": tournamentOperatorsPage,
+  "/admin/torneos/[slug]/configuracion": tournamentSettingsPage,
   "/admin/torneos/[slug]/[category]": tournamentCategoryPage,
   "/admin/torneos/[slug]/parejas/nueva": newPairPage,
   "/admin/torneos/[slug]/parejas/[pair]": editPairPage,

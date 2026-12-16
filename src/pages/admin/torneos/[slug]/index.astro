@@ -2,7 +2,7 @@
 import AdminLayout from "@/components/admin/AdminLayout.astro";
 import Alert from "@/components/admin/Alert.astro";
 import Button from "@/components/admin/Button.astro";
-import EditableRow from "@/components/admin/EditableRow.astro";
+import GearIcon from "@/components/admin/GearIcon.astro";
 import LinkRow from "@/components/admin/LinkRow.astro";
 import ListSection from "@/components/admin/ListSection.astro";
 import LifecycleBar from "@/components/admin/tournaments/LifecycleBar.astro";
@@ -18,19 +18,17 @@ import {
 
 // A tournament's screen. Rendered on demand behind src/middleware.ts; the
 // handler asks the permission helper who may see it and builds the view
-// model. One layout rule: the header (name, status badge, public address),
-// then sections of one width, each an `h2` with a list card under it
-// (`ListSection`): "Parejas" (issue 22: one row per category with its pair
-// count, a link to the category's page), "Partidos" (issue 23: the counts,
-// a link to the matches page) and "Configuración": the editable rows by
-// the refined button rule (src/server/admin/editable-row.ts), the admin's
-// "Operadores" row (issue 26: the count, a link to the operators screen)
-// and, last and quiet, a step back such as "Pasar a borrador" (issue 25).
-// The step forward (start, finish) is the screen's only filled button, in
-// a bar fixed to the bottom (`LifecycleBar`), each a link to its
-// confirmation page; a disabled one is a focusable `aria-disabled`
-// button (it does nothing) tied to its visible reason. An operator gets no
-// bar and no "Operadores" row, so no hole either. No JavaScript.
+// model. One layout rule: the header (name, status badge, public address,
+// and for the admin a quiet "Configurar" link to the configuration
+// screen), then sections of one width, each an `h2` with a list card under
+// it (`ListSection`): "Parejas" (issue 22: one row per category with its
+// pair count, a link to the category's page) and "Partidos" (issue 23: the
+// counts, a link to the matches page). The step forward (start, finish;
+// issue 25) is the screen's only filled button, in a bar fixed to the
+// bottom (`LifecycleBar`), a link to its confirmation page; a disabled one
+// is a focusable `aria-disabled` button (it does nothing) tied to its
+// visible reason. An operator gets no bar and no "Configurar". No
+// JavaScript.
 export const prerender = false;
 
 const slug = Astro.params.slug ?? "";
@@ -103,6 +101,15 @@ const NOTICES: Record<
             status={result.view.screen.status}
             label={result.view.screen.statusLabel}
           />
+          {result.view.settingsHref && (
+            <a
+              href={result.view.settingsHref}
+              class="text-foreground/75 hover:text-foreground -mx-2 inline-flex min-h-11 min-w-11 items-center gap-2 px-2 text-base no-underline underline-offset-4 hover:underline focus-visible:underline"
+            >
+              <GearIcon />
+              Configurar
+            </a>
+          )}
         </div>
         <p class="text-foreground/75 mt-1 text-base break-all">
           {result.view.screen.publicPath}
@@ -150,55 +157,7 @@ const NOTICES: Record<
         />
       </ListSection>
 
-      <ListSection id="configuracion" title="Configuración">
-        {result.view.screen.rows.map(row => (
-          <EditableRow row={row} />
-        ))}
-        {result.view.operators && (
-          <LinkRow
-            href={result.view.operators.href}
-            label="Operadores"
-            value={result.view.operators.countLabel}
-          />
-        )}
-        {result.view.lifecycle.secondary.map(action => (
-          <li class="px-4 py-3">
-            {action.state.state === "enabled" ? (
-              <a
-                href={action.href}
-                class="text-accent inline-flex min-h-11 items-center text-lg font-semibold underline underline-offset-4"
-              >
-                {action.label}
-              </a>
-            ) : (
-              <button
-                type="button"
-                aria-disabled="true"
-                aria-describedby={`accion-${action.transition}-razon`}
-                class="text-foreground/50 inline-flex min-h-11 cursor-not-allowed items-center text-lg font-semibold"
-              >
-                {action.label}
-              </button>
-            )}
-            <p
-              id={
-                action.state.state === "disabled"
-                  ? `accion-${action.transition}-razon`
-                  : undefined
-              }
-              class="text-foreground/75 text-base"
-            >
-              {action.state.state === "disabled"
-                ? action.state.reason
-                : action.hint}
-            </p>
-          </li>
-        ))}
-      </ListSection>
-
-      {result.view.lifecycle.primary && (
-        <LifecycleBar slot="bar" action={result.view.lifecycle.primary} />
-      )}
+      {result.view.bar && <LifecycleBar slot="bar" action={result.view.bar} />}
     </AdminLayout>
   )
 }

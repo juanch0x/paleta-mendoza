@@ -82,6 +82,7 @@ const ADMIN_ONLY_ROUTES = [
   "/admin/torneos/[slug]/terminar",
   "/admin/torneos/[slug]/volver-a-borrador",
   "/admin/torneos/[slug]/operadores",
+  "/admin/torneos/[slug]/configuracion",
 ];
 
 const OPERATOR_ID = "u2";
@@ -265,6 +266,7 @@ describe("tournament routes", () => {
         "/admin/torneos/[slug]/terminar",
         "/admin/torneos/[slug]/volver-a-borrador",
         "/admin/torneos/[slug]/operadores",
+        "/admin/torneos/[slug]/configuracion",
       ])
     );
   });

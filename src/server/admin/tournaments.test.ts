@@ -29,6 +29,7 @@ import {
   type TournamentPageOptions,
 } from "./tournaments";
 import type { LifecycleButton } from "./tournament-lifecycle";
+import { tournamentSettingsPage } from "./tournament-settings";
 import {
   OPERATOR_NOTICES,
   tournamentOperatorsPage,
@@ -96,6 +97,26 @@ function setup(
     ...overrides,
   });
   return { db, options, clubCalls, pairs, matches };
+}
+
+/** The configuration screen of `slug`, as `panel` (the admin) opens it. */
+async function settingsOf(
+  options: (
+    o: Partial<TournamentPageOptions> & { request: Request }
+  ) => TournamentPageOptions,
+  slug: string,
+  panel: Panel = admin
+) {
+  const result = await tournamentSettingsPage(
+    options({
+      panel,
+      request: get(`/admin/torneos/${slug}/configuracion`),
+      slug,
+    })
+  );
+  if (result.kind !== "render" || "failure" in result.view)
+    throw new Error("expected the configuration screen");
+  return result.view;
 }
 
 const federationFields = {
@@ -350,7 +371,7 @@ describe("newTournamentPage", () => {
 });
 
 describe("tournamentPage", () => {
-  it("shows a draft with its badge, address and both rows editable", async () => {
+  it("shows a draft with its badge, address and Configurar, and no configuration rows", async () => {
     const { options } = setup([record("borrador")]);
 
     const result = await tournamentPage(
@@ -370,23 +391,19 @@ describe("tournamentPage", () => {
       statusLabel: "Borrador",
       publicPath: "/torneos/borrador/",
       draft: true,
-      rows: [
-        {
-          label: "Nombre y club",
-          value: "Torneo borrador",
-          detail: "Regatas",
-          editName: "nombre y club",
-          edit: { kind: "link", href: "/admin/torneos/borrador/editar" },
-        },
-        {
-          label: "Puntuación",
-          value: "Mejor de 3",
-          detail: "12 · 12 · 7",
-          editName: "puntuación",
-          edit: { kind: "link", href: "/admin/torneos/borrador/puntuacion" },
-        },
-      ],
     });
+    expect(result.view.settingsHref).toBe(
+      "/admin/torneos/borrador/configuracion"
+    );
+    expect(Object.keys(result.view).sort()).toEqual([
+      "bar",
+      "categories",
+      "matches",
+      "notice",
+      "screen",
+      "settingsHref",
+      "tournament",
+    ]);
     expect(
       result.view.categories.map(c => [c.name, c.countLabel, c.href])
     ).toEqual([
@@ -397,16 +414,31 @@ describe("tournamentPage", () => {
     ]);
   });
 
+  it("shows the admin a draft's configuration with both rows editable", async () => {
+    const { options } = setup([record("borrador")]);
+
+    expect((await settingsOf(options, "borrador")).rows).toEqual([
+      {
+        label: "Nombre y club",
+        value: "Torneo borrador",
+        detail: "Regatas",
+        editName: "nombre y club",
+        edit: { kind: "link", href: "/admin/torneos/borrador/editar" },
+      },
+      {
+        label: "Puntuación",
+        value: "Mejor de 3",
+        detail: "12 · 12 · 7",
+        editName: "puntuación",
+        edit: { kind: "link", href: "/admin/torneos/borrador/puntuacion" },
+      },
+    ]);
+  });
+
   it("keeps the scoring row editable in a draft with results (its page warns)", async () => {
     const { options } = setup([record("t", { hasResults: true })]);
 
-    const result = await tournamentPage(
-      options({ request: get("/admin/torneos/t"), slug: "t" })
-    );
-
-    if (result.kind !== "render" || "failure" in result.view)
-      throw new Error("expected the screen");
-    expect(result.view.screen.rows[1].edit).toEqual({
+    expect((await settingsOf(options, "t")).rows[1].edit).toEqual({
       kind: "link",
       href: "/admin/torneos/t/puntuacion",
     });
@@ -419,14 +451,10 @@ describe("tournamentPage", () => {
     async (overrides, reason) => {
       const { options } = setup([record("t", overrides)]);
 
-      const result = await tournamentPage(
-        options({ request: get("/admin/torneos/t"), slug: "t" })
-      );
+      const view = await settingsOf(options, "t");
 
-      if (result.kind !== "render" || "failure" in result.view)
-        throw new Error("expected the screen");
-      expect(result.view.screen.lockNotice).toBeUndefined();
-      expect(result.view.screen.rows.map(row => row.edit)).toEqual([
+      expect(view.lockNotice).toBeUndefined();
+      expect(view.rows.map(row => row.edit)).toEqual([
         { kind: "link", href: "/admin/torneos/t/editar" },
         { kind: "disabled", reason },
       ]);
@@ -447,27 +475,29 @@ describe("tournamentPage", () => {
       draft: false,
       lockNotice: "Este torneo terminó. Por ahora no se puede editar.",
     });
-    expect(result.view.screen.rows.map(row => row.edit)).toEqual([
+    // The categories stay visible: their pages show the pairs, read only.
+    expect(result.view.categories).toHaveLength(4);
+    // The configuration stays open, read only: the same notice, no Editar.
+    const settings = await settingsOf(options, "viejo");
+    expect(settings.lockNotice).toBe(
+      "Este torneo terminó. Por ahora no se puede editar."
+    );
+    expect(settings.rows.map(row => row.edit)).toEqual([
       { kind: "none" },
       { kind: "none" },
     ]);
-    // The categories stay visible: their pages show the pairs, read only.
-    expect(result.view.categories).toHaveLength(4);
+    expect(settings.quiet).toEqual([]);
   });
 
   it("says when the stored scoring cannot be read", async () => {
     const { options } = setup([record("t", { scoring: undefined })]);
 
-    const result = await tournamentPage(
-      options({ request: get("/admin/torneos/t"), slug: "t" })
-    );
+    const { rows } = await settingsOf(options, "t");
 
-    if (result.kind !== "render" || "failure" in result.view)
-      throw new Error("expected the screen");
-    expect(result.view.screen.rows[1]).toMatchObject({
+    expect(rows[1]).toMatchObject({
       value: TOURNAMENT_FAILURES.scoringUnreadable,
     });
-    expect(result.view.screen.rows[1]).not.toHaveProperty("detail");
+    expect(rows[1]).not.toHaveProperty("detail");
   });
 
   it("answers 404 for an unknown slug", async () => {
@@ -994,15 +1024,12 @@ describe("the status changes: the bottom bar and the quiet row", () => {
   it("offers Empezar on a draft with pairs and matches", async () => {
     const view = await screenOf(record("t"), ready);
 
-    expect(view.lifecycle).toEqual({
-      primary: {
-        transition: "start",
-        label: "Empezar torneo",
-        hint: "El torneo se ve en el sitio y la puntuación queda fija.",
-        href: "/admin/torneos/t/empezar",
-        state: { state: "enabled" },
-      },
-      secondary: [],
+    expect(view.bar).toEqual({
+      transition: "start",
+      label: "Empezar torneo",
+      hint: "El torneo se ve en el sitio y la puntuación queda fija.",
+      href: "/admin/torneos/t/empezar",
+      state: { state: "enabled" },
     });
   });
 
@@ -1014,15 +1041,14 @@ describe("the status changes: the bottom bar and the quiet row", () => {
     async (_, fixture, reason) => {
       const view = await screenOf(record("t"), fixture);
 
-      expect(view.lifecycle).toMatchObject({
-        primary: { state: { state: "disabled", reason } },
-        secondary: [],
-      });
+      expect(view.bar).toMatchObject({ state: { state: "disabled", reason } });
     }
   );
 
-  it("puts Terminar in the bar and Pasar a borrador as a quiet row on a tournament in progress", async () => {
-    const view = await screenOf(record("t", { status: "in_progress" }), ready);
+  it("puts Terminar in the bar and Pasar a borrador as a quiet row of the configuration on a tournament in progress", async () => {
+    const stored = record("t", { status: "in_progress" });
+    const view = await screenOf(stored, ready);
+    const settings = await settingsOf(setup([stored], ready).options, "t");
     const shown = (action: LifecycleButton) => [
       action.label,
       action.hint,
@@ -1030,13 +1056,13 @@ describe("the status changes: the bottom bar and the quiet row", () => {
       action.state,
     ];
 
-    expect(view.lifecycle.primary && shown(view.lifecycle.primary)).toEqual([
+    expect(view.bar && shown(view.bar)).toEqual([
       "Terminar torneo",
       "Queda cerrado y sus resultados cuentan para las estadísticas.",
       "/admin/torneos/t/terminar",
       { state: "enabled" },
     ]);
-    expect(view.lifecycle.secondary.map(shown)).toEqual([
+    expect(settings.quiet.map(shown)).toEqual([
       [
         "Pasar a borrador",
         "Deja de verse en el sitio. Los resultados se guardan.",
@@ -1047,9 +1073,11 @@ describe("the status changes: the bottom bar and the quiet row", () => {
   });
 
   it("has no bar and no quiet row on a finished tournament: nothing reopens it", async () => {
-    const view = await screenOf(record("t", { status: "finished" }), ready);
+    const stored = record("t", { status: "finished" });
+    const view = await screenOf(stored, ready);
 
-    expect(view.lifecycle).toEqual({ secondary: [] });
+    expect(view.bar).toBeUndefined();
+    expect((await settingsOf(setup([stored]).options, "t")).quiet).toEqual([]);
   });
 
   it.each([
@@ -1068,55 +1096,108 @@ describe("the status changes: the bottom bar and the quiet row", () => {
   });
 });
 
-describe("the tournament screen's Configuración and bar by status and role", () => {
+describe("the tournament and configuration screens by status and role", () => {
   const ready = {
     pairs: [storedPair(10, "ana-diaz", "beto-paz")],
     matches: [storedMatch(1)],
   };
-  const screenAs = async (panel: Panel, stored: TournamentAdminRecord) => {
+  /** Both screens of `stored`, as `panel`, and the account reads they made. */
+  const screensAs = async (panel: Panel, stored: TournamentAdminRecord) => {
     const { options } = setup([stored], ready);
     const directoryReads: string[] = [];
-    const result = await tournamentPage(
+    const as = (path: string) =>
       options({
         panel,
-        request: get("/admin/torneos/t"),
+        request: get(path),
         slug: "t",
         operators: async () => {
           directoryReads.push("operators");
           return { list: async () => [] };
         },
-      })
-    );
-    if (result.kind !== "render" || "failure" in result.view)
+      });
+    const screen = await tournamentPage(as("/admin/torneos/t"));
+    if (screen.kind !== "render" || "failure" in screen.view)
       throw new Error("expected the screen");
-    return { view: result.view, directoryReads };
+    const settings = await tournamentSettingsPage(
+      as("/admin/torneos/t/configuracion")
+    );
+    return { view: screen.view, settings, directoryReads };
+  };
+  const settingsView = (
+    settings: Awaited<ReturnType<typeof tournamentSettingsPage>>
+  ) => {
+    if (settings.kind !== "render" || "failure" in settings.view)
+      throw new Error("expected the configuration screen");
+    return settings.view;
   };
 
   it.each([
-    ["admin", "draft", "Empezar torneo", []],
-    ["admin", "in_progress", "Terminar torneo", ["Pasar a borrador"]],
-    ["admin", "finished", undefined, []],
-    ["assigned operator", "draft", undefined, []],
-    ["assigned operator", "in_progress", undefined, []],
+    ["draft", "Empezar torneo", []],
+    ["in_progress", "Terminar torneo", ["Pasar a borrador"]],
+    ["finished", undefined, []],
   ] as const)(
-    "as the %s in %s, the bar shows %s and the quiet rows %o",
-    async (who, status, bar, quiet) => {
-      const { view } = await screenAs(
-        who === "admin" ? admin : operator,
+    "as the admin in %s, the bar shows %s and the configuration's quiet rows %o",
+    async (status, bar, quiet) => {
+      const { view, settings } = await screensAs(
+        admin,
         record("t", { status, operatorIds: ["u2"] })
       );
 
-      expect(view.lifecycle.primary?.label).toBe(bar);
-      expect(view.lifecycle.secondary.map(action => action.label)).toEqual(
+      expect(view.bar?.label).toBe(bar);
+      expect(view.settingsHref).toBe("/admin/torneos/t/configuracion");
+      expect(settingsView(settings).quiet.map(action => action.label)).toEqual(
         quiet
       );
     }
   );
 
-  it("shows the name as the value of 'Nombre y club', with the club under it", async () => {
-    const { view } = await screenAs(admin, record("t", { name: "Apertura" }));
+  it.each(["draft", "in_progress"] as const)(
+    "as an assigned operator in %s: no bar, no Configurar, and 403 on the configuration before any read",
+    async status => {
+      const { db, options } = setup([
+        record("t", { status, operatorIds: ["u2"] }),
+      ]);
 
-    expect(view.screen.rows[0]).toMatchObject({
+      const screen = await tournamentPage(
+        options({
+          panel: operator,
+          request: get("/admin/torneos/t"),
+          slug: "t",
+        })
+      );
+      if (screen.kind !== "render" || "failure" in screen.view)
+        throw new Error("expected the screen");
+      expect(screen.view.bar).toBeUndefined();
+      expect(screen.view.settingsHref).toBeUndefined();
+
+      db.calls.length = 0;
+      await expect(
+        tournamentSettingsPage(
+          options({
+            panel: operator,
+            request: get("/admin/torneos/t/configuracion"),
+            slug: "t",
+          })
+        )
+      ).resolves.toEqual({ kind: "forbidden" });
+      expect(db.calls).toEqual([]);
+    }
+  );
+
+  it("answers 404 to the admin for a configuration of a tournament that does not exist", async () => {
+    const { options } = setup([]);
+
+    await expect(
+      tournamentSettingsPage(
+        options({ request: get("/admin/torneos/x/configuracion"), slug: "x" })
+      )
+    ).resolves.toEqual({ kind: "not-found" });
+  });
+
+  it("shows the name as the value of 'Nombre y club', with the club under it", async () => {
+    const { options } = setup([record("t", { name: "Apertura" })]);
+
+    expect((await settingsOf(options, "t")).rows[0]).toMatchObject({
       label: "Nombre y club",
       value: "Apertura",
       detail: "Regatas",
@@ -1131,12 +1212,12 @@ describe("the tournament screen's Configuración and bar by status and role", ()
   ])(
     "gives the admin an Operadores row counting %o, from the tournament read alone",
     async (operatorIds, countLabel) => {
-      const { view, directoryReads } = await screenAs(
+      const { settings, directoryReads } = await screensAs(
         admin,
         record("t", { operatorIds })
       );
 
-      expect(view.operators).toEqual({
+      expect(settingsView(settings).operators).toEqual({
         countLabel,
         href: "/admin/torneos/t/operadores",
       });
@@ -1146,21 +1227,14 @@ describe("the tournament screen's Configuración and bar by status and role", ()
   );
 
   it("keeps the Operadores row of a finished tournament, without a link", async () => {
-    const { view } = await screenAs(
+    const { settings } = await screensAs(
       admin,
       record("t", { status: "finished", operatorIds: ["op-ana"] })
     );
 
-    expect(view.operators).toEqual({ countLabel: "1 asignado" });
-  });
-
-  it("gives an operator no Operadores row", async () => {
-    const { view } = await screenAs(
-      operator,
-      record("t", { status: "in_progress", operatorIds: ["u2"] })
-    );
-
-    expect(view.operators).toBeUndefined();
+    expect(settingsView(settings).operators).toEqual({
+      countLabel: "1 asignado",
+    });
   });
 });
 
@@ -1318,7 +1392,7 @@ describe("the tournament pages as an operator (issue 26)", () => {
   });
 
   describe("the tournament screen", () => {
-    it("shows an assigned operator the screen with no bar, no Operadores row and no edit of name, club or scoring", async () => {
+    it("shows an assigned operator the screen with no bar, no Configurar and no configuration rows", async () => {
       const { options } = setup([
         record("t", { status: "in_progress", operatorIds: ["u2"] }),
       ]);
@@ -1338,12 +1412,9 @@ describe("the tournament pages as an operator (issue 26)", () => {
 
       if (result.kind !== "render" || "failure" in result.view)
         throw new Error("expected the screen");
-      expect(result.view.lifecycle).toEqual({ secondary: [] });
-      expect(result.view.operators).toBeUndefined();
-      expect(result.view.screen.rows.map(row => row.edit)).toEqual([
-        { kind: "none" },
-        { kind: "none" },
-      ]);
+      expect(result.view.bar).toBeUndefined();
+      expect(result.view.settingsHref).toBeUndefined();
+      expect(result.view.screen).not.toHaveProperty("rows");
       // The accounts are the admin's to read.
       expect(accounts).toEqual([]);
     });
@@ -1784,17 +1855,14 @@ describe("assigning operators (issue 26)", () => {
     expect(result.view.notice).toBeUndefined();
   });
 
-  it("counts a deactivated and an unknown assignee on the tournament screen, and lists them on the operators screen", async () => {
+  it("counts a deactivated and an unknown assignee on the configuration screen, and lists them on the operators screen", async () => {
     const { options } = setup([
       record("t", { operatorIds: ["op-ana", "op-caro", "borrada"] }),
     ]);
 
-    const tournament = await tournamentPage(
-      options({ request: get("/admin/torneos/t"), slug: "t" })
+    expect((await settingsOf(options, "t")).operators?.countLabel).toBe(
+      "3 asignados"
     );
-    if (tournament.kind !== "render" || "failure" in tournament.view)
-      throw new Error("expected the screen");
-    expect(tournament.view.operators?.countLabel).toBe("3 asignados");
 
     expect((await screen(options)).operators).toMatchObject({
       assigned: [

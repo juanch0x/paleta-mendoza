@@ -50,8 +50,9 @@ import {
 // <expected>` and the rule it needs), so a stale screen cannot apply it
 // twice, and a refused write is explained by checking again. Nothing ever
 // leaves `finished` in phase 4 (issue 30 edits finished tournaments). The
-// tournament screen links here (`lifecycleActions`): the step forward from
-// a bar fixed to the bottom of the screen, a step back as a quiet row.
+// tournament screen links here from a bar fixed to the bottom of the
+// screen (`forwardAction`); its configuration screen, for a step back, from
+// a quiet row (`backwardActions`).
 
 /** A status change of a tournament. */
 export type Transition = "start" | "finish" | "return-to-draft";
@@ -173,62 +174,62 @@ const FROM: Record<TournamentAdminRecord["status"], readonly Transition[]> = {
   finished: [],
 };
 
-/**
- * The transitions that leave the tournament's status, by the button rule.
- * Empty when there is none or the role can never use them (an operator).
- * Pure.
- */
-export function lifecycleBlock(
-  panel: Panel | undefined,
-  tournament: TournamentAdminRecord,
-  fixture: FixtureFacts
-): LifecycleButton[] {
-  return FROM[tournament.status].flatMap(transition => {
-    const state = buttonState(
-      permissionFor(panel, ACTION[transition], tournament, undefined, fixture)
-    );
-    if (state.state === "hidden") return [];
-    const texts = LIFECYCLE_TEXTS[transition];
-    return [
-      {
-        transition,
-        label: texts.label,
-        hint: texts.hint,
-        href: lifecyclePath(tournament.slug, transition),
-        state,
-      },
-    ];
-  });
-}
-
 /** The transitions that go back a step: never the screen's main action. */
 const BACKWARD: readonly Transition[] = ["return-to-draft"];
 
 /**
- * The status changes as the tournament screen places them. `primary`: the
- * step forward (start a draft, finish one in progress), the screen's only
- * filled button, in the bar at the bottom; none when nothing leaves the
- * status or the role can never change it (an operator), and then there is
- * no bar. `secondary`: a step back (to draft), a quiet row at the end of
- * the settings.
+ * The buttons of the given transitions out of the tournament's status, by
+ * the button rule; hidden ones (an operator) are left out. Pure.
  */
-export type LifecycleActions = {
-  primary?: LifecycleButton;
-  secondary: LifecycleButton[];
-};
+function buttonsFor(
+  panel: Panel | undefined,
+  tournament: TournamentAdminRecord,
+  forward: boolean,
+  fixture?: FixtureFacts
+): LifecycleButton[] {
+  return FROM[tournament.status]
+    .filter(transition => BACKWARD.includes(transition) !== forward)
+    .flatMap(transition => {
+      const state = buttonState(
+        permissionFor(panel, ACTION[transition], tournament, undefined, fixture)
+      );
+      if (state.state === "hidden") return [];
+      const texts = LIFECYCLE_TEXTS[transition];
+      return [
+        {
+          transition,
+          label: texts.label,
+          hint: texts.hint,
+          href: lifecyclePath(tournament.slug, transition),
+          state,
+        },
+      ];
+    });
+}
 
-/** Splits the screen's status changes into the bar's and the quiet ones. Pure. */
-export function lifecycleActions(
+/**
+ * The step forward (start a draft, finish one in progress): the tournament
+ * screen's only filled button, in the bar at the bottom. None when nothing
+ * leaves the status or the role can never change it (an operator), and
+ * then there is no bar. Starting needs the fixture's counts. Pure.
+ */
+export function forwardAction(
   panel: Panel | undefined,
   tournament: TournamentAdminRecord,
   fixture: FixtureFacts
-): LifecycleActions {
-  const buttons = lifecycleBlock(panel, tournament, fixture);
-  const primary = buttons.find(button => !BACKWARD.includes(button.transition));
-  return {
-    ...(primary && { primary }),
-    secondary: buttons.filter(button => BACKWARD.includes(button.transition)),
-  };
+): LifecycleButton | undefined {
+  return buttonsFor(panel, tournament, true, fixture)[0];
+}
+
+/**
+ * A step back (to draft): a quiet row at the end of the configuration
+ * screen. Needs no count. Pure.
+ */
+export function backwardActions(
+  panel: Panel | undefined,
+  tournament: TournamentAdminRecord
+): LifecycleButton[] {
+  return buttonsFor(panel, tournament, false);
 }
 
 // ---------------------------------------------------------------- page

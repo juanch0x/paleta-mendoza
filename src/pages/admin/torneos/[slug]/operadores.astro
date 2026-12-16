@@ -14,14 +14,15 @@ import {
   tournamentOperatorsPath,
 } from "@/server/admin/tournament-operators";
 import { tournamentRoute } from "@/server/admin/tournament-route";
+import { tournamentSettingsPath } from "@/server/admin/tournament-settings";
 import {
   TOURNAMENT_FAILURES,
   TOURNAMENTS_PATH,
-  tournamentPath,
 } from "@/server/admin/tournaments";
 
-// A tournament's operators (issue 26), on their own screen: the tournament
-// screen's "Operadores" row links here. "Asignados": each one by name with
+// A tournament's operators (issue 26), on their own screen: the
+// configuration screen's "Operadores" row links here, and the back link
+// goes there. "Asignados": each one by name with
 // "Quitar"; "Asignar otro": the active operators not yet assigned, in a
 // select; then where to create or reactivate an account. Plain forms that
 // post here (no JavaScript); the handler asks the permission helper first
@@ -50,10 +51,8 @@ const lists =
   title="Operadores del torneo"
   backHref={result.kind === "not-found"
     ? TOURNAMENTS_PATH
-    : tournamentPath(slug)}
-  backLabel={result.kind === "not-found"
-    ? "Torneos"
-    : (view?.tournamentName ?? "Torneo")}
+    : tournamentSettingsPath(slug)}
+  backLabel={result.kind === "not-found" ? "Torneos" : "Configuración"}
 >
   <h1 slot="heading" class="text-3xl font-semibold">Operadores</h1>
   {

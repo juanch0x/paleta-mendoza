@@ -20,7 +20,7 @@ import {
 
 // The operators of a tournament (issue 26; spec, "Assignment"). The admin
 // assigns and removes them on the tournament's own operators screen,
-// `/admin/torneos/<slug>/operadores` (the tournament screen only links
+// `/admin/torneos/<slug>/operadores` (the configuration screen only links
 // there, with the count): the assigned ones by name, each with "Quitar",
 // and "Asignar otro" with a select of the active operators not yet
 // assigned. Both are plain forms that post to the same address (no
@@ -161,7 +161,6 @@ async function readAccounts(
 /** What the operators screen draws. */
 export type OperatorsScreenView =
   | {
-      /** The tournament's name, for the back link. */
       tournamentName: string;
       operators: OperatorsBlock;
       /** The confirmation after an assignment or a removal. */
