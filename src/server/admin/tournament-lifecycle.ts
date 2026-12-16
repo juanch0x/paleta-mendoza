@@ -50,8 +50,8 @@ import {
 // <expected>` and the rule it needs), so a stale screen cannot apply it
 // twice, and a refused write is explained by checking again. Nothing ever
 // leaves `finished` in phase 4 (issue 30 edits finished tournaments). The
-// "Acciones del torneo" block on the tournament screen links here
-// (`lifecycleBlock`).
+// tournament screen links here (`lifecycleActions`): the step forward from
+// a bar fixed to the bottom of the screen, a step back as a quiet row.
 
 /** A status change of a tournament. */
 export type Transition = "start" | "finish" | "return-to-draft";
@@ -128,7 +128,7 @@ export const LIFECYCLE_TEXTS: Record<
   },
   finish: {
     label: "Terminar torneo",
-    hint: "Necesita todos los resultados y una final en cada categoría.",
+    hint: "Queda cerrado y sus resultados cuentan para las estadísticas.",
     question: "¿Terminar el torneo?",
     effects: [
       "El torneo queda terminado y ya no se puede editar.",
@@ -155,7 +155,7 @@ export const LIFECYCLE_TEXTS: Record<
 
 // ---------------------------------------------------------------- screen
 
-/** One button of the "Acciones del torneo" block. */
+/** One status change the tournament screen offers. */
 export type LifecycleButton = {
   transition: Transition;
   label: string;
@@ -174,10 +174,9 @@ const FROM: Record<TournamentAdminRecord["status"], readonly Transition[]> = {
 };
 
 /**
- * The "Acciones del torneo" block: the transitions that leave the
- * tournament's status, by the button rule. Empty when there is none or the
- * role can never use them (an operator): the screen then draws no block at
- * all, so it leaves no hole. Pure.
+ * The transitions that leave the tournament's status, by the button rule.
+ * Empty when there is none or the role can never use them (an operator).
+ * Pure.
  */
 export function lifecycleBlock(
   panel: Panel | undefined,
@@ -200,6 +199,36 @@ export function lifecycleBlock(
       },
     ];
   });
+}
+
+/** The transitions that go back a step: never the screen's main action. */
+const BACKWARD: readonly Transition[] = ["return-to-draft"];
+
+/**
+ * The status changes as the tournament screen places them. `primary`: the
+ * step forward (start a draft, finish one in progress), the screen's only
+ * filled button, in the bar at the bottom; none when nothing leaves the
+ * status or the role can never change it (an operator), and then there is
+ * no bar. `secondary`: a step back (to draft), a quiet row at the end of
+ * the settings.
+ */
+export type LifecycleActions = {
+  primary?: LifecycleButton;
+  secondary: LifecycleButton[];
+};
+
+/** Splits the screen's status changes into the bar's and the quiet ones. Pure. */
+export function lifecycleActions(
+  panel: Panel | undefined,
+  tournament: TournamentAdminRecord,
+  fixture: FixtureFacts
+): LifecycleActions {
+  const buttons = lifecycleBlock(panel, tournament, fixture);
+  const primary = buttons.find(button => !BACKWARD.includes(button.transition));
+  return {
+    ...(primary && { primary }),
+    secondary: buttons.filter(button => BACKWARD.includes(button.transition)),
+  };
 }
 
 // ---------------------------------------------------------------- page

@@ -57,16 +57,14 @@ import {
 import { matchResultPage } from "./match-result";
 import {
   finishTournamentPage,
-  lifecycleBlock,
+  lifecycleActions,
   returnToDraftPage,
   startTournamentPage,
-  type LifecycleButton,
+  type LifecycleActions,
 } from "./tournament-lifecycle";
 import {
-  operatorsBlock,
   tournamentOperatorsPage,
-  type OperatorNotice,
-  type OperatorsBlock,
+  tournamentOperatorsPath,
 } from "./tournament-operators";
 import type { OperatorAccountSummary } from "../../domain/tournament-operators";
 
@@ -152,8 +150,9 @@ export type TournamentPageOptions = {
   matches: MatchAdminRepository;
   /**
    * The operator accounts (issue 26), loaded only when a page needs them
-   * (the admin's tournament screen and the assignment endpoint), since
-   * they load Better Auth; `undefined` while the login is not configured.
+   * (the admin's operators screen of a tournament and its assignment
+   * forms), since they load Better Auth; `undefined` while the login is
+   * not configured.
    */
   operators?: () => Promise<OperatorDirectory | undefined>;
   /** Today in Mendoza (`YYYY-MM-DD`); tests fix it, else the clock's. */
@@ -442,21 +441,28 @@ export type TournamentView =
       /** The "Partidos" row: the counts, a link to the matches page (issue 23). */
       matches: MatchesSummaryRow;
       /**
-       * The "Acciones del torneo" block (issue 25): the status changes the
-       * user may make now or, disabled with the reason, could make. Empty
-       * means no block at all.
+       * The status changes (issue 25) the user may make now or, disabled
+       * with the reason, could make: the step forward in the bottom bar, a
+       * step back as a quiet row. None for an operator.
        */
-      lifecycle: LifecycleButton[];
+      lifecycle: LifecycleActions;
       /**
-       * The operators part of "Acciones del torneo" (issue 26): only for
-       * whoever may assign them (the admin) in a tournament that is not
-       * finished; `undefined` draws nothing.
+       * The "Operadores" row of "Configuración" (issue 26): only for whoever
+       * may assign them (the admin); `undefined` draws nothing.
        */
-      operators?: OperatorsBlock;
+      operators?: OperatorsRow;
       /** The confirmation after a create, a save or a status change. */
       notice?: TournamentNotice;
     }
   | { failure: "load" };
+
+/**
+ * The "Operadores" row: how many are assigned, from the ids the tournament
+ * read already brings (no read of the accounts), and a link to the
+ * operators screen. No link once the tournament is finished: its lock
+ * notice says nothing can change.
+ */
+export type OperatorsRow = { countLabel: string; href?: string };
 
 export type TournamentNotice =
   | "created"
@@ -465,8 +471,7 @@ export type TournamentNotice =
   | "scoring-cleared"
   | "started"
   | "finished"
-  | "returned"
-  | OperatorNotice;
+  | "returned";
 
 /** The screen's query keys, each the notice it asks for. */
 const NOTICES = {
@@ -477,14 +482,6 @@ const NOTICES = {
   empezado: "started",
   terminado: "finished",
   borrador: "returned",
-  "operador-asignado": "operator-assigned",
-  "operador-quitado": "operator-removed",
-  "operador-ya-asignado": "operator-already",
-  "operador-sin-elegir": "operator-not-chosen",
-  "operador-no-disponible": "operator-unavailable",
-  "operador-inexistente": "operator-gone",
-  "operadores-cambiaron": "operators-changed",
-  "operadores-error": "operators-failed",
 } as const satisfies Record<string, TournamentNotice>;
 
 /** The tournament screen with a notice, after a write. */
@@ -538,8 +535,9 @@ export function tournamentScreen(
     ...(lockNotice && { lockNotice }),
     rows: [
       {
-        label: "Club",
-        value: tournament.clubName,
+        label: "Nombre y club",
+        value: tournament.name,
+        detail: tournament.clubName,
         editName: "nombre y club",
         edit: rowEdit(
           actions.editDetails,
@@ -559,6 +557,31 @@ export function tournamentScreen(
         ),
       },
     ],
+  };
+}
+
+/** "1 asignado", "3 asignados", "Ninguno asignado". */
+export function operatorsCountLabel(count: number): string {
+  if (count === 0) return "Ninguno asignado";
+  return count === 1 ? "1 asignado" : `${count} asignados`;
+}
+
+/** The "Operadores" row for the panel user, or `undefined` for an operator. */
+function operatorsRow(
+  panel: Panel | undefined,
+  tournament: TournamentAdminRecord
+): OperatorsRow | undefined {
+  const permission = permissionFor(
+    panel,
+    { type: "assign-operators" },
+    tournament
+  );
+  if (!permission.allowed && permission.kind === "never") return undefined;
+  return {
+    countLabel: operatorsCountLabel(new Set(tournament.operatorIds).size),
+    ...(permission.allowed && {
+      href: tournamentOperatorsPath(tournament.slug),
+    }),
   };
 }
 
@@ -638,7 +661,7 @@ export async function tournamentPage(
     logFailure(options.log ?? defaultLog, "screen (reading pairs)", error);
     return { kind: "render", status: 503, view: { failure: "load" } };
   }
-  const operators = await operatorsBlock(options, tournament);
+  const operators = operatorsRow(panel, tournament);
 
   return {
     kind: "render",
@@ -648,8 +671,8 @@ export async function tournamentPage(
       screen: tournamentScreen(tournament, actionsFor(panel, tournament)),
       categories: categoriesSummary(tournament.slug, categories, counts),
       matches: matchesSummary(tournament.slug, matchCounts),
-      // From the counts already read: the block adds no read.
-      lifecycle: lifecycleBlock(panel, tournament, {
+      // From the counts already read: the actions add no read.
+      lifecycle: lifecycleActions(panel, tournament, {
         pairs: counts.reduce((sum, row) => sum + row.count, 0),
         matches: matchCounts.total,
       }),

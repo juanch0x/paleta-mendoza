@@ -28,6 +28,7 @@ import {
   type Panel,
   type TournamentPageOptions,
 } from "./tournaments";
+import type { LifecycleButton } from "./tournament-lifecycle";
 import {
   OPERATOR_NOTICES,
   tournamentOperatorsPage,
@@ -371,8 +372,9 @@ describe("tournamentPage", () => {
       draft: true,
       rows: [
         {
-          label: "Club",
-          value: "Regatas",
+          label: "Nombre y club",
+          value: "Torneo borrador",
+          detail: "Regatas",
           editName: "nombre y club",
           edit: { kind: "link", href: "/admin/torneos/borrador/editar" },
         },
@@ -971,7 +973,7 @@ describe("editTournamentScoringPage in a draft with results (issue 25)", () => {
   });
 });
 
-describe("the Acciones del torneo block", () => {
+describe("the status changes: the bottom bar and the quiet row", () => {
   const screenOf = async (
     tournament: TournamentAdminRecord,
     fixture: { pairs?: PairAdminEntry[]; matches?: MatchAdminEntry[] } = {}
@@ -992,15 +994,16 @@ describe("the Acciones del torneo block", () => {
   it("offers Empezar on a draft with pairs and matches", async () => {
     const view = await screenOf(record("t"), ready);
 
-    expect(view.lifecycle).toEqual([
-      {
+    expect(view.lifecycle).toEqual({
+      primary: {
         transition: "start",
         label: "Empezar torneo",
         hint: "El torneo se ve en el sitio y la puntuación queda fija.",
         href: "/admin/torneos/t/empezar",
         state: { state: "enabled" },
       },
-    ]);
+      secondary: [],
+    });
   });
 
   it.each([
@@ -1011,31 +1014,42 @@ describe("the Acciones del torneo block", () => {
     async (_, fixture, reason) => {
       const view = await screenOf(record("t"), fixture);
 
-      expect(view.lifecycle.map(action => action.state)).toEqual([
-        { state: "disabled", reason },
-      ]);
+      expect(view.lifecycle).toMatchObject({
+        primary: { state: { state: "disabled", reason } },
+        secondary: [],
+      });
     }
   );
 
-  it("offers Terminar and Pasar a borrador on a tournament in progress", async () => {
+  it("puts Terminar in the bar and Pasar a borrador as a quiet row on a tournament in progress", async () => {
     const view = await screenOf(record("t", { status: "in_progress" }), ready);
+    const shown = (action: LifecycleButton) => [
+      action.label,
+      action.hint,
+      action.href,
+      action.state,
+    ];
 
-    expect(
-      view.lifecycle.map(action => [action.label, action.href, action.state])
-    ).toEqual([
-      ["Terminar torneo", "/admin/torneos/t/terminar", { state: "enabled" }],
+    expect(view.lifecycle.primary && shown(view.lifecycle.primary)).toEqual([
+      "Terminar torneo",
+      "Queda cerrado y sus resultados cuentan para las estadísticas.",
+      "/admin/torneos/t/terminar",
+      { state: "enabled" },
+    ]);
+    expect(view.lifecycle.secondary.map(shown)).toEqual([
       [
         "Pasar a borrador",
+        "Deja de verse en el sitio. Los resultados se guardan.",
         "/admin/torneos/t/volver-a-borrador",
         { state: "enabled" },
       ],
     ]);
   });
 
-  it("has no block on a finished tournament: nothing reopens it", async () => {
+  it("has no bar and no quiet row on a finished tournament: nothing reopens it", async () => {
     const view = await screenOf(record("t", { status: "finished" }), ready);
 
-    expect(view.lifecycle).toEqual([]);
+    expect(view.lifecycle).toEqual({ secondary: [] });
   });
 
   it.each([
@@ -1051,6 +1065,102 @@ describe("the Acciones del torneo block", () => {
     );
 
     expect(result).toMatchObject({ view: { notice } });
+  });
+});
+
+describe("the tournament screen's Configuración and bar by status and role", () => {
+  const ready = {
+    pairs: [storedPair(10, "ana-diaz", "beto-paz")],
+    matches: [storedMatch(1)],
+  };
+  const screenAs = async (panel: Panel, stored: TournamentAdminRecord) => {
+    const { options } = setup([stored], ready);
+    const directoryReads: string[] = [];
+    const result = await tournamentPage(
+      options({
+        panel,
+        request: get("/admin/torneos/t"),
+        slug: "t",
+        operators: async () => {
+          directoryReads.push("operators");
+          return { list: async () => [] };
+        },
+      })
+    );
+    if (result.kind !== "render" || "failure" in result.view)
+      throw new Error("expected the screen");
+    return { view: result.view, directoryReads };
+  };
+
+  it.each([
+    ["admin", "draft", "Empezar torneo", []],
+    ["admin", "in_progress", "Terminar torneo", ["Pasar a borrador"]],
+    ["admin", "finished", undefined, []],
+    ["assigned operator", "draft", undefined, []],
+    ["assigned operator", "in_progress", undefined, []],
+  ] as const)(
+    "as the %s in %s, the bar shows %s and the quiet rows %o",
+    async (who, status, bar, quiet) => {
+      const { view } = await screenAs(
+        who === "admin" ? admin : operator,
+        record("t", { status, operatorIds: ["u2"] })
+      );
+
+      expect(view.lifecycle.primary?.label).toBe(bar);
+      expect(view.lifecycle.secondary.map(action => action.label)).toEqual(
+        quiet
+      );
+    }
+  );
+
+  it("shows the name as the value of 'Nombre y club', with the club under it", async () => {
+    const { view } = await screenAs(admin, record("t", { name: "Apertura" }));
+
+    expect(view.screen.rows[0]).toMatchObject({
+      label: "Nombre y club",
+      value: "Apertura",
+      detail: "Regatas",
+      edit: { kind: "link", href: "/admin/torneos/t/editar" },
+    });
+  });
+
+  it.each([
+    [[], "Ninguno asignado"],
+    [["op-ana"], "1 asignado"],
+    [["op-ana", "op-beto"], "2 asignados"],
+  ])(
+    "gives the admin an Operadores row counting %o, from the tournament read alone",
+    async (operatorIds, countLabel) => {
+      const { view, directoryReads } = await screenAs(
+        admin,
+        record("t", { operatorIds })
+      );
+
+      expect(view.operators).toEqual({
+        countLabel,
+        href: "/admin/torneos/t/operadores",
+      });
+      // The count needs no account: the operators screen reads them.
+      expect(directoryReads).toEqual([]);
+    }
+  );
+
+  it("keeps the Operadores row of a finished tournament, without a link", async () => {
+    const { view } = await screenAs(
+      admin,
+      record("t", { status: "finished", operatorIds: ["op-ana"] })
+    );
+
+    expect(view.operators).toEqual({ countLabel: "1 asignado" });
+  });
+
+  it("gives an operator no Operadores row", async () => {
+    const { view } = await screenAs(
+      operator,
+      record("t", { status: "in_progress", operatorIds: ["u2"] })
+    );
+
+    expect(view.operators).toBeUndefined();
   });
 });
 
@@ -1208,7 +1318,7 @@ describe("the tournament pages as an operator (issue 26)", () => {
   });
 
   describe("the tournament screen", () => {
-    it("shows an assigned operator the screen with no 'Acciones del torneo' and no edit of name, club or scoring", async () => {
+    it("shows an assigned operator the screen with no bar, no Operadores row and no edit of name, club or scoring", async () => {
       const { options } = setup([
         record("t", { status: "in_progress", operatorIds: ["u2"] }),
       ]);
@@ -1228,7 +1338,7 @@ describe("the tournament pages as an operator (issue 26)", () => {
 
       if (result.kind !== "render" || "failure" in result.view)
         throw new Error("expected the screen");
-      expect(result.view.lifecycle).toEqual([]);
+      expect(result.view.lifecycle).toEqual({ secondary: [] });
       expect(result.view.operators).toBeUndefined();
       expect(result.view.screen.rows.map(row => row.edit)).toEqual([
         { kind: "none" },
@@ -1326,17 +1436,23 @@ describe("assigning operators (issue 26)", () => {
   const remove = (operador: string) =>
     post("/admin/torneos/t/operadores", { accion: "quitar", operador });
 
+  /** The operators screen of `t`, as the admin opens it. */
   async function screen(
     options: (
       o: Partial<TournamentPageOptions> & { request: Request }
     ) => TournamentPageOptions,
-    extra: Partial<TournamentPageOptions> = directory()
+    extra: Partial<TournamentPageOptions> = directory(),
+    query = ""
   ) {
-    const result = await tournamentPage(
-      options({ request: get("/admin/torneos/t"), slug: "t", ...extra })
+    const result = await tournamentOperatorsPage(
+      options({
+        request: get(`/admin/torneos/t/operadores${query}`),
+        slug: "t",
+        ...extra,
+      })
     );
     if (result.kind !== "render" || "failure" in result.view)
-      throw new Error("expected the screen");
+      throw new Error("expected the operators screen");
     return result.view;
   }
 
@@ -1359,14 +1475,14 @@ describe("assigning operators (issue 26)", () => {
 
     await expect(run(assign("op-ana"))).resolves.toEqual({
       kind: "redirect",
-      location: "/admin/torneos/t?operador-asignado=1",
+      location: "/admin/torneos/t/operadores?operador-asignado=1",
     });
     await run(assign("op-beto"));
     expect(db.rows.get("t")?.operatorIds).toEqual(["op-ana", "op-beto"]);
 
     await expect(run(remove("op-ana"))).resolves.toEqual({
       kind: "redirect",
-      location: "/admin/torneos/t?operador-quitado=1",
+      location: "/admin/torneos/t/operadores?operador-quitado=1",
     });
     expect(db.rows.get("t")?.operatorIds).toEqual(["op-beto"]);
     expect((await screen(options)).operators).toMatchObject({
@@ -1384,7 +1500,7 @@ describe("assigning operators (issue 26)", () => {
       )
     ).resolves.toEqual({
       kind: "redirect",
-      location: "/admin/torneos/t?operador-ya-asignado=1",
+      location: "/admin/torneos/t/operadores?operador-ya-asignado=1",
     });
     expect(writesIn(db.calls)).toEqual([]);
     expect(db.rows.get("t")?.operatorIds).toEqual(["op-ana"]);
@@ -1403,7 +1519,7 @@ describe("assigning operators (issue 26)", () => {
       )
     ).resolves.toEqual({
       kind: "redirect",
-      location: `/admin/torneos/t?${notice}=1`,
+      location: `/admin/torneos/t/operadores?${notice}=1`,
     });
     expect(writesIn(db.calls)).toEqual([]);
   });
@@ -1415,17 +1531,25 @@ describe("assigning operators (issue 26)", () => {
       tournamentOperatorsPage(options({ request: remove("op-ana"), slug: "t" }))
     ).resolves.toEqual({
       kind: "redirect",
-      location: "/admin/torneos/t?operador-quitado=1",
+      location: "/admin/torneos/t/operadores?operador-quitado=1",
     });
     expect(writesIn(db.calls)).toEqual([]);
   });
 
-  it("neither shows the block nor writes in a finished tournament", async () => {
+  it("sends a finished tournament's operators screen back to the tournament, and writes nothing", async () => {
     const { db, options } = setup([
       record("t", { status: "finished", operatorIds: ["op-ana"] }),
     ]);
 
-    expect((await screen(options)).operators).toBeUndefined();
+    await expect(
+      tournamentOperatorsPage(
+        options({
+          request: get("/admin/torneos/t/operadores"),
+          slug: "t",
+          ...directory(),
+        })
+      )
+    ).resolves.toEqual({ kind: "redirect", location: "/admin/torneos/t" });
     await expect(
       tournamentOperatorsPage(
         options({ request: remove("op-ana"), slug: "t", ...directory() })
@@ -1448,7 +1572,7 @@ describe("assigning operators (issue 26)", () => {
       )
     ).resolves.toEqual({
       kind: "redirect",
-      location: "/admin/torneos/t?operadores-cambiaron=1",
+      location: "/admin/torneos/t/operadores?operadores-cambiaron=1",
     });
     expect(db.rows.get("t")?.operatorIds).toEqual([]);
   });
@@ -1486,7 +1610,7 @@ describe("assigning operators (issue 26)", () => {
         )
       ).resolves.toEqual({
         kind: "redirect",
-        location: `/admin/torneos/t?${notice}=1`,
+        location: `/admin/torneos/t/operadores?${notice}=1`,
       });
       expect(db.rows.get("t")?.operatorIds).toEqual(assigned ? [id] : []);
     }
@@ -1508,7 +1632,7 @@ describe("assigning operators (issue 26)", () => {
       )
     ).resolves.toEqual({
       kind: "redirect",
-      location: "/admin/torneos/t?operador-inexistente=1",
+      location: "/admin/torneos/t/operadores?operador-inexistente=1",
     });
     expect(logs).toEqual([
       "Tournaments admin: operator assignment of t failed (unknown-operator).",
@@ -1548,7 +1672,7 @@ describe("assigning operators (issue 26)", () => {
       )
     ).resolves.toEqual({
       kind: "redirect",
-      location: "/admin/torneos/t?operadores-error=1",
+      location: "/admin/torneos/t/operadores?operadores-error=1",
     });
     expect(writesIn(db.calls)).toEqual([]);
   });
@@ -1563,19 +1687,56 @@ describe("assigning operators (issue 26)", () => {
       tournamentOperatorsPage(options({ request: remove("op-ana"), slug: "t" }))
     ).resolves.toEqual({
       kind: "redirect",
-      location: "/admin/torneos/t?operadores-error=1",
+      location: "/admin/torneos/t/operadores?operadores-error=1",
     });
   });
 
-  it("goes back to the screen on GET, writing nothing", async () => {
-    const { db, options } = setup([record("t")]);
+  it("draws the screen on GET with the tournament's name for the back link, writing nothing", async () => {
+    const { db, options } = setup([record("t", { operatorIds: ["op-ana"] })]);
+
+    const view = await screen(options);
+
+    expect(view).toEqual({
+      tournamentName: "Torneo t",
+      operators: {
+        assigned: [{ id: "op-ana", name: "Ana Operadora", active: true }],
+        choices: [{ value: "op-beto", label: "Beto Operador" }],
+        action: "/admin/torneos/t/operadores",
+      },
+      notice: undefined,
+    });
+    expect(writesIn(db.calls)).toEqual([]);
+  });
+
+  it("offers nobody once every active operator is assigned (the empty state)", async () => {
+    const { options } = setup([
+      record("t", { operatorIds: ["op-ana", "op-beto"] }),
+    ]);
+
+    expect((await screen(options)).operators).toEqual({
+      assigned: [
+        { id: "op-ana", name: "Ana Operadora", active: true },
+        { id: "op-beto", name: "Beto Operador", active: true },
+      ],
+      choices: [],
+      action: "/admin/torneos/t/operadores",
+    });
+  });
+
+  it("answers an operator 403 on GET, before reading anything", async () => {
+    const { db, options } = setup([record("t", { operatorIds: ["u2"] })]);
 
     await expect(
       tournamentOperatorsPage(
-        options({ request: get("/admin/torneos/t/operadores"), slug: "t" })
+        options({
+          panel: operator,
+          request: get("/admin/torneos/t/operadores"),
+          slug: "t",
+          ...directory(),
+        })
       )
-    ).resolves.toEqual({ kind: "redirect", location: "/admin/torneos/t" });
-    expect(writesIn(db.calls)).toEqual([]);
+    ).resolves.toEqual({ kind: "forbidden" });
+    expect(db.calls).toEqual([]);
   });
 
   it("answers 404 to the admin for a tournament that does not exist", async () => {
@@ -1590,17 +1751,11 @@ describe("assigning operators (issue 26)", () => {
     ["operador-asignado", "operator-assigned"],
     ["operador-ya-asignado", "operator-already"],
     ["operadores-error", "operators-failed"],
-  ])("shows the notice ?%s=1 on the screen", async (key, notice) => {
+  ])("shows the notice ?%s=1 on the operators screen", async (key, notice) => {
     const { options } = setup([record("t")]);
 
-    const result = await tournamentPage(
-      options({
-        request: get(`/admin/torneos/t?${key}=1`),
-        slug: "t",
-        ...directory(),
-      })
+    expect((await screen(options, directory(), `?${key}=1`)).notice).toBe(
+      notice
     );
-
-    expect(result).toMatchObject({ view: { notice } });
   });
 });

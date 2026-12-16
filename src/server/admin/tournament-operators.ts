@@ -13,25 +13,25 @@ import {
   loadTournament,
   permissionFor,
   readForm,
-  tournamentNoticePath,
   tournamentPath,
   type PageResult,
   type TournamentPageOptions,
 } from "./tournaments";
 
 // The operators of a tournament (issue 26; spec, "Assignment"). The admin
-// assigns and removes them in "Acciones del torneo" on the tournament
-// screen: the assigned ones by name, each with "Quitar", and "Asignar
-// operador" with a select of the active operators not yet assigned. Both
-// are plain forms that post to `/admin/torneos/<slug>/operadores` (no
-// JavaScript) and land back on the screen with a notice. Each write is one
-// guarded statement (the tournament not finished; the primary key refuses
-// a second row). An operator never sees this block and gets 403 here.
+// assigns and removes them on the tournament's own operators screen,
+// `/admin/torneos/<slug>/operadores` (the tournament screen only links
+// there, with the count): the assigned ones by name, each with "Quitar",
+// and "Asignar otro" with a select of the active operators not yet
+// assigned. Both are plain forms that post to the same address (no
+// JavaScript) and land back on that screen with a notice. Each write is
+// one guarded statement (the tournament not finished; the primary key
+// refuses a second row). An operator never sees the screen and gets 403.
 //
 // The accounts come from the operators' directory (Better Auth, by id
 // only), read only for the admin's screen and an assignment.
 
-/** Where the assignment forms post. */
+/** The operators screen, where the assignment forms also post. */
 export const tournamentOperatorsPath = (slug: string) =>
   `${tournamentPath(slug)}/operadores`;
 
@@ -58,6 +58,37 @@ export type OperatorNotice =
   | "operator-gone"
   | "operators-changed"
   | "operators-failed";
+
+/** The operators screen's query keys, each the notice it asks for. */
+const NOTICE_KEYS = {
+  "operador-asignado": "operator-assigned",
+  "operador-quitado": "operator-removed",
+  "operador-ya-asignado": "operator-already",
+  "operador-sin-elegir": "operator-not-chosen",
+  "operador-no-disponible": "operator-unavailable",
+  "operador-inexistente": "operator-gone",
+  "operadores-cambiaron": "operators-changed",
+  "operadores-error": "operators-failed",
+} as const satisfies Record<string, OperatorNotice>;
+
+/** The operators screen with a notice, after a write. */
+export function operatorsNoticePath(
+  slug: string,
+  notice: OperatorNotice
+): string {
+  const key = (Object.keys(NOTICE_KEYS) as (keyof typeof NOTICE_KEYS)[]).find(
+    key => NOTICE_KEYS[key] === notice
+  );
+  return `${tournamentOperatorsPath(slug)}?${key}=1`;
+}
+
+/** The notice an operators screen URL asks for, if any. */
+function noticeOf(query: URLSearchParams): OperatorNotice | undefined {
+  const key = (Object.keys(NOTICE_KEYS) as (keyof typeof NOTICE_KEYS)[]).find(
+    key => query.has(key)
+  );
+  return key && NOTICE_KEYS[key];
+}
 
 /** How the screen shows each notice: its tone and its title. */
 export const OPERATOR_NOTICES: Record<
@@ -95,11 +126,11 @@ export const OPERATOR_NOTICES: Record<
 };
 
 export const OPERATORS_FAILURE =
-  "No pudimos cargar los operadores. Volvé a abrir el torneo para intentar de nuevo.";
+  "No pudimos cargar los operadores. Volvé a abrir esta pantalla para intentar de nuevo.";
 
 /**
- * The operators part of "Acciones del torneo". `failure`: the accounts
- * could not be read (the rest of the screen still works).
+ * The lists of the operators screen. `failure`: the accounts could not be
+ * read (the screen says so and offers no form).
  */
 export type OperatorsBlock =
   | { failure: "load" }
@@ -128,22 +159,22 @@ async function readAccounts(
   }
 }
 
-/**
- * The block for the panel user, or `undefined` when they may not assign
- * operators to this tournament: an operator (never), or a finished
- * tournament (its lock notice already says nothing can change).
- */
-export async function operatorsBlock(
+/** What the operators screen draws. */
+export type OperatorsScreenView =
+  | {
+      /** The tournament's name, for the back link. */
+      tournamentName: string;
+      operators: OperatorsBlock;
+      /** The confirmation after an assignment or a removal. */
+      notice?: OperatorNotice;
+    }
+  | { failure: "load" };
+
+/** The lists, once the handler checked the user may assign operators. */
+async function operatorsBlock(
   options: TournamentPageOptions,
   tournament: TournamentAdminRecord
-): Promise<OperatorsBlock | undefined> {
-  const permission = permissionFor(
-    options.panel,
-    { type: "assign-operators" },
-    tournament
-  );
-  if (!permission.allowed) return undefined;
-
+): Promise<OperatorsBlock> {
   const accounts = await readAccounts(
     options,
     tournament.slug,
@@ -160,15 +191,18 @@ export async function operatorsBlock(
 }
 
 /**
- * `POST /admin/torneos/<slug>/operadores`: assigns (`accion=asignar`) or
- * removes (`accion=quitar`) the operator `operador`, then goes back to the
- * screen with a notice. Admin only: an operator gets 403 before anything
- * is read. Assigning one already assigned, or removing one who is not,
- * writes nothing. A GET only goes back to the screen.
+ * `/admin/torneos/<slug>/operadores`. GET draws the operators screen: who
+ * is assigned, who may still be, and the notice of the last write. POST
+ * assigns (`accion=asignar`) or removes (`accion=quitar`) the operator
+ * `operador`, then goes back to the screen with a notice. Admin only: an
+ * operator gets 403 before anything is read. Assigning one already
+ * assigned, or removing one who is not, writes nothing. A finished
+ * tournament goes back to the tournament screen, whose lock notice says
+ * why.
  */
 export async function tournamentOperatorsPage(
   options: TournamentPageOptions
-): Promise<PageResult<{ failure: "load" }>> {
+): Promise<PageResult<OperatorsScreenView>> {
   const { panel, request, log = defaultLog } = options;
   const role = permissionFor(panel, { type: "assign-operators" });
   if (!role.allowed && role.kind === "never") return { kind: "forbidden" };
@@ -180,8 +214,8 @@ export async function tournamentOperatorsPage(
   const back = (notice?: OperatorNotice): PageResult<never> => ({
     kind: "redirect",
     location: notice
-      ? tournamentNoticePath(slug, notice)
-      : tournamentPath(slug),
+      ? operatorsNoticePath(slug, notice)
+      : tournamentOperatorsPath(slug),
   });
 
   const permission = permissionFor(
@@ -190,10 +224,23 @@ export async function tournamentOperatorsPage(
     tournament
   );
   if (!permission.allowed) {
-    // A finished tournament: its screen's lock notice says why.
-    return permission.kind === "never" ? { kind: "forbidden" } : back();
+    // A finished tournament: the tournament screen's lock notice says why.
+    return permission.kind === "never"
+      ? { kind: "forbidden" }
+      : { kind: "redirect", location: tournamentPath(slug) };
   }
-  if (!isPost(request)) return back();
+  if (!isPost(request)) {
+    const operators = await operatorsBlock(options, tournament);
+    return {
+      kind: "render",
+      status: 200,
+      view: {
+        tournamentName: tournament.name,
+        operators,
+        notice: noticeOf(new URL(request.url).searchParams),
+      },
+    };
+  }
 
   const field = await readForm(request);
   const userId = field(OPERATOR_FIELDS.operator).trim();
