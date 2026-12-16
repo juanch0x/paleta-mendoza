@@ -59,35 +59,34 @@ export type OperatorNotice =
   | "operators-changed"
   | "operators-failed";
 
-/** The operators screen's query keys, each the notice it asks for. */
-const NOTICE_KEYS = {
-  "operador-asignado": "operator-assigned",
-  "operador-quitado": "operator-removed",
-  "operador-ya-asignado": "operator-already",
-  "operador-sin-elegir": "operator-not-chosen",
-  "operador-no-disponible": "operator-unavailable",
-  "operador-inexistente": "operator-gone",
-  "operadores-cambiaron": "operators-changed",
-  "operadores-error": "operators-failed",
-} as const satisfies Record<string, OperatorNotice>;
+/**
+ * The operators screen's query key for each notice. Keyed by notice, so a
+ * new notice does not compile without its key.
+ */
+const NOTICE_KEYS: Record<OperatorNotice, string> = {
+  "operator-assigned": "operador-asignado",
+  "operator-removed": "operador-quitado",
+  "operator-already": "operador-ya-asignado",
+  "operator-not-chosen": "operador-sin-elegir",
+  "operator-unavailable": "operador-no-disponible",
+  "operator-gone": "operador-inexistente",
+  "operators-changed": "operadores-cambiaron",
+  "operators-failed": "operadores-error",
+};
 
 /** The operators screen with a notice, after a write. */
 export function operatorsNoticePath(
   slug: string,
   notice: OperatorNotice
 ): string {
-  const key = (Object.keys(NOTICE_KEYS) as (keyof typeof NOTICE_KEYS)[]).find(
-    key => NOTICE_KEYS[key] === notice
-  );
-  return `${tournamentOperatorsPath(slug)}?${key}=1`;
+  return `${tournamentOperatorsPath(slug)}?${NOTICE_KEYS[notice]}=1`;
 }
 
 /** The notice an operators screen URL asks for, if any. */
 function noticeOf(query: URLSearchParams): OperatorNotice | undefined {
-  const key = (Object.keys(NOTICE_KEYS) as (keyof typeof NOTICE_KEYS)[]).find(
-    key => query.has(key)
+  return (Object.keys(NOTICE_KEYS) as OperatorNotice[]).find(notice =>
+    query.has(NOTICE_KEYS[notice])
   );
-  return key && NOTICE_KEYS[key];
 }
 
 /** How the screen shows each notice: its tone and its title. */

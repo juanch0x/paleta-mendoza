@@ -1749,7 +1749,12 @@ describe("assigning operators (issue 26)", () => {
 
   it.each([
     ["operador-asignado", "operator-assigned"],
+    ["operador-quitado", "operator-removed"],
     ["operador-ya-asignado", "operator-already"],
+    ["operador-sin-elegir", "operator-not-chosen"],
+    ["operador-no-disponible", "operator-unavailable"],
+    ["operador-inexistente", "operator-gone"],
+    ["operadores-cambiaron", "operators-changed"],
     ["operadores-error", "operators-failed"],
   ])("shows the notice ?%s=1 on the operators screen", async (key, notice) => {
     const { options } = setup([record("t")]);
@@ -1757,5 +1762,63 @@ describe("assigning operators (issue 26)", () => {
     expect((await screen(options, directory(), `?${key}=1`)).notice).toBe(
       notice
     );
+    expect(Object.keys(OPERATOR_NOTICES)).toContain(notice);
+  });
+
+  it("has a query key for every operator notice", () => {
+    expect(Object.keys(OPERATOR_NOTICES)).toHaveLength(8);
+  });
+
+  it("ignores an operator notice key on the tournament screen", async () => {
+    const { options } = setup([record("t")]);
+
+    const result = await tournamentPage(
+      options({
+        request: get("/admin/torneos/t?operador-asignado=1"),
+        slug: "t",
+      })
+    );
+
+    if (result.kind !== "render" || "failure" in result.view)
+      throw new Error("expected the screen");
+    expect(result.view.notice).toBeUndefined();
+  });
+
+  it("counts a deactivated and an unknown assignee on the tournament screen, and lists them on the operators screen", async () => {
+    const { options } = setup([
+      record("t", { operatorIds: ["op-ana", "op-caro", "borrada"] }),
+    ]);
+
+    const tournament = await tournamentPage(
+      options({ request: get("/admin/torneos/t"), slug: "t" })
+    );
+    if (tournament.kind !== "render" || "failure" in tournament.view)
+      throw new Error("expected the screen");
+    expect(tournament.view.operators?.countLabel).toBe("3 asignados");
+
+    expect((await screen(options)).operators).toMatchObject({
+      assigned: [
+        { id: "op-ana", name: "Ana Operadora", active: true },
+        { id: "op-caro", name: "Caro Desactivada", active: false },
+        { id: "borrada", name: "Cuenta desconocida", active: false },
+      ],
+      choices: [{ value: "op-beto" }],
+    });
+  });
+
+  it("shows nobody assigned and nobody to assign when there are no operator accounts", async () => {
+    const { options } = setup([record("t")]);
+
+    expect(
+      (
+        await screen(options, {
+          operators: async () => ({ list: async () => [] }),
+        })
+      ).operators
+    ).toEqual({
+      assigned: [],
+      choices: [],
+      action: "/admin/torneos/t/operadores",
+    });
   });
 });
