@@ -16,21 +16,21 @@
 
 **Blocked by:** 25
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The migration creates `tournament_operators` with the composite primary key and no `expires_at`; assigning the same operator twice is a no-op or a plain refusal, never a duplicate
-- [ ] The admin assigns two operators to a tournament and removes one; the picker offers only active operators
-- [ ] An operator sees only their assigned tournaments in `draft` or `in_progress`; a finished one disappears from the list and its screen answers 403
-- [ ] An operator opening or posting to a tournament they are not assigned to gets 403 and nothing is written
-- [ ] In `draft` an assigned operator creates pairs and matches and loads results
-- [ ] In `in_progress` pair edits are shown disabled with the reason and refused by the API for the operator, while the admin can still edit pairs
-- [ ] An operator never sees "Acciones del torneo" and gets 403 on start, finish, back to draft, scoring, assignment and tournament edit endpoints
-- [ ] The player selector shows "¿No está? Pedile al administrador que lo cargue" and no way to create a player
-- [ ] Permission helper tests cover every action by role and status
-- [ ] Opening the tournament actions to operators and the assignment check land in the same change, the Torneos list included: no intermediate state lets an operator see or open a tournament they are not assigned to
-- [ ] Tournament actions still refuse when the user id is missing (`ActingUser`, issue 21); the assignment check compares that id, never a value from the request
-- [ ] `view-tournaments` is split into the list and one tournament; the one-tournament action reads `context.tournament` (status, results, assigned operators), built in one place (`permissionFor` in `src/server/admin/tournaments.ts`) so a new field is not added in two places
-- [ ] Checked by hand on `astro dev` against local D1 as admin and as operator, on a phone-sized screen
+- [x] The migration creates `tournament_operators` with the composite primary key and no `expires_at`; assigning the same operator twice is a no-op or a plain refusal, never a duplicate
+- [x] The admin assigns two operators to a tournament and removes one; the picker offers only active operators
+- [x] An operator sees only their assigned tournaments in `draft` or `in_progress`; a finished one disappears from the list and its screen answers 403
+- [x] An operator opening or posting to a tournament they are not assigned to gets 403 and nothing is written
+- [x] In `draft` an assigned operator creates pairs and matches and loads results
+- [x] In `in_progress` pair edits are shown disabled with the reason and refused by the API for the operator, while the admin can still edit pairs
+- [x] An operator never sees "Acciones del torneo" and gets 403 on start, finish, back to draft, scoring, assignment and tournament edit endpoints
+- [x] The player selector shows "¿No está? Pedile al administrador que lo cargue" and no way to create a player
+- [x] Permission helper tests cover every action by role and status
+- [x] Opening the tournament actions to operators and the assignment check land in the same change, the Torneos list included: no intermediate state lets an operator see or open a tournament they are not assigned to
+- [x] Tournament actions still refuse when the user id is missing (`ActingUser`, issue 21); the assignment check compares that id, never a value from the request
+- [x] `view-tournaments` is split into the list and one tournament; the one-tournament action reads `context.tournament` (status, results, assigned operators), built in one place (`permissionFor` in `src/server/admin/tournaments.ts`) so a new field is not added in two places
+- [x] Checked by hand on `astro dev` against local D1 as admin and as operator, on a phone-sized screen
 
 **Out of scope:**
 
@@ -83,3 +83,10 @@
     npx wrangler d1 migrations list paleta-mendoza --remote   # expect nothing pending
     npx wrangler d1 execute paleta-mendoza --remote --command "SELECT name FROM sqlite_master WHERE name IN ('tournament_operators','tournament_operators_user_id_idx')"   # both names
     ```
+
+### 2026-12-16 — Resolved (PR #60, merge 5ae133f)
+
+- Migration `0009_tournament_operators` applied to the preview and production databases on 2026-12-16, after a production backup (`.wrangler/backups/backup-paleta-mendoza-20261216-1629.sql`) and a Time Travel bookmark (`00000013-00000002-00005143-3e9982bc89d6f7e43a2e888e2ee951ce`). Both checks passed: `migrations list` shows nothing pending, and `sqlite_master` lists the table and its index.
+- The owner checked it by phone on the Worker Preview, as admin and as operator, in place of the `astro dev` check.
+- Until production holds real data, the agent may run remote migrations itself (owner decision, 2026-12-16). After that, only the owner runs them.
+- Follow-up: the owner found the tournament screen cluttered. The redesign (T1 sections, the start button fixed at the bottom as in T2, Operadores on its own screen, and "Cerrar sesión" only on `/admin`) goes in a separate PR.
