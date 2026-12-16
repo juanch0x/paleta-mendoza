@@ -28,7 +28,8 @@ import {
 // and, last and quiet, a step back such as "Pasar a borrador" (issue 25).
 // The step forward (start, finish) is the screen's only filled button, in
 // a bar fixed to the bottom (`LifecycleBar`), each a link to its
-// confirmation page; a disabled one shows its reason. An operator gets no
+// confirmation page; a disabled one is a focusable `aria-disabled`
+// button (it does nothing) tied to its visible reason. An operator gets no
 // bar and no "Operadores" row, so no hole either. No JavaScript.
 export const prerender = false;
 
@@ -170,14 +171,14 @@ const NOTICES: Record<
                 {action.label}
               </a>
             ) : (
-              <span
-                role="link"
+              <button
+                type="button"
                 aria-disabled="true"
                 aria-describedby={`accion-${action.transition}-razon`}
                 class="text-foreground/50 inline-flex min-h-11 cursor-not-allowed items-center text-lg font-semibold"
               >
                 {action.label}
-              </span>
+              </button>
             )}
             <p
               id={
