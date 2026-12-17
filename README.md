@@ -63,7 +63,8 @@ agenda, export, and diagnostics routes to `/torneos/`.
 
 The variable only drives these Sheets pages and cards, until they go in phase 6
 of the D1 migration. The header's live dot no longer reads it: the browser asks
-`/api/torneo-en-juego.json` once per page, and the dot turns on while a
+`/api/torneo-en-juego.json` (at most once a minute per tab; a failed request
+keeps the last answer), and the dot turns on while a
 federation tournament in D1 is in progress (`in_progress`), linking to its
 `/torneos/<slug>/` page. Starting, finishing or sending a tournament back to
 draft in the admin turns it on or off with no redeploy.
@@ -486,8 +487,10 @@ and a tournament in progress answer 404 (JSON for the endpoint). The
 active-tournament card on `/torneos` still reads the Sheets configuration
 (`activeTournamentConfig`, `hasActiveTournament()`). The page of the
 tournament in progress refreshes its data every 120 seconds while the tab is
-visible (none while hidden, once on return when stale); a failed refresh keeps
-the data on screen, and a 404 (back to draft) stops it. Caching, the
+visible (none while hidden, once on return when stale), one at a time, and
+stops after 30 minutes with no interaction until the next one. A failed
+refresh keeps the data on screen (after two in a row the page says so, with
+the time of the data shown), and a 404 (back to draft) stops it. Caching, the
 trailing-slash 301 and the error page work as for the player pages;
 `robots.txt` lists `/sitemap-torneos.xml`.
 
