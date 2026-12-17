@@ -101,16 +101,30 @@ describe("TournamentFromEndpoint with the delay and notice", () => {
 });
 
 // Polling of the tournament in progress (issue 28), with fake timers: every
-// 120 seconds while the tab is visible, none while it is hidden, and never
-// for a finished tournament or one that went back to draft (404).
+// 120 seconds while the tab is visible and in use, none while it is hidden
+// or idle, one at a time, and never for a finished tournament or one that
+// went back to draft (404).
 describe("TournamentFromEndpoint polling", () => {
   const INTERVAL = 120_000;
-  const live = (notice: string | null) => ({
-    ...fixture,
-    status: { delayMinutes: null, notice, noticeUpdatedAt: null },
-  });
+  const IDLE = 30 * 60_000;
+  const live = (notice: string | null, nombre = pareja.nombre) => {
+    const renamed = { ...pareja, nombre };
+    return {
+      parejas: [renamed],
+      partidos: [
+        {
+          ...fixture.partidos[0],
+          a: { tipo: "pareja", pareja: renamed },
+        },
+      ],
+      status: { delayMinutes: null, notice, noticeUpdatedAt: null },
+    };
+  };
   const ok = (body: unknown) =>
     new Response(JSON.stringify(body), { status: 200 });
+  const status = (code: number) => () =>
+    new Response(JSON.stringify({ error: "x" }), { status: code });
+  const never = () => new Promise<Response>(() => {});
 
   let hidden = false;
   let fetchMock: ReturnType<typeof vi.fn>;
@@ -119,6 +133,8 @@ describe("TournamentFromEndpoint polling", () => {
     vi.useFakeTimers({
       toFake: ["setTimeout", "clearTimeout", "setInterval", "Date"],
     });
+    // 2026-12-17 18:00 in Argentina (UTC-3).
+    vi.setSystemTime(new Date("2026-12-17T21:00:00.000Z"));
     hidden = false;
     Object.defineProperty(document, "hidden", {
       configurable: true,
@@ -153,8 +169,17 @@ describe("TournamentFromEndpoint polling", () => {
     await settle();
   };
 
+  const interact = async () => {
+    await act(async () => {
+      document.dispatchEvent(new Event("pointerdown"));
+    });
+    await settle();
+  };
+
+  type Answer = () => Response | Promise<Response>;
+
   /** Mounts the island; each fetch answers the next of `answers`. */
-  async function mountPolling(...answers: (() => Response | Promise<never>)[]) {
+  async function mountPolling(...answers: Answer[]) {
     let call = 0;
     fetchMock = vi.fn(async () => {
       const answer = answers[Math.min(call, answers.length - 1)];
@@ -169,6 +194,7 @@ describe("TournamentFromEndpoint polling", () => {
   }
 
   const text = () => container.textContent ?? "";
+  const STALE = "No pudimos actualizar. Mostramos los datos de las";
 
   it("refreshes the tournament in progress every 120 seconds, without a reload", async () => {
     await mountPolling(
@@ -186,6 +212,19 @@ describe("TournamentFromEndpoint polling", () => {
 
     await advance(INTERVAL);
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("shows the refreshed fixture, such as a pair loaded in the admin", async () => {
+    await mountPolling(
+      () => ok(live("Aviso")),
+      () => ok(live("Aviso", "Ana Díaz / Ceci Luna"))
+    );
+    expect(text()).toContain("Ana Díaz / Beto Paz");
+
+    await advance(INTERVAL);
+
+    expect(text()).toContain("Ana Díaz / Ceci Luna");
+    expect(text()).not.toContain("Beto Paz");
   });
 
   it("refreshes the delay and the notice of the tournament in progress", async () => {
@@ -209,6 +248,19 @@ describe("TournamentFromEndpoint polling", () => {
     expect(text()).toContain("Volvió la luz");
     expect(text()).not.toContain("Cancha 2 sin luz");
     expect(text()).toContain("Los partidos vienen con ~30 min de demora");
+  });
+
+  it("skips a tick while the previous refresh is still pending", async () => {
+    await mountPolling(() => ok(live("Aviso")), never);
+
+    await advance(INTERVAL);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    await advance(5 * INTERVAL);
+    await setHidden(true);
+    await setHidden(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(text()).toContain("Aviso");
   });
 
   it("makes no request while the tab is hidden, then fetches once on return and resumes", async () => {
@@ -242,6 +294,42 @@ describe("TournamentFromEndpoint polling", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("mounted in a hidden tab, makes no request until it becomes visible", async () => {
+    hidden = true;
+    await mountPolling(() => ok(live("Aviso")));
+
+    await advance(5 * INTERVAL);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await setHidden(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("a duplicate visibility change to visible fetches only once", async () => {
+    await mountPolling(() => ok(live("Aviso")));
+    await setHidden(true);
+    await advance(3 * INTERVAL);
+
+    await setHidden(false);
+    await setHidden(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    await advance(INTERVAL);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("a visibility return while a refresh is in flight starts no second one", async () => {
+    await mountPolling(() => ok(live("Aviso")), never);
+
+    await advance(INTERVAL);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await setHidden(true);
+    await advance(3 * INTERVAL);
+    await setHidden(false);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps the data on screen when a refresh fails, and retries at the next tick", async () => {
     await mountPolling(
       () => ok(live("Primer aviso")),
@@ -260,14 +348,56 @@ describe("TournamentFromEndpoint polling", () => {
     expect(text()).toContain("Segundo aviso");
   });
 
-  it("stops polling on a 404 (the tournament went back to draft)", async () => {
+  it("keeps the data on a 500 or a malformed payload on refresh", async () => {
     await mountPolling(
       () => ok(live("Aviso")),
-      () =>
-        new Response(JSON.stringify({ error: "not-found" }), { status: 404 })
+      status(500),
+      () => ok({ parejas: "no" })
     );
 
     await advance(INTERVAL);
+    expect(text()).toContain("Aviso");
+    await advance(INTERVAL);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(text()).toContain("Aviso");
+    expect(text()).toContain("Ana Díaz / Beto Paz");
+  });
+
+  it("after two failed refreshes in a row, says the data is stale until the next success", async () => {
+    await mountPolling(
+      () => ok(live("Aviso")),
+      status(500),
+      status(500),
+      () => ok(live("Aviso"))
+    );
+
+    await advance(INTERVAL);
+    expect(text()).not.toContain(STALE);
+
+    await advance(INTERVAL);
+    expect(text()).toContain(`${STALE} 18:00.`);
+
+    await advance(INTERVAL);
+    expect(text()).not.toContain(STALE);
+  });
+
+  it("stops polling on a 404 (the tournament went back to draft)", async () => {
+    await mountPolling(() => ok(live("Aviso")), status(404));
+
+    await advance(INTERVAL);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(text()).toContain("Este torneo ya no está disponible.");
+
+    await advance(5 * INTERVAL);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops polling on a 404 answered to the visibility-return fetch", async () => {
+    await mountPolling(() => ok(live("Aviso")), status(404));
+    await setHidden(true);
+    await advance(3 * INTERVAL);
+
+    await setHidden(false);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(text()).toContain("Este torneo ya no está disponible.");
 
@@ -285,6 +415,14 @@ describe("TournamentFromEndpoint polling", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("does not poll after a failed first load", async () => {
+    await mountPolling(status(500));
+    expect(text()).toContain("No pudimos cargar el torneo");
+
+    await advance(5 * INTERVAL);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("stops polling once the tournament is finished", async () => {
     await mountPolling(
       () => ok(live("Aviso")),
@@ -297,6 +435,43 @@ describe("TournamentFromEndpoint polling", () => {
 
     await advance(5 * INTERVAL);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops after 30 minutes with no interaction, and resumes on one", async () => {
+    await mountPolling(() => ok(live("Aviso")));
+
+    await advance(IDLE);
+    const atIdle = fetchMock.mock.calls.length;
+    expect(atIdle).toBe(IDLE / INTERVAL); // the tick at 30 min is skipped
+    await advance(10 * INTERVAL);
+    expect(fetchMock).toHaveBeenCalledTimes(atIdle);
+
+    await interact();
+    expect(fetchMock).toHaveBeenCalledTimes(atIdle + 1);
+    await advance(INTERVAL);
+    expect(fetchMock).toHaveBeenCalledTimes(atIdle + 2);
+  });
+
+  it("keeps polling while someone uses the page", async () => {
+    await mountPolling(() => ok(live("Aviso")));
+
+    for (let minute = 0; minute < 40; minute += 10) {
+      await advance(10 * 60_000);
+      await interact();
+    }
+
+    expect(fetchMock).toHaveBeenCalledTimes(1 + 20);
+  });
+
+  it("an idle page resumes on a visibility return too", async () => {
+    await mountPolling(() => ok(live("Aviso")));
+    await advance(IDLE + 10 * INTERVAL);
+    const atIdle = fetchMock.mock.calls.length;
+
+    await setHidden(true);
+    await setHidden(false);
+
+    expect(fetchMock).toHaveBeenCalledTimes(atIdle + 1);
   });
 
   it("stops polling when the island unmounts", async () => {

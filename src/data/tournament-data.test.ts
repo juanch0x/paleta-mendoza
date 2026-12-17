@@ -260,12 +260,12 @@ describe("createTournamentLoader", () => {
     loader.load();
     settle(0, data);
     await flush();
-    loader.refresh();
+    const failed = loader.refresh();
     settle(1, { error: "unavailable" }, 500);
-    await flush();
-    loader.refresh();
+    expect(await failed).toBe("failed");
+    const ready = loader.refresh();
     settle(2, data);
-    await flush();
+    expect(await ready).toBe("ready");
 
     expect(states).toEqual([
       { status: "loading" },

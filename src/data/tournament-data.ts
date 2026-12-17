@@ -149,13 +149,17 @@ export function createTournamentLoader(
         if (!disposed && request === latest) onChange(stateOf(result));
       });
     },
-    refresh() {
-      if (disposed) return;
+    /**
+     * Resolves with the refresh's outcome (`ignored` when a newer request
+     * or `dispose` overtook it), so the caller can count failures.
+     */
+    async refresh(): Promise<TournamentDataResult["kind"] | "ignored"> {
+      if (disposed) return "ignored";
       const request = ++latest;
-      void fetchTournamentData(src, fetcher).then(result => {
-        if (disposed || request !== latest || result.kind === "failed") return;
-        onChange(stateOf(result));
-      });
+      const result = await fetchTournamentData(src, fetcher);
+      if (disposed || request !== latest) return "ignored";
+      if (result.kind !== "failed") onChange(stateOf(result));
+      return result.kind;
     },
     dispose() {
       disposed = true;
