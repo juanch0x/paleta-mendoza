@@ -6,7 +6,7 @@ import {
   LIVE_STATUS_MESSAGES,
   liveStatusSummary,
   NOTICE_MAX_LENGTH,
-  noticeHeading,
+  noticeUpdatedLine,
   noticeTime,
   noticeUpdatedAt,
   validateLiveStatus,
@@ -143,15 +143,15 @@ describe("the public text", () => {
     expect(noticeTime("2026-12-18T02:05:00.000Z")).toBe("23:05");
     // Midnight is 00, not 24.
     expect(noticeTime("2026-12-17T03:05:00.000Z")).toBe("00:05");
-    expect(noticeHeading("2026-12-17T18:40:00.000Z")).toBe(
-      "Aviso (actualizado 15:40):"
+    expect(noticeUpdatedLine("2026-12-17T18:40:00.000Z")).toBe(
+      "Actualizado 15:40"
     );
   });
 
   it("drops an unreadable time", () => {
     expect(noticeTime("no es una fecha")).toBe("");
-    expect(noticeHeading("no es una fecha")).toBe("Aviso:");
-    expect(noticeHeading(null)).toBe("Aviso:");
+    expect(noticeUpdatedLine("no es una fecha")).toBe("");
+    expect(noticeUpdatedLine(null)).toBe("");
   });
 
   it("has something to show with a delay, a notice or both", () => {

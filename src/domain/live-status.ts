@@ -141,10 +141,13 @@ export function noticeTime(iso: string): string {
   }).format(date);
 }
 
-/** "Aviso (actualizado 15:40):", or "Aviso:" without a readable time. */
-export function noticeHeading(updatedAt: string | null): string {
+/**
+ * The line under the public notice, "Actualizado 15:40"; empty without a
+ * readable time.
+ */
+export function noticeUpdatedLine(updatedAt: string | null): string {
   const time = updatedAt ? noticeTime(updatedAt) : "";
-  return time ? `Aviso (actualizado ${time}):` : "Aviso:";
+  return time ? `Actualizado ${time}` : "";
 }
 
 /** Whether there is anything to show. */

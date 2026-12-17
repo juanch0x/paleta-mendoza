@@ -136,7 +136,7 @@ describe("the delay and the notice on the public page", () => {
     await post({ demora: "", aviso: "Cancha 2 sin luz" });
 
     const shown = await publicNotice();
-    expect(shown).toContain("Aviso (actualizado 15:40):");
+    expect(shown).toContain("Actualizado 15:40");
     expect(shown).toContain("Cancha 2 sin luz");
 
     await expect(post({ accion: "borrar-aviso" })).resolves.toMatchObject({

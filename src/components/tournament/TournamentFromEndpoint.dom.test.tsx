@@ -75,7 +75,7 @@ describe("TournamentFromEndpoint with the delay and notice", () => {
     });
 
     expect(text).toContain("Los partidos vienen con ~20 min de demora");
-    expect(text).toContain("Aviso (actualizado 15:40):");
+    expect(text).toContain("Actualizado 15:40");
     expect(text).toContain("Cancha 2 sin luz");
     expect(text).toContain("Ana Díaz / Beto Paz");
   });

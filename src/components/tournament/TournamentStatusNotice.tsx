@@ -2,7 +2,7 @@ import type { TournamentStatus } from "../../data/csv";
 import {
   delaySentence,
   hasLiveStatus,
-  noticeHeading,
+  noticeUpdatedLine,
   type LiveStatus,
 } from "../../domain/live-status";
 import { formatDelayDuration } from "../../utils/tournament-time";
@@ -14,7 +14,8 @@ import { formatDelayDuration } from "../../utils/tournament-time";
 // - `live`: the D1 tournament in progress (issue 27), set on the admin's
 //   "Demora y aviso" screen. Shown when there is a delay, a notice or
 //   both, in large plain text; the notice is user text, always rendered as
-//   text, never as HTML.
+//   text, never as HTML, with "Actualizado HH:MM" under it, small and
+//   muted like the Sheets "Actualizado" line.
 // Both share the box (no top separator) and the approved attendance
 // advice under a delay.
 
@@ -40,11 +41,15 @@ function LiveNotice({ live }: { live: LiveStatus }) {
         </>
       ) : null}
       {live.notice ? (
-        <p className={`text-lg sm:text-xl ${live.delayMinutes ? "mt-4" : ""}`}>
-          <span className="font-bold">
-            {noticeHeading(live.noticeUpdatedAt)}
-          </span>{" "}
-          <span className="break-words">{live.notice}</span>
+        <p
+          className={`text-lg break-words sm:text-xl ${live.delayMinutes ? "mt-4" : ""}`}
+        >
+          {live.notice}
+        </p>
+      ) : null}
+      {live.notice && noticeUpdatedLine(live.noticeUpdatedAt) ? (
+        <p className="text-foreground/65 mt-3 text-xs">
+          {noticeUpdatedLine(live.noticeUpdatedAt)}
         </p>
       ) : null}
     </aside>

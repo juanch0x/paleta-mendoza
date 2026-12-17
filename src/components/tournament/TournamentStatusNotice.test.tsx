@@ -56,7 +56,7 @@ describe("TournamentStatusNotice for the D1 tournament in progress", () => {
     expect(html).not.toContain("Aviso");
   });
 
-  it("shows a notice on its own, with its time in Argentina", () => {
+  it("shows a notice on its own, with Actualizado and its time in Argentina under it", () => {
     const html = renderToStaticMarkup(
       <TournamentStatusNotice
         live={{
@@ -67,8 +67,12 @@ describe("TournamentStatusNotice for the D1 tournament in progress", () => {
       />
     );
 
-    expect(html).toContain("Aviso (actualizado 15:40):");
     expect(html).toContain("Cancha 2 sin luz");
+    // Plain text, no prefix; the time under it, small and muted.
+    expect(html).not.toContain("Aviso");
+    expect(html).toMatch(
+      /<p class="text-foreground\/65 mt-3 text-xs">Actualizado 15:40<\/p>/
+    );
     expect(html).not.toContain("demora");
   });
 
