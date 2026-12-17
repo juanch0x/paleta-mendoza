@@ -4,7 +4,8 @@ import type { ArchiveRecord } from "./repositories/types.js";
 
 // The tournament data the `ActiveTournament` island renders, served by
 // `/api/torneos/<slug>.json` and fetched by the browser: a finished
-// tournament or the one in progress (issue 25), which issue 28 polls.
+// tournament or the one in progress (issue 25), which the island polls
+// (issue 28).
 //
 // The endpoint answers 200 with `{ parejas, partidos }` (and, while the
 // tournament is in progress, `status`: its delay and notice, issue 27,
@@ -126,6 +127,11 @@ const stateOf = (result: TournamentDataResult): TournamentLoadState =>
  * Loads a tournament's data and reports each state to `onChange`. Only the
  * latest request reports its result: an answer that arrives after a newer
  * `load` (a retry) or after `dispose` (the island unmounted) is ignored.
+ *
+ * `refresh` is the polling of the tournament in progress (issue 28): it
+ * shows no loading state, and a failed fetch reports nothing, so the data
+ * on screen stays until the next try. A 404 still reports `gone` (the
+ * tournament went back to draft), which stops the polling.
  */
 export function createTournamentLoader(
   src: string,
@@ -141,6 +147,14 @@ export function createTournamentLoader(
       onChange({ status: "loading" });
       void fetchTournamentData(src, fetcher).then(result => {
         if (!disposed && request === latest) onChange(stateOf(result));
+      });
+    },
+    refresh() {
+      if (disposed) return;
+      const request = ++latest;
+      void fetchTournamentData(src, fetcher).then(result => {
+        if (disposed || request !== latest || result.kind === "failed") return;
+        onChange(stateOf(result));
       });
     },
     dispose() {

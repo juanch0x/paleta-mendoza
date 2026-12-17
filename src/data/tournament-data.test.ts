@@ -247,4 +247,49 @@ describe("createTournamentLoader", () => {
 
     expect(states).toEqual([{ status: "loading" }]);
   });
+
+  it("refreshes without a loading state, and a failed refresh reports nothing", async () => {
+    const { fetcher, settle } = deferredFetch();
+    const states: TournamentLoadState[] = [];
+    const loader = createTournamentLoader(
+      "/x.json",
+      s => states.push(s),
+      fetcher
+    );
+
+    loader.load();
+    settle(0, data);
+    await flush();
+    loader.refresh();
+    settle(1, { error: "unavailable" }, 500);
+    await flush();
+    loader.refresh();
+    settle(2, data);
+    await flush();
+
+    expect(states).toEqual([
+      { status: "loading" },
+      { status: "ready", tournament: data },
+      { status: "ready", tournament: data },
+    ]);
+  });
+
+  it("reports gone when a refresh answers 404 (back to draft)", async () => {
+    const { fetcher, settle } = deferredFetch();
+    const states: TournamentLoadState[] = [];
+    const loader = createTournamentLoader(
+      "/x.json",
+      s => states.push(s),
+      fetcher
+    );
+
+    loader.load();
+    settle(0, data);
+    await flush();
+    loader.refresh();
+    settle(1, { error: "not-found" }, 404);
+    await flush();
+
+    expect(states.at(-1)).toEqual({ status: "gone" });
+  });
 });

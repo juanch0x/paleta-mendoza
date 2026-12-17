@@ -5,6 +5,7 @@ import {
   type TournamentLoadState,
 } from "@/data/tournament-data";
 import ActiveTournament from "./ActiveTournament";
+import { startLivePolling } from "./live-polling";
 import TournamentStatusNotice from "./TournamentStatusNotice";
 
 type Props = {
@@ -74,8 +75,12 @@ export function TournamentGone() {
 /**
  * A tournament whose pairs and matches the browser fetches from `src`, then
  * renders with `ActiveTournament` as a finished tournament page always did.
- * The live tournament can reuse it once it reads the same endpoint. The
- * states and their order live in `createTournamentLoader`.
+ * The states and their order live in `createTournamentLoader`.
+ *
+ * While the tournament is in progress (the payload has a `status`), it
+ * refreshes every 120 seconds while the tab is visible (issue 28), so a
+ * result loaded in the admin shows without a reload. A finished tournament
+ * never polls, and neither does one that answered 404 (back to draft).
  */
 export default function TournamentFromEndpoint({ src }: Props) {
   const [state, setState] = useState<TournamentLoadState>({
@@ -91,6 +96,13 @@ export default function TournamentFromEndpoint({ src }: Props) {
     created.load();
     return () => created.dispose();
   }, [src]);
+
+  const live =
+    state.status === "ready" && state.tournament.status !== undefined;
+  useEffect(() => {
+    if (!live || !loader) return;
+    return startLivePolling(() => loader.refresh());
+  }, [live, loader]);
 
   const retry = () => {
     // The retry button is about to go away: keep focus on the region that
