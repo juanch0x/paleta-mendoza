@@ -13,16 +13,16 @@
 
 **Blocked by:** 25
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] An assigned operator sets a 20-minute delay and the public page shows "Los partidos vienen con ~20 min de demora"
-- [ ] 0 or empty removes the delay; a negative or non-numeric value is refused
-- [ ] A notice is shown with its update time; "Borrar aviso" removes it from the public page
-- [ ] A notice over the length cap is refused, keeping what was typed
-- [ ] The block is not shown, and the API refuses, in `draft` and `finished`
-- [ ] Finishing the tournament clears delay and notice
-- [ ] An operator not assigned to the tournament gets 403
-- [ ] Checked by hand on `astro dev` against local D1, on a phone-sized screen
+- [x] An assigned operator sets a 20-minute delay and the public page shows "Los partidos vienen con ~20 min de demora"
+- [x] 0 or empty removes the delay; a negative or non-numeric value is refused
+- [x] A notice is shown with its update time; "Borrar aviso" removes it from the public page
+- [x] A notice over the length cap is refused, keeping what was typed
+- [x] The block is not shown, and the API refuses, in `draft` and `finished`
+- [x] Finishing the tournament clears delay and notice
+- [x] An operator not assigned to the tournament gets 403
+- [x] Checked by hand on `astro dev` against local D1, on a phone-sized screen
 
 **Out of scope:**
 
@@ -34,3 +34,14 @@
 - **Production database.** Agents never run remote commands against the D1 databases. Test on local D1 and the preview database.
 - **Public text.** The notice is user text shown on a public page: render it as text, never as HTML.
 - **PRs** target `feat/d1`; the body starts with "## Why this way" then "## Scenarios covered". Vitest runs with `--exclude '.claude/**'`.
+
+## Comments
+
+- 2026-12-17 — Resolved (PR #62, merge ea979e4).
+  - **Placement changed by the owner:** a status row on the tournament screen ("Demora: 20 min · Aviso: … ›" / "Sin demora ni aviso ›"), shown only while in progress to the admin and assigned operators, opens `/admin/torneos/<slug>/demora`. Not in Configuración, because Configuración is admin-only and this is a live operator action.
+  - **Public look:** the notice is plain text with a small "Actualizado HH:MM" line under it, like the Sheets-era `estado` sheet (`demora_minutos`, `mensaje_importante`, `actualizado_en`, all ported). A notice without a delay is shown.
+  - **Input:** minutes accept digits only (`inputmode="numeric"`, `pattern`, a script stripping non-digits; server validation 0–600, empty or 0 → NULL). Notice cap 200 characters.
+  - **Known limits:** assignment is not re-checked inside the write (same as other operator writes); two operators saving at once is last-write-wins; the public page and JSON are cached 10 s.
+  - **Tests:** the `demora.astro` page is pinned by source checks, because Vitest 3 cannot render Astro 7 pages.
+  - **Checked by the owner** on the Worker Preview.
+  - **Follow-up:** issue 31 (richer tournament information, B2).
