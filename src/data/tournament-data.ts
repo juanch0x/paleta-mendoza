@@ -1,3 +1,4 @@
+import type { LiveStatus } from "../domain/live-status.js";
 import type { ActiveTournament } from "./active-tournament.js";
 import type { ArchiveRecord } from "./repositories/types.js";
 
@@ -5,7 +6,9 @@ import type { ArchiveRecord } from "./repositories/types.js";
 // `/api/torneos/<slug>.json` and fetched by the browser: a finished
 // tournament or the one in progress (issue 25), which issue 28 polls.
 //
-// The endpoint answers 200 with `{ parejas, partidos }`, or an error body
+// The endpoint answers 200 with `{ parejas, partidos }` (and, while the
+// tournament is in progress, `status`: its delay and notice, issue 27,
+// each `null` when there is none), or an error body
 // with a stable machine code: 404 `{"error":"not-found"}` (unknown slug, or
 // a draft) and 500 `{"error":"unavailable"}` (D1
 // failed). Only the island's text is Spanish.
@@ -15,19 +18,26 @@ export function tournamentDataPath(slug: string): string {
   return `/api/torneos/${encodeURIComponent(slug)}.json`;
 }
 
+/**
+ * The endpoint body: the pairs and resolved matches, and the delay and
+ * notice of a tournament in progress.
+ */
+export type TournamentPayload = ActiveTournament & { status?: LiveStatus };
+
 /** The endpoint body of a tournament: its pairs and resolved matches. */
 export function tournamentDataOf(
-  tournament: Pick<ArchiveRecord, "parejas" | "partidos">
-): ActiveTournament {
+  tournament: Pick<ArchiveRecord, "parejas" | "partidos" | "liveStatus">
+): TournamentPayload {
   return {
     parejas: [...tournament.parejas],
     partidos: [...tournament.partidos],
+    ...(tournament.liveStatus && { status: { ...tournament.liveStatus } }),
   };
 }
 
 /** What a fetch of the endpoint gives the island. */
 export type TournamentDataResult =
-  | { kind: "ready"; tournament: ActiveTournament }
+  | { kind: "ready"; tournament: TournamentPayload }
   /** 404: the tournament does not exist or is back in draft. */
   | { kind: "gone" }
   /** The network, the server or the payload failed: worth a retry. */
@@ -58,17 +68,27 @@ const isPartido = (value: unknown) =>
   isParticipante(value.a) &&
   isParticipante(value.b);
 
+const isNullOr = (value: unknown, type: "number" | "string") =>
+  value === null || typeof value === type;
+
+const isLiveStatus = (value: unknown) =>
+  isObject(value) &&
+  isNullOr(value.delayMinutes, "number") &&
+  isNullOr(value.notice, "string") &&
+  isNullOr(value.noticeUpdatedAt, "string");
+
 /**
  * Whether a payload has the shape the island reads, element by element, so a
  * malformed answer is an error state instead of a crash while rendering.
  */
-export function isTournamentData(value: unknown): value is ActiveTournament {
+export function isTournamentData(value: unknown): value is TournamentPayload {
   return (
     isObject(value) &&
     Array.isArray(value.parejas) &&
     Array.isArray(value.partidos) &&
     value.parejas.every(isPareja) &&
-    value.partidos.every(isPartido)
+    value.partidos.every(isPartido) &&
+    (value.status === undefined || isLiveStatus(value.status))
   );
 }
 
@@ -95,7 +115,7 @@ export type TournamentLoadState =
   | { status: "loading" }
   | { status: "failed" }
   | { status: "gone" }
-  | { status: "ready"; tournament: ActiveTournament };
+  | { status: "ready"; tournament: TournamentPayload };
 
 const stateOf = (result: TournamentDataResult): TournamentLoadState =>
   result.kind === "ready"

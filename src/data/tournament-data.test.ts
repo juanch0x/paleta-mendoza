@@ -61,11 +61,42 @@ describe("tournamentDataOf", () => {
       tournamentDataOf({ parejas: [], partidos: [], nombre: "x" } as never)
     ).toEqual({ parejas: [], partidos: [] });
   });
+
+  it("adds the delay and notice of a tournament in progress", () => {
+    const liveStatus = {
+      delayMinutes: 20,
+      notice: "Cancha 2 sin luz",
+      noticeUpdatedAt: "2026-12-17T18:40:00.000Z",
+    };
+
+    expect(tournamentDataOf({ parejas: [], partidos: [], liveStatus })).toEqual(
+      { parejas: [], partidos: [], status: liveStatus }
+    );
+  });
 });
 
 describe("isTournamentData", () => {
   it("accepts pairs and matches in the island's shape", () => {
     expect(isTournamentData(data)).toBe(true);
+  });
+
+  it("accepts the delay and notice, each null when there is none", () => {
+    expect(
+      isTournamentData({
+        ...data,
+        status: {
+          delayMinutes: 20,
+          notice: "Llueve",
+          noticeUpdatedAt: "2026-12-17T18:40:00.000Z",
+        },
+      })
+    ).toBe(true);
+    expect(
+      isTournamentData({
+        ...data,
+        status: { delayMinutes: null, notice: null, noticeUpdatedAt: null },
+      })
+    ).toBe(true);
   });
 
   it.each([
@@ -80,6 +111,14 @@ describe("isTournamentData", () => {
       { parejas: [], partidos: [{ ...data.partidos[0], sets: "6-3" }] },
     ],
     ["null", null],
+    [
+      "a delay as text",
+      {
+        ...data,
+        status: { delayMinutes: "20", notice: null, noticeUpdatedAt: null },
+      },
+    ],
+    ["a status that is not an object", { ...data, status: "demora" }],
   ])("rejects %s", (_, payload) => {
     expect(isTournamentData(payload)).toBe(false);
   });

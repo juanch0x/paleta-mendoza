@@ -5,6 +5,7 @@ import {
   type TournamentLoadState,
 } from "@/data/tournament-data";
 import ActiveTournament from "./ActiveTournament";
+import TournamentStatusNotice from "./TournamentStatusNotice";
 
 type Props = {
   /** The tournament data endpoint, such as `/api/torneos/<slug>.json`. */
@@ -104,11 +105,17 @@ export default function TournamentFromEndpoint({ src }: Props) {
       {state.status === "failed" && <TournamentLoadError onRetry={retry} />}
       {state.status === "gone" && <TournamentGone />}
       {state.status === "ready" && (
-        <ActiveTournament
-          initialTournament={state.tournament}
-          showHeader={false}
-          showSearch={false}
-        />
+        <>
+          {/* The delay and the notice of the tournament in progress. */}
+          {state.tournament.status && (
+            <TournamentStatusNotice live={state.tournament.status} />
+          )}
+          <ActiveTournament
+            initialTournament={state.tournament}
+            showHeader={false}
+            showSearch={false}
+          />
+        </>
       )}
     </div>
   );
