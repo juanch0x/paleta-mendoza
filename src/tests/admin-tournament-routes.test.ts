@@ -124,6 +124,8 @@ function recordingRepositories(stored?: TournamentAdminRecord) {
     start: record("start"),
     finish: record("finish"),
     returnToDraft: record("returnToDraft"),
+    updateLiveStatus: record("updateLiveStatus"),
+    clearNotice: record("clearNotice"),
   };
   const pairs: PairAdminRepository = {
     list: record("pairs.list"),
@@ -246,7 +248,7 @@ const writes = (calls: readonly string[]) =>
   );
 
 describe("tournament routes", () => {
-  it("finds the tournament pages of issues 21 to 26", () => {
+  it("finds the tournament pages of issues 21 to 27", () => {
     expect(routes.map(r => r.route)).toEqual(
       expect.arrayContaining([
         "/admin/torneos",
@@ -267,6 +269,7 @@ describe("tournament routes", () => {
         "/admin/torneos/[slug]/volver-a-borrador",
         "/admin/torneos/[slug]/operadores",
         "/admin/torneos/[slug]/configuracion",
+        "/admin/torneos/[slug]/demora",
       ])
     );
   });
@@ -463,7 +466,19 @@ const WRITE_ENDPOINTS = [
   ["change the scoring", "/admin/torneos/[slug]/puntuacion", {}],
   ["edit name and club", "/admin/torneos/[slug]/editar", {}],
   ["assign operators", "/admin/torneos/[slug]/operadores", {}],
+  ["set the delay and notice", "/admin/torneos/[slug]/demora", {}],
+  [
+    "clear the notice",
+    "/admin/torneos/[slug]/demora",
+    { accion: "borrar-aviso" },
+  ],
 ] as const;
+
+/** The delay and the notice (issue 27): only while in progress. */
+const LIVE_STATUS_WRITES = new Set([
+  "set the delay and notice",
+  "clear the notice",
+]);
 
 type Who = "admin" | "assigned operator" | "unassigned operator";
 type Answer = "through" | "403" | "409" | "redirect";
@@ -484,7 +499,11 @@ function expected(action: string, who: Who, status: Status): Answer {
   if (who === "assigned operator") {
     if (status === "finished" || ADMIN_ONLY_WRITES.has(action)) return "403";
     if (status === "in_progress" && action.endsWith("a pair")) return "409";
+    if (status === "draft" && LIVE_STATUS_WRITES.has(action)) return "409";
     return "through";
+  }
+  if (LIVE_STATUS_WRITES.has(action)) {
+    return status === "in_progress" ? "through" : "409";
   }
   // The admin. The lifecycle by status: a move already made (a double
   // tap) goes back to the screen as done; one that cannot be made is 409.

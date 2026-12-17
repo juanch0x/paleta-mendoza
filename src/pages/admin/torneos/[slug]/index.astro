@@ -23,7 +23,9 @@ import {
 // screen), then sections of one width, each an `h2` with a list card under
 // it (`ListSection`): "Parejas" (issue 22: one row per category with its
 // pair count, a link to the category's page) and "Partidos" (issue 23: the
-// counts, a link to the matches page). The step forward (start, finish;
+// counts, a link to the matches page). While the tournament is in progress,
+// "Demora y aviso" comes first (issue 27): one row with their state, a link
+// to their screen, for the admin and the assigned operators. The step forward (start, finish;
 // issue 25) is the screen's only filled button, in a bar fixed to the
 // bottom (`LifecycleBar`), a link to its confirmation page; a disabled one
 // is a focusable `aria-disabled` button (it does nothing) tied to its
@@ -56,6 +58,18 @@ const NOTICES: Record<
   returned: {
     tone: "success",
     title: "El torneo volvió a borrador. Ya no se ve en el sitio.",
+  },
+  "live-status-saved": {
+    tone: "success",
+    title: "Se guardaron la demora y el aviso. Ya se ven en el sitio.",
+  },
+  "live-status-cleared": {
+    tone: "success",
+    title: "Se guardó sin demora ni aviso. En el sitio ya no se muestran.",
+  },
+  "notice-cleared": {
+    tone: "success",
+    title: "Se borró el aviso. Ya no se ve en el sitio.",
   },
 };
 ---
@@ -137,6 +151,16 @@ const NOTICES: Record<
           title={result.view.screen.lockNotice}
           class="mt-6"
         />
+      )}
+
+      {result.view.liveStatus && (
+        <ListSection id="demora" title="Demora y aviso">
+          <LinkRow
+            href={result.view.liveStatus.href}
+            value={result.view.liveStatus.summary}
+            truncate
+          />
+        </ListSection>
       )}
 
       <ListSection id="parejas" title="Parejas">

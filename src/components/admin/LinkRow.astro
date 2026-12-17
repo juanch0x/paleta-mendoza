@@ -1,7 +1,8 @@
 ---
 // One row of a list card that opens another screen: an optional label, the
 // value in bold, an optional count after it, and "›". The whole row is the
-// link, at least 48px tall. Without `href` (a locked tournament) the row
+// link, at least 48px tall. A long free-text value can be cut to one
+// line with "…" (`truncate`). Without `href` (a locked tournament) the row
 // only shows its facts, with no "›".
 
 export interface Props {
@@ -11,9 +12,11 @@ export interface Props {
   value: string;
   /** Shown after the value, smaller: a count. */
   detail?: string;
+  /** Keep the value on one line, cut with "…" (a long free text). */
+  truncate?: boolean;
 }
 
-const { href, label, value, detail } = Astro.props;
+const { href, label, value, detail, truncate = false } = Astro.props;
 const Tag = href ? "a" : "div";
 ---
 
@@ -33,7 +36,12 @@ const Tag = href ? "a" : "div";
           </span>
         )
       }
-      <span class="block text-xl font-semibold break-words">{value}</span>
+      <span
+        class:list={[
+          "block text-xl font-semibold",
+          truncate ? "truncate" : "break-words",
+        ]}>{value}</span
+      >
     </span>
     {detail && <span class="text-foreground/75 text-base">{detail}</span>}
     {

@@ -71,6 +71,11 @@ import {
   tournamentSettingsPath,
 } from "./tournament-settings";
 import type { OperatorAccountSummary } from "../../domain/tournament-operators";
+import {
+  liveStatusRow,
+  tournamentLiveStatusPage,
+  type LiveStatusRow,
+} from "./tournament-live-status";
 
 // Request handling for the tournament pages of the panel
 // (src/pages/admin/torneos/). Every handler first asks the permission helper
@@ -442,6 +447,11 @@ export type TournamentView =
       /** The "Partidos" row: the counts, a link to the matches page (issue 23). */
       matches: MatchesSummaryRow;
       /**
+       * The "Demora y aviso" row (issue 27): their state, a link to their
+       * screen. Only while the user may set them (in progress).
+       */
+      liveStatus?: LiveStatusRow;
+      /**
        * The step forward (issue 25), start or finish, enabled or disabled
        * with the reason: the bar at the bottom. None for an operator, or
        * once nothing leaves the status; then there is no bar.
@@ -472,7 +482,10 @@ export type TournamentNotice =
   | "scoring-cleared"
   | "started"
   | "finished"
-  | "returned";
+  | "returned"
+  | "live-status-saved"
+  | "live-status-cleared"
+  | "notice-cleared";
 
 /** The screen's query keys, each the notice it asks for. */
 const NOTICES = {
@@ -483,6 +496,9 @@ const NOTICES = {
   empezado: "started",
   terminado: "finished",
   borrador: "returned",
+  "demora-guardada": "live-status-saved",
+  "demora-sin-aviso": "live-status-cleared",
+  "aviso-borrado": "notice-cleared",
 } as const satisfies Record<string, TournamentNotice>;
 
 /** The tournament screen with a notice, after a write. */
@@ -680,6 +696,7 @@ export async function tournamentPage(
     pairs: counts.reduce((sum, row) => sum + row.count, 0),
     matches: matchCounts.total,
   });
+  const live = liveStatusRow(panel, tournament);
   const settings = permissionFor(panel, { type: "edit-tournament-details" });
   const settingsVisible = settings.allowed || settings.kind !== "never";
 
@@ -691,6 +708,7 @@ export async function tournamentPage(
       screen: tournamentScreen(tournament),
       categories: categoriesSummary(tournament.slug, categories, counts),
       matches: matchesSummary(tournament.slug, matchCounts),
+      ...(live && { liveStatus: live }),
       ...(bar && { bar }),
       ...(settingsVisible && {
         settingsHref: tournamentSettingsPath(tournament.slug),
@@ -1038,6 +1056,7 @@ export const TOURNAMENT_ROUTE_HANDLERS = {
   "/admin/torneos/[slug]/volver-a-borrador": returnToDraftPage,
   "/admin/torneos/[slug]/operadores": tournamentOperatorsPage,
   "/admin/torneos/[slug]/configuracion": tournamentSettingsPage,
+  "/admin/torneos/[slug]/demora": tournamentLiveStatusPage,
   "/admin/torneos/[slug]/[category]": tournamentCategoryPage,
   "/admin/torneos/[slug]/parejas/nueva": newPairPage,
   "/admin/torneos/[slug]/parejas/[pair]": editPairPage,
