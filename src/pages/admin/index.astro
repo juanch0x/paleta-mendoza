@@ -1,16 +1,14 @@
 ---
-import Layout from "@/layouts/Layout.astro";
-import Header from "@/components/Header.astro";
-import Footer from "@/components/Footer.astro";
-import { SITE } from "@/config";
+import AdminLayout from "@/components/admin/AdminLayout.astro";
 import Button from "@/components/admin/Button.astro";
-import LogoutButton from "@/components/admin/LogoutButton.astro";
 import { panelHome } from "@/server/admin/menu";
 
 // The one panel for the admin and the operators (issue 20). Rendered on
 // demand: src/middleware.ts reads the Better Auth session and lets in only
 // the admin and active operators. The menu comes from the permission helper
 // (src/server/access/permissions.ts) through src/server/admin/menu.ts.
+// The only admin screen with "Cerrar sesión": every other one gets back
+// here through its back links.
 export const prerender = false;
 
 const panel = Astro.locals.panel;
@@ -24,45 +22,35 @@ const { user, role } = panel;
 const { menu } = panelHome(user);
 ---
 
-<Layout title={`Administración | ${SITE.title}`}>
-  <Header />
+<AdminLayout title="Administración" logout>
+  <dl class="mt-6 space-y-4 text-xl">
+    <div>
+      <dt class="font-semibold">Sesión iniciada como</dt>
+      <dd data-testid="admin-name">{user.name}</dd>
+      <dd data-testid="admin-email">{user.email}</dd>
+    </div>
+    <div>
+      <dt class="font-semibold">Tu rol</dt>
+      <dd data-testid="admin-status">
+        {role === "admin" ? "Administrador" : "Operador"}
+      </dd>
+    </div>
+  </dl>
 
-  <main id="main-content" class="mx-auto w-full max-w-3xl px-4 pb-8">
-    <h1 class="mt-8 text-3xl font-semibold">Administración</h1>
-
-    <dl class="mt-6 space-y-4 text-xl">
-      <div>
-        <dt class="font-semibold">Sesión iniciada como</dt>
-        <dd data-testid="admin-name">{user.name}</dd>
-        <dd data-testid="admin-email">{user.email}</dd>
-      </div>
-      <div>
-        <dt class="font-semibold">Tu rol</dt>
-        <dd data-testid="admin-status">
-          {role === "admin" ? "Administrador" : "Operador"}
-        </dd>
-      </div>
-    </dl>
-
-    {
-      menu.length > 0 && (
-        <>
-          <h2 class="mt-10 text-2xl font-semibold">Pantallas</h2>
-          <ul class="mt-4 space-y-3">
-            {menu.map(item => (
-              <li>
-                <Button href={item.href} class="w-full sm:w-auto">
-                  {item.label}
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </>
-      )
-    }
-
-    <LogoutButton class="border-muted mt-12 border-t-2 pt-6" />
-  </main>
-
-  <Footer />
-</Layout>
+  {
+    menu.length > 0 && (
+      <>
+        <h2 class="mt-10 text-2xl font-semibold">Pantallas</h2>
+        <ul class="mt-4 space-y-3">
+          {menu.map(item => (
+            <li>
+              <Button href={item.href} class="w-full sm:w-auto">
+                {item.label}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </>
+    )
+  }
+</AdminLayout>

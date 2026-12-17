@@ -1,0 +1,54 @@
+---
+import LifecycleBarBody from "./LifecycleBarBody.astro";
+import type { LifecycleButton } from "@/server/admin/tournament-lifecycle";
+
+// The tournament screen's step forward (start a draft, finish one in
+// progress), in a bar fixed to the bottom of the screen, so it is always
+// in reach. Goes in AdminLayout's `bar` slot, after the footer. No
+// JavaScript: an invisible, inert copy of the bar sits in the page flow,
+// so the page ends with room exactly as tall as the bar (however its
+// line wraps) and the bar never covers the footer or the last row. The
+// bar's bottom padding includes the phone's safe area.
+//
+// Two more rules, only on a page that has the bar (`:has`): the page
+// scrolls a focused element to above the bar (`scroll-padding-bottom`, a
+// conservative height plus the safe area), so keyboard focus is never
+// hidden under it; and on a short screen (a phone on its side, or zoomed
+// in) the bar is not fixed but sits at the end of the page, with no
+// spacer, so it does not eat half the screen.
+
+export interface Props {
+  action: LifecycleButton;
+}
+
+const { action } = Astro.props;
+---
+
+<div aria-hidden="true" inert data-lifecycle-ghost class="invisible border-t-2">
+  <LifecycleBarBody action={action} ghost />
+</div>
+<aside
+  aria-label="Estado del torneo"
+  data-lifecycle-bar
+  class="border-foreground/25 bg-background fixed inset-x-0 bottom-0 z-20 border-t-2"
+>
+  <LifecycleBarBody action={action} />
+</aside>
+
+<style is:global>
+  html:has([data-lifecycle-bar]) {
+    scroll-padding-bottom: calc(9rem + env(safe-area-inset-bottom));
+  }
+
+  @media (max-height: 500px) {
+    html:has([data-lifecycle-bar]) {
+      scroll-padding-bottom: 0;
+    }
+    [data-lifecycle-bar] {
+      position: static;
+    }
+    [data-lifecycle-ghost] {
+      display: none;
+    }
+  }
+</style>

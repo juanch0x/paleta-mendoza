@@ -1,0 +1,127 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import EditableRow from "@/components/admin/EditableRow.astro";
+import LinkRow from "@/components/admin/LinkRow.astro";
+import { tournamentRoute } from "@/server/admin/tournament-route";
+import {
+  tournamentSettingsPage,
+  tournamentSettingsPath,
+} from "@/server/admin/tournament-settings";
+import {
+  TOURNAMENT_FAILURES,
+  TOURNAMENTS_PATH,
+  tournamentPath,
+} from "@/server/admin/tournaments";
+
+// A tournament's configuration (the tournament screen's "Configurar"):
+// "Nombre y club" and "Puntuación" with "Editar" by the refined button
+// rule (src/server/admin/editable-row.ts), the "Operadores" row with the
+// count (a link to the operators screen) and, last and quiet, a step back
+// such as "Pasar a borrador": a link to its confirmation page, or, when it
+// cannot happen now, a focusable `aria-disabled` button (it does nothing)
+// tied to its visible reason. No filled button here: the screen's main
+// action is on the tournament screen. The heading says "Configuración";
+// the tab, "Configuración del torneo". Admin only (403 for an operator);
+// rendered on demand behind src/middleware.ts. No JavaScript.
+export const prerender = false;
+
+const slug = Astro.params.slug ?? "";
+const outcome = await tournamentRoute(Astro, tournamentSettingsPage);
+if (outcome.response) return outcome.response;
+const result = outcome.result;
+Astro.response.status = result.kind === "not-found" ? 404 : result.status;
+
+const view =
+  result.kind === "render" && !("failure" in result.view)
+    ? result.view
+    : undefined;
+---
+
+<AdminLayout
+  title="Configuración del torneo"
+  backHref={result.kind === "not-found"
+    ? TOURNAMENTS_PATH
+    : tournamentPath(slug)}
+  backLabel={result.kind === "not-found"
+    ? "Torneos"
+    : (view?.tournamentName ?? "Torneo")}
+>
+  <h1 slot="heading" class="text-3xl font-semibold">Configuración</h1>
+  {
+    result.kind === "not-found" ? (
+      <p class="mt-6">
+        No encontramos ese torneo. Volvé a la lista y elegilo desde ahí.
+      </p>
+    ) : !view ? (
+      <Alert
+        tone="danger"
+        id="load-failure"
+        title="No se pudo cargar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{TOURNAMENT_FAILURES.load}</p>
+        <Button href={tournamentSettingsPath(slug)} class="mt-3">
+          Volver a intentar
+        </Button>
+      </Alert>
+    ) : (
+      <>
+        {view.lockNotice && (
+          <Alert tone="warning" title={view.lockNotice} class="mt-6" />
+        )}
+
+        <ul
+          aria-label="Configuración del torneo"
+          class="border-foreground/25 divide-foreground/25 mt-6 divide-y-2 rounded-lg border-2"
+        >
+          {view.rows.map(row => (
+            <EditableRow row={row} />
+          ))}
+          {view.operators && (
+            <LinkRow
+              href={view.operators.href}
+              label="Operadores"
+              value={view.operators.countLabel}
+            />
+          )}
+          {view.quiet.map(action => (
+            <li class="px-4 py-3">
+              {action.state.state === "enabled" ? (
+                <a
+                  href={action.href}
+                  class="text-accent inline-flex min-h-11 items-center text-lg font-semibold underline underline-offset-4"
+                >
+                  {action.label}
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  aria-disabled="true"
+                  aria-describedby={`accion-${action.transition}-razon`}
+                  class="text-foreground/50 inline-flex min-h-11 cursor-not-allowed items-center text-lg font-semibold"
+                >
+                  {action.label}
+                </button>
+              )}
+              <p
+                id={
+                  action.state.state === "disabled"
+                    ? `accion-${action.transition}-razon`
+                    : undefined
+                }
+                class="text-foreground/75 text-base"
+              >
+                {action.state.state === "disabled"
+                  ? action.state.reason
+                  : action.hint}
+              </p>
+            </li>
+          ))}
+        </ul>
+      </>
+    )
+  }
+</AdminLayout>
