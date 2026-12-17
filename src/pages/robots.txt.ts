@@ -13,6 +13,7 @@ const SITEMAP_PATHS = [
 const getRobotsTxt = (sitemapURLs: URL[]) => `
 User-agent: *
 Allow: /
+Disallow: /api/
 
 ${sitemapURLs.map(url => `Sitemap: ${url.href}`).join("\n")}
 `;

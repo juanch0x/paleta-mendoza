@@ -149,6 +149,7 @@ describe("robots.txt", () => {
     } as APIContext);
     const text = await response.text();
     expect(text).toContain("Sitemap: https://example.test/sitemap-index.xml");
+    expect(text).toContain("Disallow: /api/");
     expect(text).toContain(
       "Sitemap: https://example.test/sitemap-jugadores.xml"
     );
