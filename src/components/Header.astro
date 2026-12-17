@@ -141,6 +141,10 @@ const menuEvents = events.filter(event => event.enMenu);
               </li>
             )
           }
+          {/* Phone-only tool: a static page in public/, hidden on desktop. */}
+          <li class="col-span-2 sm:hidden">
+            <a href="/tanteador/">Tanteador</a>
+          </li>
           {
             SITE.lightAndDarkMode && (
               <li class="col-span-2 flex items-center justify-center">
