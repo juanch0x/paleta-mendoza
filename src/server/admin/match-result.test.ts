@@ -47,6 +47,9 @@ const tournament = (
   scoring: { bestOf: 3, targets: [12, 12, 7] },
   hasResults: false,
   operatorIds: [],
+  delayMinutes: null,
+  notice: null,
+  noticeUpdatedAt: null,
   ...overrides,
 });
 

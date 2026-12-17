@@ -26,6 +26,9 @@ export const tournamentRecord = (
   scoring: { bestOf: 3, targets: [12, 12, 7] },
   hasResults: false,
   operatorIds: [],
+  delayMinutes: null,
+  notice: null,
+  noticeUpdatedAt: null,
   ...overrides,
 });
 
@@ -113,6 +116,9 @@ export function fakeTournaments(
         status: "draft",
         hasResults: false,
         operatorIds: [],
+        delayMinutes: null,
+        notice: null,
+        noticeUpdatedAt: null,
       });
       return "created";
     },
@@ -163,7 +169,13 @@ export function fakeTournaments(
       if (answer) return answer;
       const row = rows.get(slug);
       if (!row || row.status !== "in_progress") return "not-finishable";
-      rows.set(slug, { ...row, status: "finished" });
+      rows.set(slug, {
+        ...row,
+        status: "finished",
+        delayMinutes: null,
+        notice: null,
+        noticeUpdatedAt: null,
+      });
       return "finished";
     },
     async returnToDraft(slug) {
@@ -172,8 +184,39 @@ export function fakeTournaments(
       if (answer) return answer;
       const row = rows.get(slug);
       if (!row || row.status !== "in_progress") return "not-in-progress";
-      rows.set(slug, { ...row, status: "draft" });
+      rows.set(slug, {
+        ...row,
+        status: "draft",
+        delayMinutes: null,
+        notice: null,
+        noticeUpdatedAt: null,
+      });
       return "returned";
+    },
+    async updateLiveStatus(tournament) {
+      guard(
+        `updateLiveStatus ${tournament.slug} (${tournament.delayMinutes} min, ${tournament.notice === null ? "no notice" : "notice"})`
+      );
+      const answer = forced<"updated" | "not-in-progress">();
+      if (answer) return answer;
+      const row = rows.get(tournament.slug);
+      if (!row || row.status !== "in_progress") return "not-in-progress";
+      rows.set(tournament.slug, {
+        ...row,
+        delayMinutes: tournament.delayMinutes,
+        notice: tournament.notice,
+        noticeUpdatedAt: tournament.noticeUpdatedAt,
+      });
+      return "updated";
+    },
+    async clearNotice(slug) {
+      guard(`clearNotice ${slug}`);
+      const answer = forced<"cleared" | "not-in-progress">();
+      if (answer) return answer;
+      const row = rows.get(slug);
+      if (!row || row.status !== "in_progress") return "not-in-progress";
+      rows.set(slug, { ...row, notice: null, noticeUpdatedAt: null });
+      return "cleared";
     },
   };
   return { repository, rows, calls, state };
@@ -182,7 +225,7 @@ export function fakeTournaments(
 /** The calls that write. */
 export const tournamentWrites = (calls: readonly string[]) =>
   calls.filter(call =>
-    /^(create|update\w*|start|finish|returnToDraft|assignOperator|removeOperator)\b/.test(
+    /^(create|update\w*|clearNotice|start|finish|returnToDraft|assignOperator|removeOperator)\b/.test(
       call
     )
   );

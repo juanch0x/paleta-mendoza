@@ -8,6 +8,7 @@ import type {
   OfficialWrites,
   PositionRow,
 } from "../../domain/player-official-change.js";
+import type { LiveStatus } from "../../domain/live-status.js";
 import type { TournamentStatus } from "../../domain/tournament-admin.js";
 import type { TournamentScoring } from "../../domain/tournament-scoring.js";
 
@@ -22,6 +23,11 @@ export type ArchiveRecord = ArchivedTournament & {
   clubLogo?: string;
   /** Set (true) only while it is being played (`in_progress`). */
   inProgress?: true;
+  /**
+   * The delay and the notice (issue 27), only while in progress: read in
+   * the same query as the tournament, never a query of its own.
+   */
+  liveStatus?: LiveStatus;
 };
 
 /** A club as stored data. Its logo mark classes are presentation and stay in code. */
@@ -273,6 +279,14 @@ export type TournamentAdminRecord = TournamentListEntry & {
    * extra read. Any order.
    */
   operatorIds: string[];
+  /**
+   * The delay and the notice of the tournament in progress (issue 27),
+   * `null` when there is none, read in the same query as the rest.
+   */
+  delayMinutes: number | null;
+  notice: string | null;
+  /** When the notice last changed, an ISO instant; `null` without one. */
+  noticeUpdatedAt: string | null;
 };
 
 /**
@@ -358,6 +372,22 @@ export interface TournamentAdminRepository {
    * (of its pairs or matches) has a final; `"not-finishable"` otherwise.
    */
   finish(slug: string): Promise<"finished" | "not-finishable">;
+  /**
+   * Sets the delay and the notice of a tournament in progress (issue 27);
+   * `null` clears each. `"not-in-progress"` when it is not in progress
+   * (it finished or went back to draft meanwhile): nothing written.
+   */
+  updateLiveStatus(tournament: {
+    slug: string;
+    delayMinutes: number | null;
+    notice: string | null;
+    noticeUpdatedAt: string | null;
+  }): Promise<"updated" | "not-in-progress">;
+  /**
+   * Clears the notice and its time of a tournament in progress, keeping
+   * its delay; `"not-in-progress"` when it is not in progress.
+   */
+  clearNotice(slug: string): Promise<"cleared" | "not-in-progress">;
   /**
    * `in_progress` to `draft`, keeping every result and clearing the delay
    * and the notice; `"not-in-progress"` when it is not in progress.
