@@ -1,422 +1,755 @@
 <!doctype html>
 <html lang="es">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Tanteador · Paleta Mendoza</title>
-<meta name="description" content="Tanteador de pelota paleta para el celular: dos parejas, hasta 30 tantos, tres sets e historial para compartir por WhatsApp.">
-<link rel="icon" type="image/png" href="/favicon.png">
-<script>
-  // Same theme the visitor chose on the site (see public/toggle-theme.js).
-  (function () {
-    var theme = null;
-    try { theme = localStorage.getItem("theme"); } catch (e) {}
-    if (!theme) theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-    document.documentElement.setAttribute("data-theme", theme);
-  })();
-</script>
-<style>
-/* Site palette, copied from src/styles/global.css. */
-:root,
-html[data-theme="light"] {
-  --background: #fdfdfd;
-  --foreground: #282728;
-  --accent: #006cac;
-  --muted: #e6e6e6;
-  --border: #ece9e9;
-  --soft: #f2f2f2;
-  color-scheme: light;
-}
-html[data-theme="dark"] {
-  --background: #212737;
-  --foreground: #eaedf3;
-  --accent: #ff6b01;
-  --muted: #343f60bf;
-  --border: #ab4b08;
-  --soft: #2a3145;
-  color-scheme: dark;
-}
-:root {
-  /* Team colors: the site's two accents, darkened so white text reads at 5:1 or more. */
-  --local: #d65a00;
-  --visitante: #006cac;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-}
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>Tanteador · Paleta Mendoza</title>
+    <meta
+      name="description"
+      content="Tanteador de pelota paleta para el celular: dos parejas, hasta 30 tantos, tres sets e historial para compartir por WhatsApp."
+    />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <script>
+      // Same theme the visitor chose on the site (see public/toggle-theme.js).
+      (function () {
+        var theme = null;
+        try {
+          theme = localStorage.getItem("theme");
+        } catch (e) {}
+        if (!theme)
+          theme = matchMedia("(prefers-color-scheme: dark)").matches
+            ? "dark"
+            : "light";
+        document.documentElement.setAttribute("data-theme", theme);
+      })();
+    </script>
+    <style>
+      /* Site palette, copied from src/styles/global.css. */
+      :root,
+      html[data-theme="light"] {
+        --background: #fdfdfd;
+        --foreground: #282728;
+        --accent: #006cac;
+        --muted: #e6e6e6;
+        --border: #ece9e9;
+        --soft: #f2f2f2;
+        color-scheme: light;
+      }
+      html[data-theme="dark"] {
+        --background: #212737;
+        --foreground: #eaedf3;
+        --accent: #ff6b01;
+        --muted: #343f60bf;
+        --border: #ab4b08;
+        --soft: #2a3145;
+        color-scheme: dark;
+      }
+      :root {
+        /* Team colors: the site's two accents, darkened so white text reads at 5:1 or more. */
+        --local: #d65a00;
+        --visitante: #006cac;
+        --mono:
+          ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+          "Liberation Mono", "Courier New", monospace;
+      }
 
-* { box-sizing: border-box; margin: 0; padding: 0; }
-html, body { height: 100%; }
-html {
-  background: var(--background);
-  padding-top: env(safe-area-inset-top, 0px);
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-}
-body {
-  display: flex;
-  flex-direction: column;
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--mono);
-  user-select: none;
-  -webkit-user-select: none;
-}
-::selection { background: var(--accent); color: var(--background); }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      html,
+      body {
+        height: 100%;
+      }
+      html {
+        background: var(--background);
+        padding-top: env(safe-area-inset-top, 0px);
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+      }
+      body {
+        display: flex;
+        flex-direction: column;
+        background: var(--background);
+        color: var(--foreground);
+        font-family: var(--mono);
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      ::selection {
+        background: var(--accent);
+        color: var(--background);
+      }
 
-button {
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-button:disabled { cursor: not-allowed; opacity: .45; }
-a:focus-visible,
-button:focus-visible,
-input:focus-visible {
-  outline: 2px dashed var(--accent);
-  outline-offset: 2px;
-}
-section button:focus-visible,
-section input:focus-visible { outline-color: #fff; outline-offset: -4px; }
+      button {
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+        touch-action: manipulation;
+      }
+      button:disabled {
+        cursor: not-allowed;
+        opacity: 0.45;
+      }
+      a:focus-visible,
+      button:focus-visible,
+      input:focus-visible {
+        outline: 2px dashed var(--accent);
+        outline-offset: 2px;
+      }
+      section button:focus-visible,
+      section input:focus-visible {
+        outline-color: #fff;
+        outline-offset: -4px;
+      }
 
-/* Brand bar */
-.marca {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px 0;
-}
-.marca a {
-  color: var(--foreground);
-  font-size: 1.05rem;
-  font-weight: 700;
-  text-decoration: none;
-}
-.marca span {
-  color: var(--accent);
-  font-size: .9rem;
-  font-weight: 700;
-  text-decoration: underline wavy;
-  text-underline-offset: 4px;
-}
+      /* Brand bar */
+      .marca {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 10px 14px 0;
+      }
+      .marca a {
+        color: var(--foreground);
+        font-size: 1.05rem;
+        font-weight: 700;
+        text-decoration: none;
+      }
+      .marca span {
+        color: var(--accent);
+        font-size: 0.9rem;
+        font-weight: 700;
+        text-decoration: underline wavy;
+        text-underline-offset: 4px;
+      }
 
-/* Score panels */
-main {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-height: 0;
-  padding: 10px;
-}
-section {
-  position: relative;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-  border-radius: 12px;
-  color: #fff;
-  padding-bottom: 2px;
-}
-#r { background: var(--local); }
-#a { background: var(--visitante); }
+      /* Score panels */
+      main {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        min-height: 0;
+        padding: 10px;
+      }
+      section {
+        position: relative;
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        overflow: hidden;
+        border-radius: 12px;
+        color: #fff;
+        padding-bottom: 2px;
+      }
+      #r {
+        background: var(--local);
+      }
+      #a {
+        background: var(--visitante);
+      }
 
-.pareja { display: flex; gap: 8px; padding: 10px 10px 0; }
-.pareja input {
-  flex: 1;
-  min-width: 0;
-  padding: 9px 8px;
-  border: 1px solid #ffffff59;
-  border-radius: 8px;
-  background: #0000002e;
-  color: #fff;
-  font: 600 1rem var(--mono);
-  text-align: center;
-  user-select: text;
-  -webkit-user-select: text;
-}
-.pareja input::placeholder { color: #ffffffc7; }
+      .pareja {
+        display: flex;
+        gap: 8px;
+        padding: 10px 10px 0;
+      }
+      .pareja input {
+        flex: 1;
+        min-width: 0;
+        padding: 9px 8px;
+        border: 1px solid #ffffff59;
+        border-radius: 8px;
+        background: #0000002e;
+        color: #fff;
+        font: 600 1rem var(--mono);
+        text-align: center;
+        user-select: text;
+        -webkit-user-select: text;
+      }
+      .pareja input::placeholder {
+        color: #ffffffc7;
+      }
 
-.sumar {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 0;
-}
-.num {
-  font-size: min(16vh, 36vw);
-  font-weight: 800;
-  line-height: 1;
-  letter-spacing: -.04em;
-  font-variant-numeric: tabular-nums;
-  transition: transform .1s;
-}
-.sumar:active .num { transform: scale(.93); }
+      .sumar {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        min-height: 0;
+      }
+      .num {
+        font-size: min(16vh, 36vw);
+        font-weight: 800;
+        line-height: 1;
+        letter-spacing: -0.04em;
+        font-variant-numeric: tabular-nums;
+        transition: transform 0.1s;
+      }
+      .sumar:active .num {
+        transform: scale(0.93);
+      }
 
-.nombre {
-  position: absolute;
-  left: 12px;
-  top: 60%;
-  transform: translateY(-50%);
-  font-size: .85rem;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: .06em;
-  white-space: nowrap;
-  text-align: left;
-}
-.saca .nombre::after {
-  content: "● saca";
-  display: block;
-  margin-top: 4px;
-  color: #ffe45c;
-  text-transform: none;
-  letter-spacing: 0;
-}
+      .nombre {
+        position: absolute;
+        left: 12px;
+        top: 60%;
+        transform: translateY(-50%);
+        font-size: 0.85rem;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        white-space: nowrap;
+        text-align: left;
+      }
+      .saca .nombre::after {
+        content: "● saca";
+        display: block;
+        margin-top: 4px;
+        color: #ffe45c;
+        text-transform: none;
+        letter-spacing: 0;
+      }
 
-.restar {
-  position: absolute;
-  right: 12px;
-  top: 60%;
-  transform: translateY(-50%);
-  width: 56px;
-  height: 56px;
-  border: 1px solid #ffffff73;
-  border-radius: 50%;
-  background: #00000033;
-  font-size: 1.3rem;
-  font-weight: 700;
-}
+      .restar {
+        position: absolute;
+        right: 12px;
+        top: 60%;
+        transform: translateY(-50%);
+        width: 56px;
+        height: 56px;
+        border: 1px solid #ffffff73;
+        border-radius: 50%;
+        background: #00000033;
+        font-size: 1.3rem;
+        font-weight: 700;
+      }
 
-/* Previous sets */
-#ant {
-  display: grid;
-  gap: 4px;
-  margin: 0 10px;
-  padding: 10px 14px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--soft);
-  font-size: .95rem;
-  text-align: center;
-}
+      /* Previous sets */
+      #ant {
+        display: grid;
+        gap: 4px;
+        margin: 0 10px;
+        padding: 10px 14px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--soft);
+        font-size: 0.95rem;
+        text-align: center;
+      }
 
-/* Controls */
-footer {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  gap: 8px;
-  min-height: 58px;
-  padding: 10px;
-}
-footer #msg {
-  width: 100%;
-  text-align: center;
-  font-size: .95rem;
-  font-weight: 600;
-}
-footer button {
-  padding: 10px 16px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--soft);
-  font-weight: 700;
-}
-footer #reset {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--background);
-}
-footer a,
-#hist a {
-  border-radius: 8px;
-  background: #25d366;
-  color: #08210f;
-  font-weight: 700;
-  text-align: center;
-  text-decoration: none;
-}
-footer a { width: 100%; padding: 10px 16px; }
+      /* Controls */
+      footer {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        align-items: center;
+        gap: 8px;
+        min-height: 58px;
+        padding: 10px;
+      }
+      footer #msg {
+        width: 100%;
+        text-align: center;
+        font-size: 0.95rem;
+        font-weight: 600;
+      }
+      footer button {
+        padding: 10px 16px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--soft);
+        font-weight: 700;
+      }
+      footer #reset {
+        border-color: var(--accent);
+        background: var(--accent);
+        color: var(--background);
+      }
+      footer a,
+      #hist a {
+        border-radius: 8px;
+        background: #25d366;
+        color: #08210f;
+        font-weight: 700;
+        text-align: center;
+        text-decoration: none;
+      }
+      footer a {
+        width: 100%;
+        padding: 10px 16px;
+      }
 
-/* History overlay */
-#hist {
-  position: fixed;
-  inset: 0;
-  z-index: 5;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(16px + env(safe-area-inset-bottom, 0px));
-  background: var(--background);
-  text-align: center;
-}
-#hist[hidden] { display: none; }
-#hist h2 {
-  font-size: 1.3rem;
-  text-decoration: underline wavy var(--accent);
-  text-underline-offset: 6px;
-}
-#lista {
-  flex: 1;
-  overflow: auto;
-  white-space: pre-line;
-  line-height: 1.6;
-  text-align: left;
-  user-select: text;
-}
-#lista label {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-  margin-bottom: 8px;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--soft);
-}
-#lista input { flex: none; width: 22px; height: 22px; accent-color: var(--accent); }
-#hist a,
-#borrarh,
-#volver { padding: 12px; border-radius: 8px; font-weight: 700; }
-#borrarh { background: #b3122f; color: #fff; }
-#volver { border: 1px solid var(--border); background: var(--soft); }
+      /* History overlay */
+      #hist {
+        position: fixed;
+        inset: 0;
+        z-index: 5;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding: calc(16px + env(safe-area-inset-top, 0px)) 16px
+          calc(16px + env(safe-area-inset-bottom, 0px));
+        background: var(--background);
+        text-align: center;
+      }
+      #hist[hidden] {
+        display: none;
+      }
+      #hist h2 {
+        font-size: 1.3rem;
+        text-decoration: underline wavy var(--accent);
+        text-underline-offset: 6px;
+      }
+      #lista {
+        flex: 1;
+        overflow: auto;
+        white-space: pre-line;
+        line-height: 1.6;
+        text-align: left;
+        user-select: text;
+      }
+      #lista label {
+        display: flex;
+        gap: 12px;
+        align-items: flex-start;
+        margin-bottom: 8px;
+        padding: 12px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--soft);
+      }
+      #lista input {
+        flex: none;
+        width: 22px;
+        height: 22px;
+        accent-color: var(--accent);
+      }
+      #hist a,
+      #borrarh,
+      #volver {
+        padding: 12px;
+        border-radius: 8px;
+        font-weight: 700;
+      }
+      #borrarh {
+        background: #b3122f;
+        color: #fff;
+      }
+      #volver {
+        border: 1px solid var(--border);
+        background: var(--soft);
+      }
 
-@media (orientation: landscape) {
-  main { flex-direction: row; }
-  .num { font-size: min(24vh, 22vw); }
-  footer #msg,
-  footer a { width: auto; }
-}
-</style>
-</head>
-<body>
-<header class="marca"><a href="/">Paleta Mendoza</a><span>Tanteador</span></header>
-<main>
-<section id="r"><div class="pareja"><input maxlength="14" placeholder="Jugador 1" aria-label="Jugador 1 local"><input maxlength="14" placeholder="Jugador 2" aria-label="Jugador 2 local"></div><button class="sumar" data-e="0" data-d="1" aria-label="Sumar punto al local"><span class="nombre">Local</span><span class="num" id="n0">0</span></button><button class="restar" data-e="0" data-d="-1">−1</button></section>
-<section id="a"><div class="pareja"><input maxlength="14" placeholder="Jugador 1" aria-label="Jugador 1 visitante"><input maxlength="14" placeholder="Jugador 2" aria-label="Jugador 2 visitante"></div><button class="sumar" data-e="1" data-d="1" aria-label="Sumar punto al visitante"><span class="nombre">Visitante</span><span class="num" id="n1">0</span></button><button class="restar" data-e="1" data-d="-1">−1</button></section>
-</main>
-<div id="ant"></div>
-<footer><span id="msg" aria-live="polite">Tocá un color para sumar</span><button id="reset">Nuevo set</button><button id="partido">Nuevo partido</button><button id="saque">Cambiar saque</button><button id="verhist">Historial</button><a id="wa" hidden target="_blank" rel="noopener" href="https://wa.me/">Compartir por WhatsApp</a></footer>
-<div id="hist" hidden><h2>Historial</h2><div id="lista"></div><a id="wahist" target="_blank" rel="noopener" href="https://wa.me/">Compartir historial por WhatsApp</a><button id="borrarh">Borrar historial</button><button id="volver">Volver</button></div>
-<script>
-let p=[0,0],seguro=false,t;
-try{const g=JSON.parse(localStorage.getItem('tanteo'));if(Array.isArray(g))p=g}catch(e){}
-const $=id=>document.getElementById(id);
-function ver(){
-  $('n0').textContent=p[0];$('n1').textContent=p[1];
-  $('msg').textContent=p[0]>=30?'¡Ganó Local!':p[1]>=30?'¡Ganó Visitante!':'Tocá un color para sumar';
-  try{localStorage.setItem('tanteo',JSON.stringify(p))}catch(e){}
-  if(!seguro)$('reset').textContent='Nuevo set';
-  $('reset').disabled=sets.length>=3;
-  armarWa();
-}
-function calma(){seguro=false;clearTimeout(t)}
-const campos=[...document.querySelectorAll('.pareja input')];
-let nom=['','','',''],sets=[];
-try{const n=JSON.parse(localStorage.getItem('nombres'));if(Array.isArray(n))nom=n;const s=JSON.parse(localStorage.getItem('sets'));if(Array.isArray(s))sets=s}catch(e){}
-const pareja=i=>[nom[i*2],nom[i*2+1]].filter(Boolean).join(' y ')||['Local','Visitante'][i];
-function verAnt(){$('ant').replaceChildren(...[0,1,2].map(i=>{const d=document.createElement('div'),s=sets[i];d.textContent='Set '+(i+1)+': '+(s?s.n[0]+' '+s.p[0]+' – '+s.p[1]+' '+s.n[1]:'—');return d}))}
-campos.forEach((c,i)=>{c.value=nom[i]||'';c.oninput=()=>{nom[i]=c.value;armarWa();try{localStorage.setItem('nombres',JSON.stringify(nom))}catch(e){}}});
-verAnt();
-document.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>{
-  const e=+b.dataset.e,d=+b.dataset.d;
-  if(d>0&&(Math.max(...p)>=30||sets.length>=3))return;
-  if(p[e]+d<0)return;
-  guardar();
-  p[e]=Math.min(30,Math.max(0,p[e]+d));
-  if(d>0){bip();saca=e;try{localStorage.setItem('saque',saca)}catch(x){}verSaque()}
-  calma();ver();
-  if(navigator.vibrate)navigator.vibrate(20);
-});
-$('reset').onclick=()=>{
-  if(sets.length>=3||(!p[0]&&!p[1]))return;
-  if(!seguro){seguro=true;$('reset').textContent='¿Seguro? Tocá otra vez';t=setTimeout(()=>{calma();ver()},3000);return}
-  guardar();
-  sets.push({p:[...p],n:[pareja(0),pareja(1)]});
-  try{localStorage.setItem('sets',JSON.stringify(sets))}catch(e){}
-  verAnt();p=[0,0];calma();ver();
-};
-let seguroP=false,tp;
-function calmaP(){seguroP=false;clearTimeout(tp);$('partido').textContent='Nuevo partido'}
-$('partido').onclick=()=>{
-  if(!seguroP){seguroP=true;$('partido').textContent='¿Seguro? Tocá otra vez';tp=setTimeout(calmaP,3000);return}
-  guardar();
-  archivar();
-  sets=[];p=[0,0];calmaP();calma();
-  try{localStorage.setItem('sets','[]')}catch(e){}
-  verAnt();ver();
-};
-const pasos=[];
-function guardar(){pasos.push(JSON.stringify({p,sets,saca}));if(pasos.length>100)pasos.shift()}
-let saca=0;
-try{saca=+localStorage.getItem('saque')||0}catch(e){}
-function verSaque(){['r','a'].forEach((id,i)=>$(id).classList.toggle('saca',i===saca))}
-$('saque').onclick=()=>{saca=1-saca;try{localStorage.setItem('saque',saca)}catch(e){}verSaque()};
-verSaque();
-async function despierta(){try{await navigator.wakeLock.request('screen')}catch(e){}}
-document.addEventListener('click',despierta,{once:true});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)despierta()});
-despierta();
-let ac;
-function bip(){try{
-  ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();
-  const o=ac.createOscillator(),g=ac.createGain(),t0=ac.currentTime;
-  o.type='triangle';o.frequency.value=880;
-  g.gain.setValueAtTime(.4,t0);g.gain.exponentialRampToValueAtTime(.001,t0+.18);
-  o.connect(g);g.connect(ac.destination);o.start(t0);o.stop(t0+.2);
-}catch(e){}}
-let historial=[];
-try{const h=JSON.parse(localStorage.getItem('historial'));if(Array.isArray(h))historial=h}catch(e){}
-function archivar(){
-  const l=sets.map((s,i)=>'Set '+(i+1)+': '+s.n[0]+' '+s.p[0]+' - '+s.p[1]+' '+s.n[1]);
-  if(p[0]||p[1])l.push('Sin terminar: '+pareja(0)+' '+p[0]+' - '+p[1]+' '+pareja(1));
-  if(!l.length)return;
-  historial.unshift(new Date().toLocaleDateString('es-AR')+'\n'+l.join('\n'));
-  historial=historial.slice(0,50);
-  try{localStorage.setItem('historial',JSON.stringify(historial))}catch(e){}
-}
-function armarHist(){
-  const el=[...document.querySelectorAll('#lista input:checked')].map(c=>historial[+c.value]);
-  const a=$('wahist');
-  a.textContent=el.length?'Compartir elegidos ('+el.length+') por WhatsApp':'Elegí partidos para compartir';
-  a.style.opacity=el.length?1:.4;
-  a.href='https://wa.me/?text='+encodeURIComponent('Historial de partidos\n\n'+el.join('\n\n'));
-  a.onclick=e=>{if(!el.length)e.preventDefault()};
-}
-$('verhist').onclick=()=>{
-  if(historial.length){
-    $('lista').replaceChildren(...historial.map((h,i)=>{
-      const l=document.createElement('label'),c=document.createElement('input'),s=document.createElement('span');
-      c.type='checkbox';c.value=i;c.onchange=armarHist;s.textContent=h;l.append(c,s);return l}));
-  }else $('lista').textContent='Todavía no hay partidos guardados.';
-  $('wahist').hidden=!historial.length;
-  $('wahist').style.display=historial.length?'':'none';
-  armarHist();
-  $('hist').hidden=false;
-};
-let seguroH=false,th;
-function calmaH(){seguroH=false;clearTimeout(th);$('borrarh').textContent='Borrar historial'}
-$('borrarh').onclick=()=>{
-  if(!historial.length)return;
-  if(!seguroH){seguroH=true;$('borrarh').textContent='¿Seguro? Tocá otra vez';th=setTimeout(calmaH,3000);return}
-  historial=[];calmaH();
-  try{localStorage.setItem('historial','[]')}catch(e){}
-  $('verhist').onclick();
-};
-$('volver').onclick=()=>{calmaH();$('hist').hidden=true};
-function armarWa(){
-  const l=sets.map((s,i)=>'Set '+(i+1)+': '+s.n[0]+' '+s.p[0]+' - '+s.p[1]+' '+s.n[1]);
-  if(p[0]||p[1]||!l.length)l.push('En juego: '+pareja(0)+' '+p[0]+' - '+p[1]+' '+pareja(1));
-  $('wa').href='https://wa.me/?text='+encodeURIComponent('Resultados\n'+l.join('\n'));
-}
-ver();
-</script>
-</body>
+      @media (orientation: landscape) {
+        main {
+          flex-direction: row;
+        }
+        .num {
+          font-size: min(24vh, 22vw);
+        }
+        footer #msg,
+        footer a {
+          width: auto;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="marca">
+      <a href="/">Paleta Mendoza</a><span>Tanteador</span>
+    </header>
+    <main>
+      <section id="r">
+        <div class="pareja">
+          <input
+            maxlength="14"
+            placeholder="Jugador 1"
+            aria-label="Jugador 1 local"
+          /><input
+            maxlength="14"
+            placeholder="Jugador 2"
+            aria-label="Jugador 2 local"
+          />
+        </div>
+        <button
+          class="sumar"
+          data-e="0"
+          data-d="1"
+          aria-label="Sumar punto al local"
+        >
+          <span class="nombre">Local</span
+          ><span class="num" id="n0">0</span></button
+        ><button class="restar" data-e="0" data-d="-1">−1</button>
+      </section>
+      <section id="a">
+        <div class="pareja">
+          <input
+            maxlength="14"
+            placeholder="Jugador 1"
+            aria-label="Jugador 1 visitante"
+          /><input
+            maxlength="14"
+            placeholder="Jugador 2"
+            aria-label="Jugador 2 visitante"
+          />
+        </div>
+        <button
+          class="sumar"
+          data-e="1"
+          data-d="1"
+          aria-label="Sumar punto al visitante"
+        >
+          <span class="nombre">Visitante</span
+          ><span class="num" id="n1">0</span></button
+        ><button class="restar" data-e="1" data-d="-1">−1</button>
+      </section>
+    </main>
+    <div id="ant"></div>
+    <footer>
+      <span id="msg" aria-live="polite">Tocá un color para sumar</span
+      ><button id="reset">Nuevo set</button
+      ><button id="partido">Nuevo partido</button
+      ><button id="saque">Cambiar saque</button
+      ><button id="verhist">Historial</button
+      ><a id="wa" hidden target="_blank" rel="noopener" href="https://wa.me/"
+        >Compartir por WhatsApp</a
+      >
+    </footer>
+    <div id="hist" hidden>
+      <h2>Historial</h2>
+      <div id="lista"></div>
+      <a id="wahist" target="_blank" rel="noopener" href="https://wa.me/"
+        >Compartir historial por WhatsApp</a
+      ><button id="borrarh">Borrar historial</button
+      ><button id="volver">Volver</button>
+    </div>
+    <script>
+      let p = [0, 0],
+        seguro = false,
+        t;
+      try {
+        const g = JSON.parse(localStorage.getItem("tanteo"));
+        if (Array.isArray(g)) p = g;
+      } catch (e) {}
+      const $ = id => document.getElementById(id);
+      function ver() {
+        $("n0").textContent = p[0];
+        $("n1").textContent = p[1];
+        $("msg").textContent =
+          p[0] >= 30
+            ? "¡Ganó Local!"
+            : p[1] >= 30
+              ? "¡Ganó Visitante!"
+              : "Tocá un color para sumar";
+        try {
+          localStorage.setItem("tanteo", JSON.stringify(p));
+        } catch (e) {}
+        if (!seguro) $("reset").textContent = "Nuevo set";
+        $("reset").disabled = sets.length >= 3;
+        armarWa();
+      }
+      function calma() {
+        seguro = false;
+        clearTimeout(t);
+      }
+      const campos = [...document.querySelectorAll(".pareja input")];
+      let nom = ["", "", "", ""],
+        sets = [];
+      try {
+        const n = JSON.parse(localStorage.getItem("nombres"));
+        if (Array.isArray(n)) nom = n;
+        const s = JSON.parse(localStorage.getItem("sets"));
+        if (Array.isArray(s)) sets = s;
+      } catch (e) {}
+      const pareja = i =>
+        [nom[i * 2], nom[i * 2 + 1]].filter(Boolean).join(" y ") ||
+        ["Local", "Visitante"][i];
+      function verAnt() {
+        $("ant").replaceChildren(
+          ...[0, 1, 2].map(i => {
+            const d = document.createElement("div"),
+              s = sets[i];
+            d.textContent =
+              "Set " +
+              (i + 1) +
+              ": " +
+              (s ? s.n[0] + " " + s.p[0] + " – " + s.p[1] + " " + s.n[1] : "—");
+            return d;
+          })
+        );
+      }
+      campos.forEach((c, i) => {
+        c.value = nom[i] || "";
+        c.oninput = () => {
+          nom[i] = c.value;
+          armarWa();
+          try {
+            localStorage.setItem("nombres", JSON.stringify(nom));
+          } catch (e) {}
+        };
+      });
+      verAnt();
+      document.querySelectorAll("[data-e]").forEach(
+        b =>
+          (b.onclick = () => {
+            const e = +b.dataset.e,
+              d = +b.dataset.d;
+            if (d > 0 && (Math.max(...p) >= 30 || sets.length >= 3)) return;
+            if (p[e] + d < 0) return;
+            guardar();
+            p[e] = Math.min(30, Math.max(0, p[e] + d));
+            if (d > 0) {
+              bip();
+              saca = e;
+              try {
+                localStorage.setItem("saque", saca);
+              } catch (x) {}
+              verSaque();
+            }
+            calma();
+            ver();
+            if (navigator.vibrate) navigator.vibrate(20);
+          })
+      );
+      $("reset").onclick = () => {
+        if (sets.length >= 3 || (!p[0] && !p[1])) return;
+        if (!seguro) {
+          seguro = true;
+          $("reset").textContent = "¿Seguro? Tocá otra vez";
+          t = setTimeout(() => {
+            calma();
+            ver();
+          }, 3000);
+          return;
+        }
+        guardar();
+        sets.push({ p: [...p], n: [pareja(0), pareja(1)] });
+        try {
+          localStorage.setItem("sets", JSON.stringify(sets));
+        } catch (e) {}
+        verAnt();
+        p = [0, 0];
+        calma();
+        ver();
+      };
+      let seguroP = false,
+        tp;
+      function calmaP() {
+        seguroP = false;
+        clearTimeout(tp);
+        $("partido").textContent = "Nuevo partido";
+      }
+      $("partido").onclick = () => {
+        if (!seguroP) {
+          seguroP = true;
+          $("partido").textContent = "¿Seguro? Tocá otra vez";
+          tp = setTimeout(calmaP, 3000);
+          return;
+        }
+        guardar();
+        archivar();
+        sets = [];
+        p = [0, 0];
+        calmaP();
+        calma();
+        try {
+          localStorage.setItem("sets", "[]");
+        } catch (e) {}
+        verAnt();
+        ver();
+      };
+      const pasos = [];
+      function guardar() {
+        pasos.push(JSON.stringify({ p, sets, saca }));
+        if (pasos.length > 100) pasos.shift();
+      }
+      let saca = 0;
+      try {
+        saca = +localStorage.getItem("saque") || 0;
+      } catch (e) {}
+      function verSaque() {
+        ["r", "a"].forEach((id, i) =>
+          $(id).classList.toggle("saca", i === saca)
+        );
+      }
+      $("saque").onclick = () => {
+        saca = 1 - saca;
+        try {
+          localStorage.setItem("saque", saca);
+        } catch (e) {}
+        verSaque();
+      };
+      verSaque();
+      async function despierta() {
+        try {
+          await navigator.wakeLock.request("screen");
+        } catch (e) {}
+      }
+      document.addEventListener("click", despierta, { once: true });
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) despierta();
+      });
+      despierta();
+      let ac;
+      function bip() {
+        try {
+          ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+          ac.resume();
+          const o = ac.createOscillator(),
+            g = ac.createGain(),
+            t0 = ac.currentTime;
+          o.type = "triangle";
+          o.frequency.value = 880;
+          g.gain.setValueAtTime(0.4, t0);
+          g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.18);
+          o.connect(g);
+          g.connect(ac.destination);
+          o.start(t0);
+          o.stop(t0 + 0.2);
+        } catch (e) {}
+      }
+      let historial = [];
+      try {
+        const h = JSON.parse(localStorage.getItem("historial"));
+        if (Array.isArray(h)) historial = h;
+      } catch (e) {}
+      function archivar() {
+        const l = sets.map(
+          (s, i) =>
+            "Set " +
+            (i + 1) +
+            ": " +
+            s.n[0] +
+            " " +
+            s.p[0] +
+            " - " +
+            s.p[1] +
+            " " +
+            s.n[1]
+        );
+        if (p[0] || p[1])
+          l.push(
+            "Sin terminar: " +
+              pareja(0) +
+              " " +
+              p[0] +
+              " - " +
+              p[1] +
+              " " +
+              pareja(1)
+          );
+        if (!l.length) return;
+        historial.unshift(
+          new Date().toLocaleDateString("es-AR") + "\n" + l.join("\n")
+        );
+        historial = historial.slice(0, 50);
+        try {
+          localStorage.setItem("historial", JSON.stringify(historial));
+        } catch (e) {}
+      }
+      function armarHist() {
+        const el = [...document.querySelectorAll("#lista input:checked")].map(
+          c => historial[+c.value]
+        );
+        const a = $("wahist");
+        a.textContent = el.length
+          ? "Compartir elegidos (" + el.length + ") por WhatsApp"
+          : "Elegí partidos para compartir";
+        a.style.opacity = el.length ? 1 : 0.4;
+        a.href =
+          "https://wa.me/?text=" +
+          encodeURIComponent("Historial de partidos\n\n" + el.join("\n\n"));
+        a.onclick = e => {
+          if (!el.length) e.preventDefault();
+        };
+      }
+      $("verhist").onclick = () => {
+        if (historial.length) {
+          $("lista").replaceChildren(
+            ...historial.map((h, i) => {
+              const l = document.createElement("label"),
+                c = document.createElement("input"),
+                s = document.createElement("span");
+              c.type = "checkbox";
+              c.value = i;
+              c.onchange = armarHist;
+              s.textContent = h;
+              l.append(c, s);
+              return l;
+            })
+          );
+        } else $("lista").textContent = "Todavía no hay partidos guardados.";
+        $("wahist").hidden = !historial.length;
+        $("wahist").style.display = historial.length ? "" : "none";
+        armarHist();
+        $("hist").hidden = false;
+      };
+      let seguroH = false,
+        th;
+      function calmaH() {
+        seguroH = false;
+        clearTimeout(th);
+        $("borrarh").textContent = "Borrar historial";
+      }
+      $("borrarh").onclick = () => {
+        if (!historial.length) return;
+        if (!seguroH) {
+          seguroH = true;
+          $("borrarh").textContent = "¿Seguro? Tocá otra vez";
+          th = setTimeout(calmaH, 3000);
+          return;
+        }
+        historial = [];
+        calmaH();
+        try {
+          localStorage.setItem("historial", "[]");
+        } catch (e) {}
+        $("verhist").onclick();
+      };
+      $("volver").onclick = () => {
+        calmaH();
+        $("hist").hidden = true;
+      };
+      function armarWa() {
+        const l = sets.map(
+          (s, i) =>
+            "Set " +
+            (i + 1) +
+            ": " +
+            s.n[0] +
+            " " +
+            s.p[0] +
+            " - " +
+            s.p[1] +
+            " " +
+            s.n[1]
+        );
+        if (p[0] || p[1] || !l.length)
+          l.push(
+            "En juego: " +
+              pareja(0) +
+              " " +
+              p[0] +
+              " - " +
+              p[1] +
+              " " +
+              pareja(1)
+          );
+        $("wa").href =
+          "https://wa.me/?text=" +
+          encodeURIComponent("Resultados\n" + l.join("\n"));
+      }
+      ver();
+    </script>
+  </body>
 </html>
