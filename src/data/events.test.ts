@@ -71,7 +71,7 @@ describe("event schema", () => {
 });
 
 describe("event registry", () => {
-  it("declares Torneo Núcleo GYE", () => {
+  it("declares Torneo Núcleo GYE, hidden from the menu", () => {
     const event = getEvent("nucleo-gye-2026");
 
     expect(event).toMatchObject({
@@ -79,7 +79,7 @@ describe("event registry", () => {
       nombreMenu: "Núcleo GYE",
       club: "gimnasia-y-esgrima",
       puntuacion: { mejorDe: 1, tantos: [21] },
-      enMenu: true,
+      enMenu: false,
       categorias: ["Núcleo A", "Núcleo B", "Goma"],
     });
     expect(events).toContain(event);
