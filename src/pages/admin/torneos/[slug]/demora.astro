@@ -28,8 +28,8 @@ import {
 // the form again with what was typed and the error next to each field. The
 // admin and the assigned operators, only while in progress (a draft or a
 // finished tournament shows why not); rendered on demand behind
-// src/middleware.ts. The counter is the only script, and the form works
-// without it.
+// src/middleware.ts. The scripts (digits only in the minutes, the
+// counter) only help: the form works without them.
 export const prerender = false;
 
 const slug = Astro.params.slug ?? "";
@@ -129,15 +129,18 @@ const back =
         />
 
         <form method="post" data-astro-reload novalidate class="mt-2">
-          <TextField
-            id={LIVE_STATUS_FIELD_IDS.delay}
-            name={LIVE_STATUS_FIELDS.delay}
-            label="Demora, en minutos"
-            value={form.values.delay}
-            hint="Por ejemplo, 20. Para sacar la demora, dejalo vacío o en 0."
-            error={errorFor("delay")}
-            inputmode="numeric"
-          />
+          <div data-digits-only>
+            <TextField
+              id={LIVE_STATUS_FIELD_IDS.delay}
+              name={LIVE_STATUS_FIELDS.delay}
+              label="Demora, en minutos"
+              value={form.values.delay}
+              hint="Por ejemplo, 20. Para sacar la demora, dejalo vacío o en 0."
+              error={errorFor("delay")}
+              inputmode="numeric"
+              pattern="[0-9]*"
+            />
+          </div>
 
           <div class="mt-6" data-notice-field>
             <label for={noticeId} class="block text-lg font-semibold">
@@ -212,6 +215,18 @@ const back =
 </AdminLayout>
 
 <script>
+  // The minutes take digits only: anything else typed or pasted is dropped
+  // as it arrives (desktop keyboards have letters). Not a number input,
+  // which takes e, -, + and a decimal point. The server checks anyway.
+  for (const input of document.querySelectorAll<HTMLInputElement>(
+    "[data-digits-only] input"
+  )) {
+    input.addEventListener("input", () => {
+      const digits = input.value.replace(/\D/g, "");
+      if (digits !== input.value) input.value = digits;
+    });
+  }
+
   // The counter follows the typing. The server checks the limit anyway.
   for (const field of document.querySelectorAll("[data-notice-field]")) {
     const input = field.querySelector<HTMLTextAreaElement>("textarea");

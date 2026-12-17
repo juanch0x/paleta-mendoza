@@ -75,4 +75,14 @@ describe("the Demora y aviso page", () => {
     expect(page).toMatch(/<Button type="submit">\s*Guardar\s*<\/Button>/);
     expect(page).toContain('inputmode="numeric"');
   });
+
+  it("takes digits only in the minutes, with a numeric keyboard and no type=number", () => {
+    expect(page).toMatch(
+      /<div data-digits-only>\s*<TextField\s+id=\{LIVE_STATUS_FIELD_IDS\.delay\}[^>]*inputmode="numeric"\s+pattern="\[0-9\]\*"/
+    );
+    expect(page).not.toContain('type="number"');
+    // The script that drops non-digits on input, pasted text included.
+    expect(page).toContain('"[data-digits-only] input"');
+    expect(page).toContain('input.value.replace(/\\D/g, "")');
+  });
 });
