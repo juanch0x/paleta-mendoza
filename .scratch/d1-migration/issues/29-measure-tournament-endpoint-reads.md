@@ -26,3 +26,4 @@
 **Notes and constraints:**
 
 - **Production database.** Measure on the preview database. Agents never run remote commands against the D1 databases; the read budget is account-wide, so every extra request counts against production too.
+- 2026-12-17 (from the issue 28 resilience review): also measure Worker requests, not only D1 rows. Since issue 28 the header live dot calls `/api/torneo-en-juego.json` (at most about once a minute per tab), and every call is a Worker request against the free plan's 100k a day, shared with admin, `/api/torneos/*` and the SSR pages. During the dress rehearsal, read the daily request count in the Cloudflare dashboard next to the D1 rows, and consider a notification at about 70% of 100k.
