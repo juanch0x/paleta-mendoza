@@ -141,6 +141,8 @@ describe("the public text", () => {
   it("shows the notice time in Argentina time", () => {
     expect(noticeTime("2026-12-17T18:40:00.000Z")).toBe("15:40");
     expect(noticeTime("2026-12-18T02:05:00.000Z")).toBe("23:05");
+    // Midnight is 00, not 24.
+    expect(noticeTime("2026-12-17T03:05:00.000Z")).toBe("00:05");
     expect(noticeHeading("2026-12-17T18:40:00.000Z")).toBe(
       "Aviso (actualizado 15:40):"
     );

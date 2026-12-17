@@ -202,21 +202,18 @@ describe("tournamentLiveStatusPage", () => {
   });
 
   it("keeps the notice time when only the delay changes", async () => {
+    const stored = "2026-12-17T15:00:00.000Z";
+    // Otherwise a stamp of `now` would pass too.
+    expect(NOW.toISOString()).not.toBe(stored);
     const { options, row } = setup([
-      inProgress({
-        notice: "Llueve",
-        noticeUpdatedAt: "2026-12-17T15:00:00.000Z",
-      }),
+      inProgress({ notice: "Llueve", noticeUpdatedAt: stored }),
     ]);
 
     await tournamentLiveStatusPage(
       options("POST", { demora: "30", aviso: "Llueve" })
     );
 
-    expect(row()).toMatchObject({
-      delayMinutes: 30,
-      noticeUpdatedAt: "2026-12-17T15:00:00.000Z",
-    });
+    expect(row()).toMatchObject({ delayMinutes: 30, noticeUpdatedAt: stored });
   });
 
   it("refuses a notice over the length cap, keeping what was typed and writing nothing", async () => {

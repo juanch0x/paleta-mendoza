@@ -55,7 +55,9 @@ describe("the delay and the notice on the public page", () => {
   });
 
   /** Posts the "Demora y aviso" form as the assigned operator. */
-  const post = (form: Record<string, string>, now = new Date()) =>
+  /** Every save happens at this instant, unless a test says otherwise. */
+  const NOW = new Date("2026-12-17T18:40:00.000Z");
+  const post = (form: Record<string, string>, now = NOW) =>
     tournamentLiveStatusPage({
       panel: operator,
       request: new Request(
@@ -131,10 +133,7 @@ describe("the delay and the notice on the public page", () => {
   });
 
   it("shows a notice with its update time, and Borrar aviso removes it", async () => {
-    await post(
-      { demora: "", aviso: "Cancha 2 sin luz" },
-      new Date("2026-12-17T18:40:00.000Z")
-    );
+    await post({ demora: "", aviso: "Cancha 2 sin luz" });
 
     const shown = await publicNotice();
     expect(shown).toContain("Aviso (actualizado 15:40):");

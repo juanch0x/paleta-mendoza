@@ -312,6 +312,10 @@ describe("tournament routes", () => {
     }
   });
 
+  it("reserves the Demora y aviso segment, so no category can hide it", () => {
+    expect(RESERVED_TOURNAMENT_SECTIONS).toContain("demora");
+  });
+
   it("gives no seeded category a reserved segment as its slug", () => {
     const ids = [...CATEGORY_SEED.matchAll(/\('([a-z0-9-]+)',/g)].map(
       match => match[1]
