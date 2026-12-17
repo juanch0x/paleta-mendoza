@@ -275,6 +275,9 @@ export function createD1TournamentAdminRepository(
           scoring: tournaments.scoring,
           hasResults: sql<number>`${withResults}`,
           operatorIds,
+          delayMinutes: tournaments.delayMinutes,
+          notice: tournaments.notice,
+          noticeUpdatedAt: tournaments.noticeUpdatedAt,
         })
         .from(tournaments)
         .innerJoin(clubs, eq(clubs.id, tournaments.clubId))
@@ -448,6 +451,33 @@ export function createD1TournamentAdminRepository(
               AND NOT ${hasFinal(sql`m.category_id`)})
         RETURNING id`);
       return rows.length ? "finished" : "not-finishable";
+    },
+    async updateLiveStatus(tournament) {
+      const rows = await db
+        .update(tournaments)
+        .set({
+          delayMinutes: tournament.delayMinutes,
+          notice: tournament.notice,
+          noticeUpdatedAt: tournament.noticeUpdatedAt,
+        })
+        .where(
+          and(
+            eq(tournaments.slug, tournament.slug),
+            eq(tournaments.status, "in_progress")
+          )
+        )
+        .returning({ id: tournaments.id });
+      return rows.length ? "updated" : "not-in-progress";
+    },
+    async clearNotice(slug) {
+      const rows = await db
+        .update(tournaments)
+        .set({ notice: null, noticeUpdatedAt: null })
+        .where(
+          and(eq(tournaments.slug, slug), eq(tournaments.status, "in_progress"))
+        )
+        .returning({ id: tournaments.id });
+      return rows.length ? "cleared" : "not-in-progress";
     },
     async returnToDraft(slug) {
       // The delay and the notice go too, as on finish: a stale notice must
@@ -1327,6 +1357,9 @@ export function createD1ArchivedTournamentRepository(
           clubName: sql<string>`${clubs.name}`.as("club_name"),
           clubLogo: clubs.logoPath,
           status: tournaments.status,
+          delayMinutes: tournaments.delayMinutes,
+          notice: tournaments.notice,
+          noticeUpdatedAt: tournaments.noticeUpdatedAt,
         })
         .from(tournaments)
         .innerJoin(clubs, eq(clubs.id, tournaments.clubId))
@@ -1432,7 +1465,14 @@ export function createD1ArchivedTournamentRepository(
         alcance: tournamentScope({ partidos }),
         parejas: parejasBy.get(row.id) ?? [],
         partidos,
-        ...(row.status === "in_progress" && { inProgress: true }),
+        ...(row.status === "in_progress" && {
+          inProgress: true,
+          liveStatus: {
+            delayMinutes: row.delayMinutes,
+            notice: row.notice,
+            noticeUpdatedAt: row.noticeUpdatedAt,
+          },
+        }),
       };
     });
   }

@@ -99,11 +99,103 @@ describe("D1 TournamentAdminRepository", () => {
       scoring: { bestOf: 1, targets: [15] },
       hasResults: false,
       operatorIds: expect.arrayContaining(["op-1", "op-2"]),
+      delayMinutes: null,
+      notice: null,
+      noticeUpdatedAt: null,
     });
     await expect(repository().get("otono-regatas-2027")).resolves.toMatchObject(
       { hasResults: true, operatorIds: [] }
     );
     await expect(repository().get("no-existe")).resolves.toBeUndefined();
+  });
+
+  describe("delay and notice (issue 27)", () => {
+    const IN_PROGRESS = "apertura-villa-emilia-2027";
+    const live = (slug: string) =>
+      repository()
+        .get(slug)
+        .then(found => ({
+          delayMinutes: found?.delayMinutes,
+          notice: found?.notice,
+          noticeUpdatedAt: found?.noticeUpdatedAt,
+        }));
+
+    it("sets the delay and the notice of the tournament in progress, and reads them back", async () => {
+      await expect(
+        repository().updateLiveStatus({
+          slug: IN_PROGRESS,
+          delayMinutes: 20,
+          notice: "Cancha 2 sin luz",
+          noticeUpdatedAt: "2026-12-17T18:40:00.000Z",
+        })
+      ).resolves.toBe("updated");
+
+      await expect(live(IN_PROGRESS)).resolves.toEqual({
+        delayMinutes: 20,
+        notice: "Cancha 2 sin luz",
+        noticeUpdatedAt: "2026-12-17T18:40:00.000Z",
+      });
+    });
+
+    it("clears both with null", async () => {
+      await proxy.env.DB.prepare(
+        "UPDATE tournaments SET delay_minutes = 20, notice = 'Llueve', notice_updated_at = '2026-12-15T10:00:00.000Z' WHERE id = 2"
+      ).run();
+
+      await expect(
+        repository().updateLiveStatus({
+          slug: IN_PROGRESS,
+          delayMinutes: null,
+          notice: null,
+          noticeUpdatedAt: null,
+        })
+      ).resolves.toBe("updated");
+
+      await expect(live(IN_PROGRESS)).resolves.toEqual({
+        delayMinutes: null,
+        notice: null,
+        noticeUpdatedAt: null,
+      });
+    });
+
+    it("clears the notice and its time, keeping the delay", async () => {
+      await proxy.env.DB.prepare(
+        "UPDATE tournaments SET delay_minutes = 20, notice = 'Llueve', notice_updated_at = '2026-12-15T10:00:00.000Z' WHERE id = 2"
+      ).run();
+
+      await expect(repository().clearNotice(IN_PROGRESS)).resolves.toBe(
+        "cleared"
+      );
+
+      await expect(live(IN_PROGRESS)).resolves.toEqual({
+        delayMinutes: 20,
+        notice: null,
+        noticeUpdatedAt: null,
+      });
+    });
+
+    it.each([
+      ["a draft", "clausura-regatas-2027"],
+      ["a finished tournament", "clausura-regatas-2026"],
+      ["an unknown slug", "no-existe"],
+    ])("writes nothing to %s", async (_, slug) => {
+      await expect(
+        repository().updateLiveStatus({
+          slug,
+          delayMinutes: 20,
+          notice: "Llueve",
+          noticeUpdatedAt: "2026-12-17T18:40:00.000Z",
+        })
+      ).resolves.toBe("not-in-progress");
+      await expect(repository().clearNotice(slug)).resolves.toBe(
+        "not-in-progress"
+      );
+
+      const rows = await proxy.env.DB.prepare(
+        "SELECT count(*) AS n FROM tournaments WHERE delay_minutes IS NOT NULL OR notice IS NOT NULL"
+      ).first<{ n: number }>();
+      expect(rows?.n).toBe(0);
+    });
   });
 
   describe("operators (issue 26)", () => {
@@ -291,6 +383,9 @@ describe("D1 TournamentAdminRepository", () => {
       scoring: DEFAULT_SCORING,
       hasResults: false,
       operatorIds: [],
+      delayMinutes: null,
+      notice: null,
+      noticeUpdatedAt: null,
     });
     const stored = await proxy.env.DB.prepare(
       "SELECT scoring FROM tournaments WHERE slug = 'apertura-regatas-2028'"
