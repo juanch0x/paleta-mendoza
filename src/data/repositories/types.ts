@@ -9,6 +9,7 @@ import type {
   PositionRow,
 } from "../../domain/player-official-change.js";
 import type { LiveStatus } from "../../domain/live-status.js";
+import type { LiveTournament } from "../live-tournament.js";
 import type { TournamentStatus } from "../../domain/tournament-admin.js";
 import type { TournamentScoring } from "../../domain/tournament-scoring.js";
 
@@ -255,6 +256,16 @@ export interface PublishedTournamentRepository {
   summary(slug: string): Promise<TournamentSummary | undefined>;
   /** The public tournament with this slug, or `undefined`. */
   get(slug: string): Promise<ArchiveRecord | undefined>;
+}
+
+/**
+ * The federation tournament in progress, for the header's live dot (issue
+ * 28). There is at most one (the store enforces it), so this is one small
+ * read.
+ */
+export interface LiveTournamentRepository {
+  /** The tournament in progress, or `undefined` when none is. */
+  inProgress(): Promise<LiveTournament | undefined>;
 }
 
 /** A federation tournament in the admin's list, any status. */

@@ -361,3 +361,71 @@ describe("D1 ArchivedTournamentRepository", () => {
     ]);
   });
 });
+
+// The header's live dot (issue 28): one small read of the tournament in
+// progress, through the `tournaments_single_in_progress` partial index.
+describe("D1 LiveTournamentRepository", () => {
+  let proxy: PlatformProxy<{ DB: D1Database }>;
+
+  beforeAll(async () => {
+    proxy = await createMigratedLocalD1();
+    for (const sql of SETUP) await proxy.env.DB.prepare(sql).run();
+  }, 30_000);
+
+  afterAll(async () => {
+    await proxy?.dispose();
+  });
+
+  /** The database, keeping the SQL of the statements prepared through it. */
+  function recorded(db: D1Database) {
+    const statements: string[] = [];
+    const wrapped = new Proxy(db, {
+      get(target, key) {
+        const value = Reflect.get(target, key);
+        if (typeof value !== "function") return value;
+        return (...args: unknown[]) => {
+          if (key === "prepare") statements.push(String(args[0]));
+          return value.apply(target, args);
+        };
+      },
+    });
+    return { db: wrapped, statements };
+  }
+
+  it("answers the slug and name of the tournament in progress, in one query", async () => {
+    const { db, statements } = recorded(proxy.env.DB);
+
+    expect(await createD1ArchivedTournamentRepository(db).inProgress()).toEqual(
+      {
+        slug: "apertura-villa-emilia-2027",
+        nombre: "Apertura · Villa Emilia",
+      }
+    );
+    expect(statements).toHaveLength(1);
+  });
+
+  it("reads through the single-in-progress partial index", async () => {
+    const { db, statements } = recorded(proxy.env.DB);
+    await createD1ArchivedTournamentRepository(db).inProgress();
+
+    const plan = await proxy.env.DB.prepare(
+      `EXPLAIN QUERY PLAN ${statements[0]}`
+    )
+      .bind("in_progress", 1)
+      .all<{ detail: string }>();
+
+    expect(plan.results.map(row => row.detail).join("\n")).toContain(
+      "tournaments_single_in_progress"
+    );
+  });
+
+  it("answers nothing when no tournament is in progress", async () => {
+    await proxy.env.DB.prepare(
+      "UPDATE tournaments SET status = 'finished' WHERE status = 'in_progress'"
+    ).run();
+
+    expect(
+      await createD1ArchivedTournamentRepository(proxy.env.DB).inProgress()
+    ).toBeUndefined();
+  });
+});
