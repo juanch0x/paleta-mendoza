@@ -1,19 +1,38 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { loadLiveDot } from "./live-dot";
+import {
+  initLiveDot,
+  LIVE_DOT_ATTRIBUTE,
+  LIVE_DOT_REUSE_MS,
+  LIVE_LINK_ATTRIBUTE,
+  loadLiveDot,
+  resetLiveDotForTests,
+} from "./live-dot";
 
-// The header's live marks as `Header.astro` renders them: hidden until the
-// browser learns a tournament is in progress.
+// The header's live dot (issue 28) in the browser. The marks below are the
+// ones `Header.astro` renders: the first test checks the header still uses
+// the attributes this script queries.
 const HEADER = `
-  <a id="active-tournament-shortcut" data-live-tournament-link hidden
+  <a id="active-tournament-shortcut" ${LIVE_LINK_ATTRIBUTE} hidden
      href="/torneos/" aria-label="Ver torneo en curso" title="Ver torneo en curso"></a>
-  <a href="/torneos/">Torneos <span data-live-tournament-dot hidden></span></a>
+  <a href="/torneos/">Torneos <span ${LIVE_DOT_ATTRIBUTE} hidden></span></a>
 `;
 
+const villaEmilia = {
+  slug: "apertura-villa-emilia-2027",
+  nombre: "Apertura · Villa Emilia",
+};
+
 let header: HTMLElement;
+let clock = 0;
+const now = () => clock;
 
 beforeEach(() => {
+  resetLiveDotForTests();
+  sessionStorage.clear();
+  clock = 1_000_000;
   header = document.createElement("header");
   header.innerHTML = HEADER;
   document.body.appendChild(header);
@@ -23,31 +42,44 @@ afterEach(() => {
   header.remove();
 });
 
-const answer = (body: unknown, status = 200) =>
-  vi.fn<(url: string) => Promise<Response>>(
-    async () => new Response(JSON.stringify(body), { status })
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status });
+/** A fetcher that answers `bodies` in turn (the last one repeats). */
+const answers = (...bodies: (() => Response | Promise<Response>)[]) => {
+  let call = 0;
+  return vi.fn<(url: string) => Promise<Response>>(async () =>
+    bodies[Math.min(call++, bodies.length - 1)]()
   );
+};
+const on = () => json({ tournament: villaEmilia });
+const off = () => json({ tournament: null });
+const failing = () => json({ error: "unavailable" }, 500);
+
+const load = (fetcher: (url: string) => Promise<Response>) =>
+  loadLiveDot(header, { fetcher, now });
 
 const link = () =>
-  header.querySelector<HTMLAnchorElement>("[data-live-tournament-link]")!;
-const dot = () =>
-  header.querySelector<HTMLElement>("[data-live-tournament-dot]")!;
+  header.querySelector<HTMLAnchorElement>(`[${LIVE_LINK_ATTRIBUTE}]`)!;
+const dot = () => header.querySelector<HTMLElement>(`[${LIVE_DOT_ATTRIBUTE}]`)!;
+const isOn = () => !link().hidden && !dot().hidden;
+const isOff = () => link().hidden && dot().hidden;
 
 describe("the header live dot", () => {
+  it("Header.astro renders both marks hidden, with the attributes it queries", () => {
+    const source = readFileSync("src/components/Header.astro", "utf8");
+
+    expect(source).toMatch(new RegExp(`${LIVE_LINK_ATTRIBUTE}\\s+hidden`));
+    expect(source).toMatch(new RegExp(`${LIVE_DOT_ATTRIBUTE}\\s+hidden`));
+    expect(source).toContain("initLiveDot(document);");
+  });
+
   it("turns on and links to the tournament in progress", async () => {
-    const fetcher = answer({
-      tournament: {
-        slug: "apertura-villa-emilia-2027",
-        nombre: "Apertura · Villa Emilia",
-      },
-    });
+    const fetcher = answers(on);
 
-    await loadLiveDot(header, fetcher);
+    await load(fetcher);
 
-    expect(fetcher).toHaveBeenCalledTimes(1);
     expect(fetcher).toHaveBeenCalledWith("/api/torneo-en-juego.json");
-    expect(link().hidden).toBe(false);
-    expect(dot().hidden).toBe(false);
+    expect(isOn()).toBe(true);
     expect(link().getAttribute("href")).toBe(
       "/torneos/apertura-villa-emilia-2027/"
     );
@@ -57,45 +89,120 @@ describe("the header live dot", () => {
   });
 
   it("stays off when no tournament is in progress", async () => {
-    await loadLiveDot(header, answer({ tournament: null }));
+    await load(answers(off));
 
-    expect(link().hidden).toBe(true);
-    expect(dot().hidden).toBe(true);
+    expect(isOff()).toBe(true);
   });
 
-  it("stays off when the endpoint fails", async () => {
-    await loadLiveDot(header, answer({ error: "unavailable" }, 500));
+  it("stays off when the first request fails", async () => {
+    await load(answers(failing));
 
-    expect(link().hidden).toBe(true);
-    expect(dot().hidden).toBe(true);
+    expect(isOff()).toBe(true);
+  });
+
+  it("keeps the last answer when a later request fails: on, 500, still on", async () => {
+    const fetcher = answers(
+      on,
+      failing,
+      () => Promise.reject(new TypeError("offline")),
+      () => json({ tournament: "malformed" })
+    );
+    await load(fetcher);
+
+    for (let i = 0; i < 3; i += 1) {
+      clock += LIVE_DOT_REUSE_MS;
+      await load(fetcher);
+      expect(isOn()).toBe(true);
+    }
+    expect(fetcher).toHaveBeenCalledTimes(4);
   });
 
   it("turns off once the tournament is finished or back in draft", async () => {
-    await loadLiveDot(
-      header,
-      answer({ tournament: { slug: "a", nombre: "A" } })
-    );
-    await loadLiveDot(header, answer({ tournament: null }));
+    const fetcher = answers(on, off);
+    await load(fetcher);
 
-    expect(link().hidden).toBe(true);
-    expect(dot().hidden).toBe(true);
+    clock += LIVE_DOT_REUSE_MS;
+    await load(fetcher);
+
+    expect(isOff()).toBe(true);
   });
 
-  it("keeps the last answer on the next page while it asks again", async () => {
-    await loadLiveDot(
-      header,
-      answer({ tournament: { slug: "a", nombre: "A" } })
+  it("never lets an older, slower answer overwrite a newer one", async () => {
+    let answerOlder: (response: Response) => void = () => {};
+    const fetcher = answers(
+      () => new Promise<Response>(resolve => (answerOlder = resolve)),
+      off
     );
-    // A view transition swaps in a new header, with the marks hidden.
+
+    const older = load(fetcher);
+    await load(fetcher);
+    answerOlder(on());
+    await older;
+
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(isOff()).toBe(true);
+  });
+
+  it("asks once for two pages within a minute, and again after it", async () => {
+    const fetcher = answers(on);
+
+    await load(fetcher);
+    clock += LIVE_DOT_REUSE_MS - 1;
+    header.innerHTML = HEADER; // the next page's header
+    await load(fetcher);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(isOn()).toBe(true);
+
+    clock += 1;
+    await load(fetcher);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("reuses the answer of another page of the same tab (session storage)", async () => {
+    await load(answers(on));
+    resetLiveDotForTests(); // a full page load: no memory, same tab storage
     header.innerHTML = HEADER;
-    let shownWhileAsking: boolean | undefined;
+    const fetcher = answers(off);
 
-    await loadLiveDot(header, async () => {
-      shownWhileAsking = !dot().hidden;
-      return new Response(JSON.stringify({ tournament: null }));
-    });
+    await load(fetcher);
 
-    expect(shownWhileAsking).toBe(true);
-    expect(dot().hidden).toBe(true);
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(isOn()).toBe(true);
+  });
+
+  it("works without session storage", async () => {
+    const fetcher = answers(on);
+
+    await loadLiveDot(header, { fetcher, now, storage: null });
+    await loadLiveDot(header, { fetcher, now, storage: null });
+
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(isOn()).toBe(true);
+  });
+});
+
+describe("initLiveDot", () => {
+  it("listens to astro:page-load once, however often it is called", async () => {
+    const doc = document.implementation.createHTMLDocument("page");
+    doc.body.innerHTML = HEADER;
+    const fetcher = answers(on);
+    const pageLoad = async () => {
+      doc.dispatchEvent(new Event("astro:page-load"));
+      await vi.waitFor(() =>
+        expect(
+          doc.querySelector<HTMLElement>(`[${LIVE_DOT_ATTRIBUTE}]`)!.hidden
+        ).toBe(false)
+      );
+    };
+
+    initLiveDot(doc, { fetcher, now });
+    initLiveDot(doc, { fetcher, now });
+    await pageLoad();
+    await pageLoad();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    clock += LIVE_DOT_REUSE_MS;
+    await pageLoad();
+    expect(fetcher).toHaveBeenCalledTimes(2);
   });
 });

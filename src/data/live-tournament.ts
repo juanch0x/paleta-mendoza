@@ -45,18 +45,28 @@ export function liveTournamentOf(
     : undefined;
 }
 
+/** What a request to the endpoint gives the header. */
+export type LiveTournamentResult =
+  | { kind: "ok"; tournament: LiveTournament | null }
+  /** The network, the server or the body failed: keep the last answer. */
+  | { kind: "failed" };
+
 /**
  * Asks the endpoint for the tournament in progress. Never throws: a failed
- * request or an unexpected body answers `null`, so the dot stays off.
+ * request or an unexpected body is `failed`, told apart from "none in
+ * progress", so the header can keep its last answer.
  */
 export async function fetchLiveTournament(
   fetcher: (url: string) => Promise<Response> = fetch
-): Promise<LiveTournament | null> {
+): Promise<LiveTournamentResult> {
   try {
     const response = await fetcher(LIVE_TOURNAMENT_PATH);
-    if (!response.ok) return null;
-    return liveTournamentOf(await response.json()) ?? null;
+    if (!response.ok) return { kind: "failed" };
+    const tournament = liveTournamentOf(await response.json());
+    return tournament === undefined
+      ? { kind: "failed" }
+      : { kind: "ok", tournament };
   } catch {
-    return null;
+    return { kind: "failed" };
   }
 }

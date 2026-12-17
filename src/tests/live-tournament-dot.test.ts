@@ -3,9 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { LiveTournament } from "../data/live-tournament";
 
-// The header's live dot from the database (issue 28). Astro pages cannot be
-// rendered here, so `Header.astro` is checked through its source; the
-// endpoint is a plain route and is called.
+// The header's live dot from the database (issue 28). Its browser behavior
+// is tested in src/components/live-dot.dom.test.ts; here, the header's
+// source and the endpoint route.
 
 const inProgress = vi.hoisted(() => ({
   current: undefined as LiveTournament | undefined,
@@ -16,34 +16,16 @@ vi.mock("@/server/public/tournament-sources", () => ({
   }),
 }));
 
-const source = (path: string) =>
-  readFile(new URL(path, import.meta.url), "utf8");
-
 describe("the header's live dot", () => {
   it("no longer reads PUBLIC_TOURNAMENT_ACTIVE", async () => {
-    const header = await source("../components/Header.astro");
+    const header = await readFile(
+      new URL("../components/Header.astro", import.meta.url),
+      "utf8"
+    );
 
     expect(header).not.toContain("hasActiveTournament");
     expect(header).not.toContain("tournament-availability");
     expect(header).not.toContain("PUBLIC_TOURNAMENT_ACTIVE");
-  });
-
-  it("renders its marks hidden and lets the browser show them", async () => {
-    const header = await source("../components/Header.astro");
-
-    expect(header).toMatch(/data-live-tournament-link\s+hidden/);
-    expect(header).toMatch(/data-live-tournament-dot\s+hidden/);
-  });
-
-  it("asks the endpoint once per page, with no polling", async () => {
-    const header = await source("../components/Header.astro");
-
-    expect(header).toContain(
-      'document.addEventListener("astro:page-load", () => void loadLiveDot());'
-    );
-    expect(header.match(/loadLiveDot\(/g)).toHaveLength(1);
-    expect(header).not.toContain("setInterval");
-    expect(header).not.toContain("setTimeout");
   });
 });
 

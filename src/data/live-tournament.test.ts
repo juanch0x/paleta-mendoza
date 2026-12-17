@@ -40,21 +40,31 @@ describe("fetchLiveTournament", () => {
       return answer({ tournament: villaEmilia })();
     });
 
-    expect(found).toEqual(villaEmilia);
+    expect(found).toEqual({ kind: "ok", tournament: villaEmilia });
     expect(urls).toEqual([LIVE_TOURNAMENT_PATH]);
   });
 
-  it("answers null when none is in progress, the server fails or the network fails", async () => {
-    expect(await fetchLiveTournament(answer({ tournament: null }))).toBeNull();
+  it("answers null when none is in progress", async () => {
+    expect(await fetchLiveTournament(answer({ tournament: null }))).toEqual({
+      kind: "ok",
+      tournament: null,
+    });
+  });
+
+  it("tells a failure apart from none in progress: server, network or body", async () => {
+    const failed = { kind: "failed" };
     expect(
       await fetchLiveTournament(answer({ error: "unavailable" }, 500))
-    ).toBeNull();
+    ).toEqual(failed);
     expect(
       await fetchLiveTournament(async () => {
         throw new TypeError("Failed to fetch");
       })
-    ).toBeNull();
-    expect(await fetchLiveTournament(answer("not json"))).toBeNull();
+    ).toEqual(failed);
+    expect(await fetchLiveTournament(answer("not json"))).toEqual(failed);
+    expect(await fetchLiveTournament(answer({ tournament: 1 }))).toEqual(
+      failed
+    );
   });
 });
 

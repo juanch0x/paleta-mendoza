@@ -174,7 +174,7 @@ const menuEvents = events.filter(event => event.enMenu);
 </header>
 
 <script>
-  import { loadLiveDot } from "@/components/live-dot";
+  import { initLiveDot } from "@/components/live-dot";
 
   function toggleNav() {
     const menuBtn = document.querySelector("#menu-btn");
@@ -208,7 +208,6 @@ const menuEvents = events.filter(event => event.enMenu);
   // Runs on view transitions navigation
   document.addEventListener("astro:after-swap", toggleNav);
 
-  // The live dot: one request per page, on the first load and after each
-  // view transition navigation. No polling.
-  document.addEventListener("astro:page-load", () => void loadLiveDot());
+  // The live dot on every page, at most one request a minute. No polling.
+  initLiveDot(document);
 </script>
