@@ -36,7 +36,7 @@ function LiveNotice({ live }: { live: LiveStatus }) {
             {delaySentence(live.delayMinutes)}
           </p>
           <p className="text-foreground/80 mt-1 text-base">{ATTENDANCE}</p>
-          <p className="text-foreground/65 mt-2 text-sm">{ARRIVE_EARLY}</p>
+          <p className="text-foreground/55 mt-2 text-sm">{ARRIVE_EARLY}</p>
         </>
       ) : null}
       {live.notice ? (
