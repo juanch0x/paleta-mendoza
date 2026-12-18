@@ -31,10 +31,14 @@ import {
 } from "../../db/schema.js";
 import { faseOfStageId } from "../../db/stages.js";
 import {
+  categoryValue,
+  KIND_TABLES,
   runBatch,
   scoringChangeStatements,
+  storedScoringOf,
   UPDATED_AT_NOW,
 } from "./tournament-tables.js";
+import type { TournamentKind } from "../../domain/tournament-kind.js";
 import {
   editionOf,
   tournamentDate,
@@ -500,23 +504,29 @@ export function parseOperatorIds(stored: unknown): string[] {
  * the finish checks read of a pair). Computed by the same SQL when read
  * and when written, so equal stamps mean the same state.
  */
-const finishedStamp = (tournamentId: SQL) => sql`(
+const finishedStamp = (kind: TournamentKind, tournamentId: SQL) => sql`(
   (SELECT count(*) || ':' || coalesce(sum(sm.version), 0) || ':' || coalesce(max(sm.updated_at), '')
-    FROM matches AS sm WHERE sm.tournament_id = ${tournamentId})
+    FROM ${KIND_TABLES[kind].matches} AS sm WHERE sm.tournament_id = ${tournamentId})
   || '|' ||
   (SELECT count(*) || ':' || coalesce(group_concat(sp.id || '=' || sp.category_id, ','), '')
-    FROM pairs AS sp WHERE sp.tournament_id = ${tournamentId}))`;
+    FROM ${KIND_TABLES[kind].pairs} AS sp WHERE sp.tournament_id = ${tournamentId}))`;
 
 /**
- * The id of the tournament a pair or match write may change: one that is
- * not finished; or, with `stamp` (a correction, issue 30), one that is
- * finished and still has that stamp.
+ * The id of the tournament of `kind` a pair or match write may change: one
+ * that is not finished; or, with `stamp` (a correction, issue 30), one that
+ * is finished and still has that stamp.
  */
-const writableTournament = (slug: string, stamp: string | undefined) =>
-  stamp === undefined
-    ? sql`(SELECT id FROM tournaments WHERE slug = ${slug} AND status <> 'finished')`
-    : sql`(SELECT id FROM tournaments WHERE slug = ${slug} AND status = 'finished'
-        AND ${finishedStamp(sql`tournaments.id`)} = ${stamp})`;
+const writableTournament = (
+  kind: TournamentKind,
+  slug: string,
+  stamp: string | undefined
+) => {
+  const table = KIND_TABLES[kind].tournaments;
+  return stamp === undefined
+    ? sql`(SELECT id FROM ${table} WHERE slug = ${slug} AND status <> 'finished')`
+    : sql`(SELECT id FROM ${table} WHERE slug = ${slug} AND status = 'finished'
+        AND ${finishedStamp(kind, sql`${table}.id`)} = ${stamp})`;
+};
 
 /**
  * Whether a D1 error is the partial unique index
@@ -550,41 +560,47 @@ export function isConstraintError(error: unknown): boolean {
 }
 
 /**
- * The pairs of a federation tournament as the admin reads and writes them
- * in the D1 `pairs` table, with their players' current registry names.
- * Players are written by slug; the adapter turns them into the integer ids.
- * A write puts its rule in the statement itself (the tournament exists and
- * is not finished; on an update, the pair is in that tournament, when its
- * category changes no match uses it, and when `expectedResults` is given
- * its matches still have exactly that many results), and the constraints
- * (one pair per player per category, the unordered unique index, the
- * composite foreign key from `matches`) turn a race into `"conflict"`.
+ * The pairs of a tournament of `kind` as the admin reads and writes them
+ * (`pairs`, or an evento's `unofficial_pairs`: KIND_TABLES), with their
+ * players' current registry names. Players are written by slug; the
+ * adapter turns them into the integer ids. A write puts its rule in the
+ * statement itself (the tournament exists and is not finished; on an
+ * update, the pair is in that tournament, when its category changes no
+ * match uses it, and when `expectedResults` is given its matches still have
+ * exactly that many results), and the constraints (the unordered unique
+ * index; for the federation, one pair per player per category; the
+ * composite foreign keys to the categories and from the matches) turn a
+ * race into `"conflict"`. An evento's category ids are read as text, as the
+ * federation's are.
  */
 export function createD1PairAdminRepository(
-  database: D1Database
+  database: D1Database,
+  kind: TournamentKind = "federation"
 ): PairAdminRepository {
   const db = drizzle(database);
-  const player1 = alias(players, "player_1");
-  const player2 = alias(players, "player_2");
-  const usedByMatches = exists(
-    db
-      .select({ one: sql`1` })
-      .from(matches)
-      .where(
-        sql`${matches.sideAPairId} = ${pairs.id} OR ${matches.sideBPairId} = ${pairs.id}`
-      )
-  );
-  const resultCount = sql`(SELECT count(*) FROM matches WHERE (matches.side_a_pair_id = ${pairs.id} OR matches.side_b_pair_id = ${pairs.id}) AND matches.sets IS NOT NULL)`;
+  const tables = KIND_TABLES[kind];
+  // What the matches say of the pair row `pair` (a table name or alias).
+  const usedByMatches = (pair: SQL) =>
+    sql`EXISTS (SELECT 1 FROM ${tables.matches} AS um
+      WHERE um.side_a_pair_id = ${pair}.id OR um.side_b_pair_id = ${pair}.id)`;
+  const resultCount = (pair: SQL) =>
+    sql`(SELECT count(*) FROM ${tables.matches} AS rm
+      WHERE (rm.side_a_pair_id = ${pair}.id OR rm.side_b_pair_id = ${pair}.id)
+        AND rm.sets IS NOT NULL)`;
   // A group match (one with a zone) with a result fixes the pair's zone.
-  const zoneHasResults = sql`EXISTS (SELECT 1 FROM matches WHERE (matches.side_a_pair_id = ${pairs.id} OR matches.side_b_pair_id = ${pairs.id}) AND matches.sets IS NOT NULL AND matches.zone IS NOT NULL)`;
+  const zoneHasResults = (pair: SQL) =>
+    sql`EXISTS (SELECT 1 FROM ${tables.matches} AS zm
+      WHERE (zm.side_a_pair_id = ${pair}.id OR zm.side_b_pair_id = ${pair}.id)
+        AND zm.sets IS NOT NULL AND zm.zone IS NOT NULL)`;
   // An operator's write (`onlyInDraft`) also needs the tournament still in
   // draft (issue 26): one started meanwhile does not take it.
   const editableTournament = (pair: PairWrite) =>
     pair.onlyInDraft
-      ? sql`(SELECT id FROM tournaments WHERE slug = ${pair.tournamentSlug} AND status = 'draft')`
-      : writableTournament(pair.tournamentSlug, pair.finishedStamp);
+      ? sql`(SELECT id FROM ${tables.tournaments} WHERE slug = ${pair.tournamentSlug} AND status = 'draft')`
+      : writableTournament(kind, pair.tournamentSlug, pair.finishedStamp);
   const playerId = (slug: string) =>
     sql`(SELECT id FROM players WHERE slug = ${slug})`;
+  const category = (id: string) => categoryValue(kind, id);
 
   /** Runs a guarded write: its returned rows, or `conflict` on a constraint. */
   async function write(statement: SQL): Promise<unknown[] | "conflict"> {
@@ -598,35 +614,35 @@ export function createD1PairAdminRepository(
 
   return {
     async list(tournamentSlug, categoryId) {
-      const rows = await db
-        .select({
-          id: pairs.id,
-          categoryId: pairs.categoryId,
-          zone: pairs.zone,
-          slug1: sql<string>`${player1.slug}`.as("slug_1"),
-          name1: sql<string>`${player1.name}`.as("name_1"),
-          slug2: sql<string>`${player2.slug}`.as("slug_2"),
-          name2: sql<string>`${player2.name}`.as("name_2"),
-          usedByMatches: sql<number>`${usedByMatches}`.as("used_by_matches"),
-          resultCount: sql<number>`${resultCount}`.as("result_count"),
-          zoneHasResults: sql<number>`${zoneHasResults}`.as("zone_has_results"),
-        })
-        .from(pairs)
-        .innerJoin(tournaments, eq(tournaments.id, pairs.tournamentId))
-        .innerJoin(player1, eq(player1.id, pairs.player1Id))
-        .innerJoin(player2, eq(player2.id, pairs.player2Id))
-        .where(
-          and(
-            eq(tournaments.slug, tournamentSlug),
-            categoryId === undefined
-              ? undefined
-              : eq(pairs.categoryId, categoryId)
-          )
-        )
-        .orderBy(asc(pairs.id));
+      const p = sql`p`;
+      const rows = await db.all<{
+        id: number;
+        categoryId: string;
+        zone: string | null;
+        slug1: string;
+        name1: string;
+        slug2: string;
+        name2: string;
+        usedByMatches: number;
+        resultCount: number;
+        zoneHasResults: number;
+      }>(sql`
+        SELECT p.id AS id, CAST(p.category_id AS TEXT) AS categoryId,
+          p.zone AS zone, p1.slug AS slug1, p1.name AS name1,
+          p2.slug AS slug2, p2.name AS name2,
+          ${usedByMatches(p)} AS usedByMatches,
+          ${resultCount(p)} AS resultCount,
+          ${zoneHasResults(p)} AS zoneHasResults
+        FROM ${tables.pairs} AS p
+        JOIN ${tables.tournaments} AS t ON t.id = p.tournament_id
+        JOIN players AS p1 ON p1.id = p.player_1_id
+        JOIN players AS p2 ON p2.id = p.player_2_id
+        WHERE t.slug = ${tournamentSlug}
+          ${categoryId === undefined ? sql`` : sql`AND p.category_id = ${category(categoryId)}`}
+        ORDER BY p.id`);
       return rows.map(row => ({
         id: row.id,
-        categoryId: row.categoryId,
+        categoryId: String(row.categoryId),
         zone: row.zone,
         player1: { slug: row.slug1, name: row.name1 },
         player2: { slug: row.slug2, name: row.name2 },
@@ -636,15 +652,16 @@ export function createD1PairAdminRepository(
       }));
     },
     async categoryCounts(tournamentSlug) {
-      return db
-        .select({
-          categoryId: pairs.categoryId,
-          count: sql<number>`count(*)`.mapWith(Number),
-        })
-        .from(pairs)
-        .innerJoin(tournaments, eq(tournaments.id, pairs.tournamentId))
-        .where(eq(tournaments.slug, tournamentSlug))
-        .groupBy(pairs.categoryId);
+      const rows = await db.all<{ categoryId: string; count: number }>(sql`
+        SELECT CAST(p.category_id AS TEXT) AS categoryId, count(*) AS count
+        FROM ${tables.pairs} AS p
+        JOIN ${tables.tournaments} AS t ON t.id = p.tournament_id
+        WHERE t.slug = ${tournamentSlug}
+        GROUP BY p.category_id`);
+      return rows.map(row => ({
+        categoryId: String(row.categoryId),
+        count: Number(row.count),
+      }));
     },
     async players() {
       const rows = await db
@@ -663,33 +680,50 @@ export function createD1PairAdminRepository(
         }))
         .sort((a, b) => a.name.localeCompare(b.name, "es"));
     },
-    async categories() {
-      return createD1CategoryRepository(database).list();
+    async categories(tournamentSlug) {
+      if (kind === "federation")
+        return createD1CategoryRepository(database).list();
+      const rows = await db.all<{
+        id: number;
+        name: string;
+        sortOrder: number;
+      }>(sql`
+        SELECT c.id AS id, c.name AS name, c.sort_order AS sortOrder
+        FROM ${tables.categories} AS c
+        JOIN ${tables.tournaments} AS t ON t.id = c.tournament_id
+        WHERE t.slug = ${tournamentSlug}
+        ORDER BY c.sort_order, c.id`);
+      return rows.map(row => ({
+        id: String(row.id),
+        name: row.name,
+        sortOrder: Number(row.sortOrder),
+      }));
     },
     async create(pair) {
       const rows = await write(sql`
-        INSERT INTO pairs (tournament_id, category_id, zone, player_1_id, player_2_id)
-        SELECT t.id, ${pair.categoryId}, ${pair.zone}, ${playerId(pair.player1)}, ${playerId(pair.player2)}
+        INSERT INTO ${tables.pairs} (tournament_id, category_id, zone, player_1_id, player_2_id)
+        SELECT t.id, ${category(pair.categoryId)}, ${pair.zone}, ${playerId(pair.player1)}, ${playerId(pair.player2)}
         FROM ${editableTournament(pair)} AS t
         RETURNING id`);
       if (rows === "conflict") return "conflict";
       return rows.length ? "created" : "not-editable";
     },
     async update(pair) {
+      const self = tables.pairs;
       const rows = await write(sql`
-        UPDATE pairs SET
-          category_id = ${pair.categoryId},
+        UPDATE ${tables.pairs} SET
+          category_id = ${category(pair.categoryId)},
           zone = ${pair.zone},
           player_1_id = ${playerId(pair.player1)},
           player_2_id = ${playerId(pair.player2)}
         WHERE id = ${pair.id}
           AND tournament_id = ${editableTournament(pair)}
-          AND (category_id = ${pair.categoryId} OR NOT ${usedByMatches})
-          AND (zone IS ${pair.zone} OR NOT ${zoneHasResults})
+          AND (category_id = ${category(pair.categoryId)} OR NOT ${usedByMatches(self)})
+          AND (zone IS ${pair.zone} OR NOT ${zoneHasResults(self)})
           ${
             pair.expectedResults === undefined
               ? sql``
-              : sql`AND ${resultCount} = ${pair.expectedResults}`
+              : sql`AND ${resultCount(self)} = ${pair.expectedResults}`
           }
         RETURNING id`);
       if (rows === "conflict") return "conflict";
@@ -699,8 +733,8 @@ export function createD1PairAdminRepository(
 }
 
 /**
- * The matches of a federation tournament as the admin reads and writes them
- * in the D1 `matches` table, with each side's pair named from the registry
+ * The matches of a tournament of `kind` as the admin reads and writes them
+ * in D1 (`matches`, or an evento's `unofficial_matches`: KIND_TABLES), with each side's pair named from the registry
  * ("Ana Díaz / Beto Paz"). The list is one query (the matches page builds
  * its filters and its list from it); the summary reads one row of counts.
  * A write puts its rule in the statement itself (the tournament exists and
@@ -719,11 +753,14 @@ const UNREADABLE_IDS_LOGGED = 10;
 export function createD1MatchAdminRepository(
   database: D1Database,
   // eslint-disable-next-line no-console -- server log, read in Workers Logs
-  log: (message: string) => void = message => console.error(message)
+  log: (message: string) => void = message => console.error(message),
+  kind: TournamentKind = "federation"
 ): MatchAdminRepository {
   const db = drizzle(database);
+  const tables = KIND_TABLES[kind];
+  const category = (id: string) => categoryValue(kind, id);
   const editableTournament = (slug: string, stamp?: string) =>
-    writableTournament(slug, stamp);
+    writableTournament(kind, slug, stamp);
   const now = UPDATED_AT_NOW;
   // Still the match the form saw (types.ts, `MatchGuard`). `IS`, since an
   // imported match has no `updated_at`.
@@ -743,7 +780,7 @@ export function createD1MatchAdminRepository(
     scheduledAt: string | null,
     exceptId?: SQL
   ) =>
-    sql`NOT EXISTS (SELECT 1 FROM matches AS other
+    sql`NOT EXISTS (SELECT 1 FROM ${tables.matches} AS other
       WHERE other.tournament_id = ${tournamentId}
         AND other.scheduled_at = ${scheduledAt}
         ${exceptId ? sql`AND other.id <> ${exceptId}` : sql``})`;
@@ -764,7 +801,7 @@ export function createD1MatchAdminRepository(
       WHERE NOT ${timeFree(sql`t.id`, scheduledAt, edited ? sql`${edited.id}` : undefined)}
         ${
           edited
-            ? sql`AND EXISTS (SELECT 1 FROM matches
+            ? sql`AND EXISTS (SELECT 1 FROM ${tables.matches}
                 WHERE id = ${edited.id} AND tournament_id = t.id
                   AND ${guard(edited)})`
             : sql``
@@ -844,22 +881,22 @@ export function createD1MatchAdminRepository(
 
   /** The columns of a match as the admin reads it, with its side names. */
   const entryColumns = sql`m.id AS id, m.number AS number,
-    m.category_id AS categoryId, m.stage_id AS stageId, m.zone AS zone,
+    CAST(m.category_id AS TEXT) AS categoryId, m.stage_id AS stageId, m.zone AS zone,
     m.scheduled_at AS scheduledAt, m.note AS note, m.sets AS sets,
     m.version AS version, m.updated_at AS updatedAt,
     m.side_a_pair_id AS sideAId, a1.name || ' / ' || a2.name AS sideAName,
     m.side_b_pair_id AS sideBId, b1.name || ' / ' || b2.name AS sideBName`;
-  const entryJoins = sql`JOIN tournaments AS t ON t.id = m.tournament_id
-    LEFT JOIN pairs AS pa ON pa.id = m.side_a_pair_id
+  const entryJoins = sql`JOIN ${tables.tournaments} AS t ON t.id = m.tournament_id
+    LEFT JOIN ${tables.pairs} AS pa ON pa.id = m.side_a_pair_id
     LEFT JOIN players AS a1 ON a1.id = pa.player_1_id
     LEFT JOIN players AS a2 ON a2.id = pa.player_2_id
-    LEFT JOIN pairs AS pb ON pb.id = m.side_b_pair_id
+    LEFT JOIN ${tables.pairs} AS pb ON pb.id = m.side_b_pair_id
     LEFT JOIN players AS b1 ON b1.id = pb.player_1_id
     LEFT JOIN players AS b2 ON b2.id = pb.player_2_id`;
   const entryOf = (row: ListRow, unreadable: number[]) => ({
     id: row.id,
     number: row.number,
-    categoryId: row.categoryId,
+    categoryId: String(row.categoryId),
     stageId: row.stageId,
     zone: row.zone,
     scheduledAt: row.scheduledAt,
@@ -875,7 +912,7 @@ export function createD1MatchAdminRepository(
     async list(tournamentSlug) {
       const rows = await db.all<ListRow>(sql`
         SELECT ${entryColumns}
-        FROM matches AS m
+        FROM ${tables.matches} AS m
         ${entryJoins}
         WHERE t.slug = ${tournamentSlug}
         ORDER BY m.scheduled_at IS NULL, m.scheduled_at, m.number`);
@@ -889,9 +926,9 @@ export function createD1MatchAdminRepository(
         ListRow & { categoryName: string; stageName: string }
       >(sql`
         SELECT ${entryColumns}, c.name AS categoryName, s.name AS stageName
-        FROM matches AS m
+        FROM ${tables.matches} AS m
         ${entryJoins}
-        JOIN categories AS c ON c.id = m.category_id
+        JOIN ${tables.categories} AS c ON c.id = m.category_id
         JOIN stages AS s ON s.id = m.stage_id
         WHERE t.slug = ${tournamentSlug} AND m.id = ${id}`);
       if (!row) return undefined;
@@ -913,17 +950,18 @@ export function createD1MatchAdminRepository(
         sets: string | null;
         ready: number;
       }>(sql`
-        SELECT m.id AS id, m.number AS number, m.category_id AS categoryId,
+        SELECT m.id AS id, m.number AS number,
+          CAST(m.category_id AS TEXT) AS categoryId,
           m.scheduled_at AS scheduledAt, m.sets AS sets,
           (m.side_a_pair_id IS NOT NULL AND m.side_b_pair_id IS NOT NULL) AS ready
-        FROM matches AS m
-        JOIN tournaments AS t ON t.id = m.tournament_id
+        FROM ${tables.matches} AS m
+        JOIN ${tables.tournaments} AS t ON t.id = m.tournament_id
         WHERE t.slug = ${tournamentSlug}`);
       const unreadable: number[] = [];
       const facts = rows.map(row => ({
         id: row.id,
         number: row.number,
-        categoryId: row.categoryId,
+        categoryId: String(row.categoryId),
         scheduledAt: row.scheduledAt,
         sets: setsOf(row.id, row.sets, unreadable),
         ready: Boolean(row.ready),
@@ -936,9 +974,11 @@ export function createD1MatchAdminRepository(
     // deleted match), and it stamps `updated_at` with the same clock.
     async saveResult(result) {
       // The scoring compared as JSON values (`bestOf` and the targets), so
-      // the stored text's spacing or key order never matters.
+      // the stored text's spacing or key order never matters. It is the
+      // tournament's (federation) or the match's category's (evento).
+      const stored = storedScoringOf(kind, tables.matches);
       const rows = await db.all(sql`
-        UPDATE matches SET
+        UPDATE ${tables.matches} SET
           sets = ${JSON.stringify(result.sets)},
           note = ${result.note},
           version = version + 1,
@@ -948,16 +988,14 @@ export function createD1MatchAdminRepository(
           AND tournament_id = ${editableTournament(result.tournamentSlug, result.finishedStamp)}
           AND ${guard(result)}
           AND side_a_pair_id IS NOT NULL AND side_b_pair_id IS NOT NULL
-          AND EXISTS (SELECT 1 FROM tournaments AS st
-            WHERE st.id = matches.tournament_id
-              AND json_extract(st.scoring, '$.bestOf') = ${result.scoring.bestOf}
-              AND json(json_extract(st.scoring, '$.targets')) = json(${JSON.stringify(result.scoring.targets)}))
+          AND json_extract(${stored}, '$.bestOf') = ${result.scoring.bestOf}
+          AND json(json_extract(${stored}, '$.targets')) = json(${JSON.stringify(result.scoring.targets)})
         RETURNING id`);
       return rows.length ? "saved" : "not-editable";
     },
     async clearResult(match) {
       const rows = await db.all(sql`
-        UPDATE matches SET
+        UPDATE ${tables.matches} SET
           sets = NULL,
           version = version + 1,
           updated_by = ${match.updatedBy},
@@ -986,18 +1024,18 @@ export function createD1MatchAdminRepository(
         ]
       >(
         database,
-        sql`SELECT ${finishedStamp(sql`t.id`)} AS stamp FROM tournaments AS t
+        sql`SELECT ${finishedStamp(kind, sql`t.id`)} AS stamp FROM ${tables.tournaments} AS t
           WHERE t.slug = ${tournamentSlug} AND t.status = 'finished'`,
-        sql`SELECT p.id AS id, p.category_id AS categoryId, p.zone AS zone
-          FROM pairs AS p
-          JOIN tournaments AS t ON t.id = p.tournament_id
+        sql`SELECT p.id AS id, CAST(p.category_id AS TEXT) AS categoryId, p.zone AS zone
+          FROM ${tables.pairs} AS p
+          JOIN ${tables.tournaments} AS t ON t.id = p.tournament_id
           WHERE t.slug = ${tournamentSlug} AND t.status = 'finished'
           ORDER BY p.id`,
-        sql`SELECT m.id AS id, m.category_id AS categoryId,
+        sql`SELECT m.id AS id, CAST(m.category_id AS TEXT) AS categoryId,
             m.stage_id AS stageId, m.zone AS zone,
             m.side_a_pair_id AS sideA, m.side_b_pair_id AS sideB,
             m.sets AS sets
-          FROM matches AS m JOIN tournaments AS t ON t.id = m.tournament_id
+          FROM ${tables.matches} AS m JOIN ${tables.tournaments} AS t ON t.id = m.tournament_id
           WHERE t.slug = ${tournamentSlug} AND t.status = 'finished'
           ORDER BY m.id`
       );
@@ -1007,14 +1045,14 @@ export function createD1MatchAdminRepository(
         stamp: String(found[0].stamp),
         pairs: pairRows.map(row => ({
           id: row.id,
-          categoryId: row.categoryId,
+          categoryId: String(row.categoryId),
           zone: row.zone,
         })),
         matches: matchRows.map(row => {
           const sets = setsOf(row.id, row.sets, unreadable);
           return {
             id: row.id,
-            categoryId: row.categoryId,
+            categoryId: String(row.categoryId),
             stageId: row.stageId,
             zone: row.zone,
             sideA: row.sideA,
@@ -1033,8 +1071,8 @@ export function createD1MatchAdminRepository(
       const [row] = await db.all<{ total: number; withoutResult: number }>(sql`
         SELECT count(*) AS total,
           coalesce(sum(CASE WHEN m.sets IS NULL THEN 1 ELSE 0 END), 0) AS withoutResult
-        FROM matches AS m
-        JOIN tournaments AS t ON t.id = m.tournament_id
+        FROM ${tables.matches} AS m
+        JOIN ${tables.tournaments} AS t ON t.id = m.tournament_id
         WHERE t.slug = ${tournamentSlug}`);
       return {
         total: Number(row?.total ?? 0),
@@ -1058,14 +1096,16 @@ export function createD1MatchAdminRepository(
         name: string;
         zone: string | null;
       }>(sql`
-        SELECT p.id AS id, p.category_id AS categoryId,
+        SELECT p.id AS id, CAST(p.category_id AS TEXT) AS categoryId,
           p1.name || ' / ' || p2.name AS name, p.zone AS zone
-        FROM pairs AS p
-        JOIN tournaments AS t ON t.id = p.tournament_id
+        FROM ${tables.pairs} AS p
+        JOIN ${tables.tournaments} AS t ON t.id = p.tournament_id
         JOIN players AS p1 ON p1.id = p.player_1_id
         JOIN players AS p2 ON p2.id = p.player_2_id
         WHERE t.slug = ${tournamentSlug}`);
-      return rows.sort((a, b) => a.name.localeCompare(b.name, "es"));
+      return rows
+        .map(row => ({ ...row, categoryId: String(row.categoryId) }))
+        .sort((a, b) => a.name.localeCompare(b.name, "es"));
     },
     async create(match) {
       // The number is the tournament's highest plus one, computed in the
@@ -1074,11 +1114,11 @@ export function createD1MatchAdminRepository(
       // trip, the statement runs once more with a fresh number.
       const insert = () =>
         write<{ id: number }>(sql`
-          INSERT INTO matches (tournament_id, category_id, stage_id, number,
+          INSERT INTO ${tables.matches} (tournament_id, category_id, stage_id, number,
             zone, scheduled_at, note, side_a_pair_id, side_b_pair_id, version,
             updated_by, updated_at)
-          SELECT t.id, ${match.categoryId}, ${match.stageId},
-            (SELECT coalesce(max(number), 0) + 1 FROM matches
+          SELECT t.id, ${category(match.categoryId)}, ${match.stageId},
+            (SELECT coalesce(max(number), 0) + 1 FROM ${tables.matches}
               WHERE tournament_id = t.id),
             ${match.zone}, ${match.scheduledAt}, ${match.note}, ${match.sideA},
             ${match.sideB}, 1, ${match.updatedBy}, ${now}
@@ -1094,8 +1134,8 @@ export function createD1MatchAdminRepository(
     },
     async update(match) {
       const rows = await write(sql`
-        UPDATE matches SET
-          category_id = ${match.categoryId},
+        UPDATE ${tables.matches} SET
+          category_id = ${category(match.categoryId)},
           stage_id = ${match.stageId},
           zone = ${match.zone},
           scheduled_at = ${match.scheduledAt},
@@ -1110,7 +1150,7 @@ export function createD1MatchAdminRepository(
           AND tournament_id = ${editableTournament(match.tournamentSlug, match.finishedStamp)}
           AND ${guard(match)}
           AND (scheduled_at IS ${match.scheduledAt}
-            OR ${timeFree(sql`matches.tournament_id`, match.scheduledAt, sql`matches.id`)})
+            OR ${timeFree(sql`${tables.matches}.tournament_id`, match.scheduledAt, sql`${tables.matches}.id`)})
         RETURNING id`);
       if (rows === "conflict") return "conflict";
       // As the past-day rule, only a new time is checked (the `IS` above),
@@ -1121,7 +1161,7 @@ export function createD1MatchAdminRepository(
     },
     async delete(match) {
       const rows = await db.all(sql`
-        DELETE FROM matches
+        DELETE FROM ${tables.matches}
         WHERE id = ${match.id}
           AND tournament_id = ${editableTournament(match.tournamentSlug, match.finishedStamp)}
           AND ${guard(match)}

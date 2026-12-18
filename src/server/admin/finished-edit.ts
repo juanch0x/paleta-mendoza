@@ -98,7 +98,7 @@ async function describeProblems(
   };
   try {
     const [categories, stages, entries] = await Promise.all([
-      options.pairs.categories(),
+      options.pairs.categories(slug),
       options.matches.stages(),
       options.matches.list(slug),
     ]);

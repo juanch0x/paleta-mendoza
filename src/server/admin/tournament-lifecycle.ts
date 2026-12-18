@@ -550,7 +550,7 @@ async function readFinishProblems(
   const [matches, pairCounts, categories, stages] = await Promise.all([
     options.matches.list(slug),
     options.pairs.categoryCounts(slug),
-    options.pairs.categories(),
+    options.pairs.categories(slug),
     options.matches.stages(),
   ]);
   const categoryName = (id: string) =>

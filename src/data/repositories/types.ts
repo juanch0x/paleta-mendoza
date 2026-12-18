@@ -585,7 +585,7 @@ export interface PairAdminRepository {
   /** Every registry player, by name (Spanish collation). */
   players(): Promise<PairPlayerOption[]>;
   /** The official categories, highest first. */
-  categories(): Promise<Category[]>;
+  categories(tournamentSlug: string): Promise<Category[]>;
   create(pair: PairWrite): Promise<"created" | "conflict" | "not-editable">;
   /**
    * Changes the pair `id` of the tournament: category, players and zone.

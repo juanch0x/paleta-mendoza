@@ -801,7 +801,7 @@ export async function matchesPage(
   try {
     [matches, categories, stages] = await Promise.all([
       options.matches.list(tournament.slug),
-      options.pairs.categories(),
+      options.pairs.categories(tournament.slug),
       options.matches.stages(),
     ]);
   } catch (error) {
@@ -981,7 +981,7 @@ async function loadMatchData(
 ): Promise<MatchData> {
   const [matches, categories, stages, pairs] = await Promise.all([
     options.matches.list(slug),
-    options.pairs.categories(),
+    options.pairs.categories(slug),
     options.matches.stages(),
     options.matches.pairOptions(slug),
   ]);

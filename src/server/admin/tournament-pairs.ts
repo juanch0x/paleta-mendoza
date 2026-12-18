@@ -253,7 +253,7 @@ export async function tournamentCategoryPage(
   let categories: Category[];
   let pairs: PairAdminEntry[];
   try {
-    categories = await options.pairs.categories();
+    categories = await options.pairs.categories(tournament.slug);
     const category = categories.find(c => c.id === categoryId);
     if (!category) return { kind: "not-found" };
     pairs = await options.pairs.list(tournament.slug, category.id);
@@ -380,7 +380,7 @@ async function loadPairData(options: TournamentPageOptions, slug: string) {
   const [pairs, players, categories] = await Promise.all([
     options.pairs.list(slug),
     options.pairs.players(),
-    options.pairs.categories(),
+    options.pairs.categories(slug),
   ]);
   return { pairs, players, categories };
 }

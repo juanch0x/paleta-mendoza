@@ -692,7 +692,7 @@ export async function tournamentPage(
   try {
     [counts, categories, matchCounts] = await Promise.all([
       options.pairs.categoryCounts(tournament.slug),
-      options.pairs.categories(),
+      options.pairs.categories(tournament.slug),
       options.matches.counts(tournament.slug),
     ]);
   } catch (error) {
