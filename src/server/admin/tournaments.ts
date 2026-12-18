@@ -23,6 +23,7 @@ import type {
   TournamentAdminRepository,
   TournamentListEntry,
 } from "../../data/repositories/types";
+import type { TournamentKind } from "../../domain/tournament-kind";
 import {
   can,
   type FixtureFacts,
@@ -94,8 +95,29 @@ import {
 
 export const TOURNAMENTS_PATH = "/admin/torneos";
 export const NEW_TOURNAMENT_PATH = `${TOURNAMENTS_PATH}/nuevo`;
-export const tournamentPath = (slug: string) =>
-  `${TOURNAMENTS_PATH}/${encodeURIComponent(slug)}`;
+
+/** Where the admin pages of each kind live. */
+export const KIND_ADMIN_PATHS: Record<TournamentKind, string> = {
+  federation: TOURNAMENTS_PATH,
+  evento: "/admin/eventos",
+};
+
+/**
+ * Which tournament a path is for: its slug (a federation tournament), or
+ * the tournament itself (its `kind` says where its pages live). The pairs,
+ * matches and results screens, shared by both kinds (issue 37), pass the
+ * tournament they read, so their links stay in its own section.
+ */
+export type TournamentRef = string | { slug: string; kind?: TournamentKind };
+
+/** The kind of a reference: federation unless it says otherwise. */
+export const kindOf = (ref: TournamentRef): TournamentKind =>
+  typeof ref === "string" ? "federation" : (ref.kind ?? "federation");
+
+export const tournamentPath = (ref: TournamentRef) =>
+  `${KIND_ADMIN_PATHS[kindOf(ref)]}/${encodeURIComponent(
+    typeof ref === "string" ? ref : ref.slug
+  )}`;
 export const editTournamentDetailsPath = (slug: string) =>
   `${tournamentPath(slug)}/editar`;
 export const editTournamentScoringPath = (slug: string) =>
@@ -176,6 +198,20 @@ export type TournamentPageOptions = {
   log?: Logger;
 };
 
+/**
+ * What the pairs, matches and results handlers (issues 22 to 24) receive,
+ * for either kind of tournament (issue 37): the tournament is only read
+ * (`get`), and the record's `kind` says which kind it is. A federation
+ * route passes its {@link TournamentPageOptions}; an evento route builds
+ * its own over the evento's repositories (./evento-route.ts).
+ */
+export type PlayPageOptions = Omit<
+  TournamentPageOptions,
+  "tournaments" | "clubs" | "operators"
+> & {
+  tournaments: Pick<TournamentAdminRepository, "get">;
+};
+
 /** The operator accounts as the tournament pages read them. */
 export type OperatorDirectory = {
   list(): Promise<OperatorAccountSummary[]>;
@@ -195,6 +231,7 @@ export function permissionFor(
 ): Permission {
   if (!panel) return { allowed: false, kind: "never", reason: "" };
   return can(panel.user, action, {
+    ...(tournament?.kind && { kind: tournament.kind }),
     ...(tournament && {
       tournament: {
         status: tournament.status,
@@ -538,8 +575,8 @@ export function tournamentScreen(
   tournament: TournamentAdminRecord,
   role?: PanelRole
 ): TournamentScreen {
-  const lockNotice = tournamentLock(tournament, role);
-  const note = finishedNote(tournament, role);
+  const lockNotice = tournamentLock(tournament, kindOf(tournament), role);
+  const note = finishedNote(tournament, kindOf(tournament), role);
   return {
     name: tournament.name,
     status: tournament.status,
@@ -629,7 +666,7 @@ export function operatorsRow(
  * query) or could not be read (503, with a way to retry).
  */
 export async function loadTournament(
-  options: TournamentPageOptions,
+  options: PlayPageOptions,
   action: string
 ): Promise<
   | { found: TournamentAdminRecord }
@@ -692,7 +729,7 @@ export async function tournamentPage(
   try {
     [counts, categories, matchCounts] = await Promise.all([
       options.pairs.categoryCounts(tournament.slug),
-      options.pairs.categories(),
+      options.pairs.categories(tournament.slug),
       options.matches.counts(tournament.slug),
     ]);
   } catch (error) {

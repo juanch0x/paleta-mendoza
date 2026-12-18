@@ -1,0 +1,163 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import MatchFilterBar from "@/components/admin/tournaments/MatchFilterBar.astro";
+import MatchRow from "@/components/admin/tournaments/MatchRow.astro";
+import ResultDialog from "@/components/admin/tournaments/ResultDialog.astro";
+import EmptyFilters from "@/components/admin/tournaments/EmptyFilters.astro";
+import {
+  matchesPage,
+  MATCH_FAILURES,
+  MATCH_NOTICE_TITLES,
+} from "@/server/admin/tournament-matches";
+import { eventoPlayRoute } from "@/server/admin/evento-route";
+import { tournamentPath } from "@/server/admin/tournaments";
+import { EVENTOS_PATH } from "@/server/admin/eventos";
+
+// Every match of a tournament, by day and time (matches are not per
+// category). Rendered on demand behind src/middleware.ts; the handler asks
+// the permission helper (only the admin until issue 26) and reads the
+// matches once. The filters (the day strip, Categoría, "Falta resultado")
+// live in the URL query, so they combine and work without JavaScript. The
+// button rule: a finished tournament gets one notice at the top and no edit
+// controls, except for the admin, who corrects it (issue 30) under a note
+// that says so. Each match is a card (`MatchRow`), `#partido-<id>`, so a save
+// comes back to it. A card leads to the match's result screen (issue 24);
+// with JavaScript that screen opens in a dialog over the list
+// (`ResultDialog`), and a save swaps in the server's new card.
+// A copy of the federation page of the same path under /admin/torneos
+// (issue 37): the same handler and components, run by `eventoPlayRoute`
+// over the evento's tables, with its links and words for an evento.
+// Copied rather than shared because the federation page's markup is
+// pinned by its own tests. Admin only until issue 38.
+export const prerender = false;
+
+const slug = Astro.params.slug ?? "";
+// The evento's pages: every link stays under /admin/eventos.
+const at = { slug, kind: "evento" } as const;
+const outcome = await eventoPlayRoute(Astro, matchesPage);
+if (outcome.response) return outcome.response;
+const result = outcome.result;
+Astro.response.status = result.kind === "not-found" ? 404 : result.status;
+---
+
+{
+  result.kind === "not-found" ? (
+    <AdminLayout
+      title="No encontramos ese evento"
+      backHref={EVENTOS_PATH}
+      backLabel="Eventos"
+    >
+      <p class="mt-6">
+        No encontramos ese evento. Volvé a la lista y elegilo desde ahí.
+      </p>
+    </AdminLayout>
+  ) : "failure" in result.view ? (
+    <AdminLayout
+      title="Partidos"
+      backHref={tournamentPath(at)}
+      backLabel="Volver al evento"
+    >
+      <Alert
+        tone="danger"
+        id="load-failure"
+        title="No se pudo cargar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{MATCH_FAILURES.load}</p>
+        <Button href={Astro.url.pathname + Astro.url.search} class="mt-3">
+          Volver a intentar
+        </Button>
+      </Alert>
+    </AdminLayout>
+  ) : (
+    <AdminLayout
+      title={`Partidos · ${result.view.tournament.name}`}
+      backHref={tournamentPath(at)}
+      backLabel={result.view.tournament.name}
+    >
+      <Fragment slot="heading">
+        <div class="flex items-center gap-3">
+          <h1 class="flex-1 text-3xl font-semibold">Partidos</h1>
+          {result.view.list.add.kind === "link" && (
+            <a
+              href={result.view.list.add.href}
+              class="text-accent hover:bg-muted inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-3 text-lg font-semibold underline-offset-4 hover:underline"
+            >
+              <span aria-hidden="true" class="text-2xl leading-none">
+                +
+              </span>
+              Agregar partido
+            </a>
+          )}
+        </div>
+        <p class="text-foreground/75 mt-1 text-base break-words">
+          {result.view.tournament.name}
+        </p>
+      </Fragment>
+
+      <div data-result-notices>
+        {result.view.notice && (
+          <Alert
+            tone="success"
+            title={MATCH_NOTICE_TITLES[result.view.notice]}
+            class="mt-6"
+          >
+            {result.view.moved?.map(note => (
+              <p>{note}</p>
+            ))}
+          </Alert>
+        )}
+      </div>
+
+      {result.view.lockNotice && (
+        <Alert tone="warning" title={result.view.lockNotice} class="mt-6" />
+      )}
+
+      {result.view.list.total === 0 ? (
+        <p class="text-foreground/75 mt-6 text-lg">
+          Todavía no hay partidos cargados.
+        </p>
+      ) : (
+        <>
+          {result.view.list.filters && (
+            <MatchFilterBar bar={result.view.list.filters} />
+          )}
+
+          {result.view.list.groups.length === 0 ? (
+            <EmptyFilters clearHref={result.view.list.clearHref} />
+          ) : (
+            <div data-match-list>
+              {result.view.list.groups.map(group => (
+                <section aria-labelledby={`dia-${group.key}`}>
+                  <h2
+                    id={`dia-${group.key}`}
+                    class="mt-8 text-2xl font-semibold"
+                  >
+                    {group.heading}
+                  </h2>
+                  <ul class="mt-3 space-y-3">
+                    {group.rows.map(row => (
+                      <MatchRow row={row} />
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </div>
+          )}
+          {!result.view.lockNotice && (
+            <>
+              {/* The dialog shows it when its save empties the list. */}
+              <template data-empty-list>
+                <EmptyFilters clearHref={result.view.list.clearHref} />
+              </template>
+              <ResultDialog />
+            </>
+          )}
+        </>
+      )}
+    </AdminLayout>
+  )
+}

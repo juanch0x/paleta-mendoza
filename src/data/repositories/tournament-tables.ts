@@ -20,6 +20,12 @@ const ident = (name: string): SQL => sql`${sql.identifier(name)}`;
 /** The tables of one kind, as SQL identifiers. */
 export type KindTables = {
   tournaments: SQL;
+  /**
+   * The categories a pair or match of this kind may be in: the official
+   * ones (text ids, shared by every tournament) or the evento's own
+   * (integer ids, `tournament_id` names the evento).
+   */
+  categories: SQL;
   pairs: SQL;
   matches: SQL;
   operators: SQL;
@@ -28,12 +34,14 @@ export type KindTables = {
 export const KIND_TABLES: Record<TournamentKind, KindTables> = {
   federation: {
     tournaments: ident("tournaments"),
+    categories: ident("categories"),
     pairs: ident("pairs"),
     matches: ident("matches"),
     operators: ident("tournament_operators"),
   },
   evento: {
     tournaments: ident("unofficial_tournaments"),
+    categories: ident("unofficial_categories"),
     pairs: ident("unofficial_pairs"),
     matches: ident("unofficial_matches"),
     operators: ident("unofficial_tournament_operators"),
@@ -122,6 +130,35 @@ export function scoringChangeStatements(
       WHERE id = ${draftId} AND ${resultsOf} = 0
       RETURNING id`,
   ];
+}
+
+/**
+ * The stored scoring a result of the match row `match` (a table name or
+ * alias of the kind's matches) is checked against: its tournament's
+ * (federation) or its category's (evento, `unofficial_categories.scoring`).
+ * The result guard of issue 24 compares it with the scoring the sets were
+ * checked against, so a scoring changed meanwhile refuses the write.
+ */
+export function storedScoringOf(kind: TournamentKind, match: SQL): SQL {
+  if (kind === "federation") {
+    return sql`(SELECT st.scoring FROM ${KIND_TABLES.federation.tournaments} AS st
+      WHERE st.id = ${match}.tournament_id)`;
+  }
+  return sql`(SELECT sc.scoring FROM ${KIND_TABLES.evento.categories} AS sc
+    WHERE sc.id = ${match}.category_id AND sc.tournament_id = ${match}.tournament_id)`;
+}
+
+/**
+ * A category id as the kind's tables store it: text for the official
+ * categories, an integer for an evento's. An evento id that is not a
+ * positive integer is bound as `NULL`, which matches no row.
+ */
+export function categoryValue(
+  kind: TournamentKind,
+  categoryId: string
+): string | number | null {
+  if (kind === "federation") return categoryId;
+  return /^[1-9][0-9]{0,15}$/.test(categoryId) ? Number(categoryId) : null;
 }
 
 const dialect = new SQLiteSyncDialect();

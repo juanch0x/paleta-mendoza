@@ -6,6 +6,7 @@ import ErrorSummary from "@/components/admin/ErrorSummary.astro";
 import SelectField from "@/components/admin/SelectField.astro";
 import TextField from "@/components/admin/TextField.astro";
 import { PLAYER_NOT_LISTED, type PairField } from "@/domain/pair-validation";
+import { forKind } from "@/domain/tournament-kind";
 import {
   CONFIRM_RESULTS_FIELD,
   newPairPath,
@@ -32,7 +33,10 @@ export interface Props {
 }
 
 const { view } = Astro.props;
-const slug = view.tournament.slug;
+// The tournament, not only its slug: its kind keeps the links in its own
+// section (a federation tournament's or an evento's, issue 37).
+const slug = view.tournament;
+const kind = view.tournament.kind ?? "federation";
 const errorFor = (field: PairField) =>
   view.errors.find(error => error.field === field)?.message;
 const listId = "players-list";
@@ -47,7 +51,7 @@ const listId = "players-list";
       autofocus
       class="mt-6"
     >
-      <p>{PAIR_FAILURES[view.failure]}</p>
+      <p>{forKind(PAIR_FAILURES[view.failure], kind)}</p>
     </Alert>
   )
 }

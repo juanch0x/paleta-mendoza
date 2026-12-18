@@ -3,20 +3,29 @@ import { describe, expect, it } from "vitest";
 import type { EventoAdminRepository } from "../data/repositories/types";
 import { RESERVED_EVENTO_SLUGS } from "../domain/tournament-validation";
 import {
+  EVENTO_PLAY_ROUTE_HANDLERS,
+  eventoPlayRoute,
   eventoRoute,
+  type EventoPlayRepositories,
   type EventoRouteRepositories,
 } from "../server/admin/evento-route";
 import {
   EVENTO_ROUTE_HANDLERS,
   type EventoPageOptions,
 } from "../server/admin/eventos";
-import type { PageResult, Panel } from "../server/admin/tournaments";
+import type {
+  PageResult,
+  Panel,
+  PlayPageOptions,
+} from "../server/admin/tournaments";
 import { categoryRecord, eventoRecord } from "./fake-eventos";
 
 // Every evento page (/admin/eventos/**, issue 36), found from src/pages,
 // as the tournament routes are held (admin-tournament-routes.test.ts):
-// each runs its handler through `eventoRoute`, and an operator gets 403 on
-// GET and POST before any repository is made or read. The .astro pages
+// each runs its handler through `eventoRoute`, or for its pairs, matches
+// and results (issue 37) the federation's handler through
+// `eventoPlayRoute`, and an operator gets 403 on GET and POST before any
+// repository is made or read. The .astro pages
 // cannot be rendered under Vitest, so their sources are read.
 
 type Source = Record<string, string>;
@@ -65,7 +74,20 @@ function recordingRepositories() {
             return name === "get" ? stored : [];
           },
   });
-  const repositories: EventoRouteRepositories = {
+  // Any other store: every method is recorded and answers nothing.
+  const store = <T extends object>(made: string) => {
+    calls.push(made);
+    return new Proxy({} as T, {
+      get: (_, name: string) =>
+        name === "then"
+          ? undefined
+          : async () => {
+              calls.push(name);
+              return name === "counts" ? { total: 0, withoutResult: 0 } : [];
+            },
+    });
+  };
+  const repositories: EventoRouteRepositories & EventoPlayRepositories = {
     async eventos() {
       calls.push("eventos()");
       return eventos;
@@ -74,39 +96,63 @@ function recordingRepositories() {
       calls.push("clubs()");
       return { list: async () => [] };
     },
+    async pairs() {
+      return store("pairs()");
+    },
+    async matches() {
+      return store("matches()");
+    },
   };
   return { repositories, calls };
 }
 
+/** Whether a route is one of the pairs, matches and results pages. */
+const isPlay = (route: string) => route in EVENTO_PLAY_ROUTE_HANDLERS;
+
 function run(panel: Panel, route: string, method: "GET" | "POST") {
   const { repositories, calls } = recordingRepositories();
-  const handler = EVENTO_ROUTE_HANDLERS[
-    route as keyof typeof EVENTO_ROUTE_HANDLERS
-  ] as (options: EventoPageOptions) => Promise<PageResult<unknown>>;
-  const path = route.replace("[slug]", "x").replace("[category]", "1");
-  const outcome = eventoRoute(
-    {
-      locals: { panel },
-      request: new Request(`https://paleta.example.com${path}`, {
-        method,
-        ...(method === "POST" && {
-          body: new URLSearchParams({ name: "x", clubId: "gye" }),
-        }),
+  const path = route
+    .replace("[slug]", "x")
+    .replace("[category]", "1")
+    .replace("[pair]", "1")
+    .replace("[match]", "1");
+  const context = {
+    locals: { panel },
+    request: new Request(`https://paleta.example.com${path}`, {
+      method,
+      ...(method === "POST" && {
+        body: new URLSearchParams({ name: "x", clubId: "gye" }),
       }),
-      params: { slug: "x", category: "1" },
-    },
-    handler,
-    repositories
-  );
+    }),
+    params: { slug: "x", category: "1", pair: "1", match: "1" },
+  };
+  const outcome = isPlay(route)
+    ? eventoPlayRoute(
+        context,
+        EVENTO_PLAY_ROUTE_HANDLERS[
+          route as keyof typeof EVENTO_PLAY_ROUTE_HANDLERS
+        ] as (options: PlayPageOptions) => Promise<PageResult<unknown>>,
+        repositories
+      )
+    : eventoRoute(
+        context,
+        EVENTO_ROUTE_HANDLERS[route as keyof typeof EVENTO_ROUTE_HANDLERS] as (
+          options: EventoPageOptions
+        ) => Promise<PageResult<unknown>>,
+        repositories
+      );
   return { outcome, calls };
 }
 
 describe("evento routes", () => {
-  it("finds the evento pages of issue 36", () => {
+  it("finds the evento pages of issues 36 and 37", () => {
     expect(routes.map(r => r.route).sort()).toEqual(
-      Object.keys(EVENTO_ROUTE_HANDLERS).sort()
+      [
+        ...Object.keys(EVENTO_ROUTE_HANDLERS),
+        ...Object.keys(EVENTO_PLAY_ROUTE_HANDLERS),
+      ].sort()
     );
-    expect(routes.length).toBe(10);
+    expect(routes.length).toBe(18);
   });
 
   it("reserves every fixed segment under /admin/eventos/ as a slug", () => {
@@ -124,12 +170,29 @@ describe("evento routes", () => {
   });
 
   describe.each(routes)("$route", ({ route, source }) => {
-    const handler = EVENTO_ROUTE_HANDLERS[
-      route as keyof typeof EVENTO_ROUTE_HANDLERS
-    ] as { name: string };
+    const play = isPlay(route);
+    const handler = (
+      play
+        ? EVENTO_PLAY_ROUTE_HANDLERS[
+            route as keyof typeof EVENTO_PLAY_ROUTE_HANDLERS
+          ]
+        : EVENTO_ROUTE_HANDLERS[route as keyof typeof EVENTO_ROUTE_HANDLERS]
+    ) as { name: string };
 
-    it("runs its handler through eventoRoute", () => {
-      expect(source).toContain(`await eventoRoute(Astro, ${handler.name})`);
+    it(`runs its handler through ${play ? "eventoPlayRoute" : "eventoRoute"}`, () => {
+      expect(source).toContain(
+        `await ${play ? "eventoPlayRoute" : "eventoRoute"}(Astro, ${handler.name})`
+      );
+    });
+
+    it("never links into the federation's pages", () => {
+      expect(source).not.toContain("tournamentRoute");
+      expect(source).not.toContain("TOURNAMENTS_PATH");
+      // The shared path helpers take the evento (`at`), never a bare slug,
+      // which would mean a federation tournament.
+      expect(source).not.toMatch(
+        /\b(?:tournamentPath|tournamentCategoryPath|newPairPath|editPairPath|matchesPath)\(slug\b/
+      );
     });
 
     it("never builds a repository or reads the panel user itself", () => {

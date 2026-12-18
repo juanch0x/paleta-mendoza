@@ -74,3 +74,13 @@ export async function matchAdminRepository(): Promise<MatchAdminRepository> {
 export async function eventoAdminRepository(): Promise<EventoAdminRepository> {
   return createD1EventoAdminRepository(await database());
 }
+
+/** The pairs of the eventos (issue 37), on the `DB` binding. */
+export async function eventoPairAdminRepository(): Promise<PairAdminRepository> {
+  return createD1PairAdminRepository(await database(), "evento");
+}
+
+/** The matches of the eventos (issue 37), on the `DB` binding. */
+export async function eventoMatchAdminRepository(): Promise<MatchAdminRepository> {
+  return createD1MatchAdminRepository(await database(), undefined, "evento");
+}

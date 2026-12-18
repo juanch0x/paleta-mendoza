@@ -57,7 +57,8 @@ export function settingsRows(
   specs: readonly SettingsRowSpec[],
   lock: SettingsLock = "record"
 ): EditableRowModel[] {
-  const locked = lock === "record" && tournamentLock(record) !== undefined;
+  const locked =
+    lock === "record" && tournamentLock(record, kind) !== undefined;
   return specs.map(({ edit, ...row }) => ({
     ...row,
     edit: edit
