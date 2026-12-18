@@ -36,6 +36,11 @@ export type ExistingPair = PairInput & {
   id: number;
   /** Whether any match has this pair on a side. */
   usedByMatches: boolean;
+  /**
+   * Whether a match with a zone (a group match) has this pair on a side
+   * and a result: its zone is then fixed, as its results count there.
+   */
+  zoneHasResults?: boolean;
 };
 
 /** What a pair is checked against. */
@@ -69,6 +74,8 @@ export const PAIR_MESSAGES = {
   pairTaken: (category: string) =>
     `Esos dos jugadores ya son pareja en ${category} en este torneo.`,
   zoneInvalid: "La zona es una sola letra o un número, por ejemplo A o 1.",
+  zoneUsedByResults:
+    "Esta pareja ya tiene resultados en partidos de su zona, así que no se puede cambiar de zona.",
 } as const;
 
 /** The help under the player selector: nobody creates players from here. */
@@ -262,6 +269,8 @@ export function pairProblems(
 
   if (input.zone !== null && !ZONE.test(input.zone)) {
     errors.push({ field: "zone", message: PAIR_MESSAGES.zoneInvalid });
+  } else if (editing?.zoneHasResults && editing.zone !== input.zone) {
+    errors.push({ field: "zone", message: PAIR_MESSAGES.zoneUsedByResults });
   }
 
   // Player clashes only make sense with a category and two players.

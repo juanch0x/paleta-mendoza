@@ -108,7 +108,8 @@ export function fakeMatches(
       guard(`create ${match.tournamentSlug}${finishedCall(match)}`);
       const answer = forced();
       if (answer) return answer;
-      if (stale(match)) return "not-editable";
+      // Never in a finished tournament (the only kind a stamp is for).
+      if (match.finishedStamp !== undefined) return "not-editable";
       if (timeTaken(match.scheduledAt)) return "conflict";
       const id = Math.max(0, ...rows.map(row => row.id)) + 1;
       rows.push({
@@ -151,6 +152,7 @@ export function fakeMatches(
         note: match.note,
         sideA: side(match.sideA),
         sideB: side(match.sideB),
+        ...(match.sets !== undefined && { sets: match.sets }),
         version: row.version + 1,
         updatedAt: now(),
       });
@@ -200,11 +202,15 @@ export function fakeMatches(
         pairs: pairs.map(pair => ({
           id: pair.id,
           categoryId: pair.categoryId,
+          zone: pair.zone,
         })),
         matches: rows.map(row => ({
           id: row.id,
           categoryId: row.categoryId,
           stageId: row.stageId,
+          zone: row.zone,
+          sideA: row.sideA?.pairId ?? null,
+          sideB: row.sideB?.pairId ?? null,
           sets: row.sets,
         })),
       };

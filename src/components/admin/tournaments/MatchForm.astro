@@ -12,6 +12,7 @@ import {
 } from "@/domain/match-validation";
 import {
   CONFIRM_REPEAT_FIELD,
+  CONFIRM_SIDES_FIELD,
   MATCH_FAILURES,
   MATCH_FIELD_IDS,
   REFRESH_FIELD,
@@ -57,13 +58,15 @@ const lockedReason = "locked-reason";
 const catalog = JSON.stringify(view.catalog).replace(/</g, "\\u003c");
 // The note shows with the sides; with fixed sides, always.
 const showNote = view.showSides || view.locked !== undefined;
-const saveLabel = view.confirmRepeat
-  ? view.mode === "new"
-    ? "Sí, agregarlo igual"
-    : "Sí, guardarlo igual"
-  : view.mode === "new"
-    ? "Agregar partido"
-    : "Guardar cambios";
+const saveLabel = view.confirmSides
+  ? "Sí, guardarlo así"
+  : view.confirmRepeat
+    ? view.mode === "new"
+      ? "Sí, agregarlo igual"
+      : "Sí, guardarlo igual"
+    : view.mode === "new"
+      ? "Agregar partido"
+      : "Guardar cambios";
 ---
 
 {
@@ -95,6 +98,24 @@ const saveLabel = view.confirmRepeat
       <p class="mt-2">
         Si está bien que jueguen otra vez, tocá «{saveLabel}». Si no, tocá
         «Cancelar» y no se guarda nada.
+      </p>
+    </Alert>
+  )
+}
+
+{
+  view.confirmSides && (
+    <Alert
+      tone="warning"
+      id="confirm-sides"
+      title="¿Cambiar las parejas de un partido con resultado?"
+      autofocus
+      class="mt-6"
+    >
+      <p class="text-xl font-semibold">{view.confirmSides.warning}</p>
+      <p class="mt-2">
+        El resultado queda como está guardado. Si está bien, tocá «{saveLabel}».
+        Si no, tocá «Cancelar» y no se guarda nada.
       </p>
     </Alert>
   )
@@ -149,6 +170,15 @@ const saveLabel = view.confirmRepeat
     value={view.shown.categoryId}
   />
   <input type="hidden" name={SHOWN_FIELDS.zone} value={view.shown.zone} />
+  {
+    view.confirmSides && (
+      <input
+        type="hidden"
+        name={CONFIRM_SIDES_FIELD}
+        value={view.confirmSides.value}
+      />
+    )
+  }
   {
     view.confirmRepeat && (
       <input
@@ -290,9 +320,9 @@ const saveLabel = view.confirmRepeat
       >
         {view.result && (
           <p class="text-foreground/75 mt-4 text-base">
-            Este partido tiene resultado ({view.result}). Si cambiás las
-            parejas, el resultado queda igual: los primeros games de cada set
-            son de la Pareja 1.
+            Este partido tiene resultado ({view.result}). Si solo das vuelta las
+            parejas, el resultado se da vuelta con ellas y gana la misma pareja.
+            Si ponés otra pareja, antes de guardar te mostramos quién gana.
           </p>
         )}
         <SelectField

@@ -609,6 +609,8 @@ export function createD1PairAdminRepository(
       )
   );
   const resultCount = sql`(SELECT count(*) FROM matches WHERE (matches.side_a_pair_id = ${pairs.id} OR matches.side_b_pair_id = ${pairs.id}) AND matches.sets IS NOT NULL)`;
+  // A group match (one with a zone) with a result fixes the pair's zone.
+  const zoneHasResults = sql`EXISTS (SELECT 1 FROM matches WHERE (matches.side_a_pair_id = ${pairs.id} OR matches.side_b_pair_id = ${pairs.id}) AND matches.sets IS NOT NULL AND matches.zone IS NOT NULL)`;
   // An operator's write (`onlyInDraft`) also needs the tournament still in
   // draft (issue 26): one started meanwhile does not take it.
   const editableTournament = (pair: PairWrite) =>
@@ -641,6 +643,7 @@ export function createD1PairAdminRepository(
           name2: sql<string>`${player2.name}`.as("name_2"),
           usedByMatches: sql<number>`${usedByMatches}`.as("used_by_matches"),
           resultCount: sql<number>`${resultCount}`.as("result_count"),
+          zoneHasResults: sql<number>`${zoneHasResults}`.as("zone_has_results"),
         })
         .from(pairs)
         .innerJoin(tournaments, eq(tournaments.id, pairs.tournamentId))
@@ -663,6 +666,7 @@ export function createD1PairAdminRepository(
         player2: { slug: row.slug2, name: row.name2 },
         usedByMatches: Boolean(row.usedByMatches),
         resultCount: Number(row.resultCount),
+        zoneHasResults: Boolean(row.zoneHasResults),
       }));
     },
     async categoryCounts(tournamentSlug) {
@@ -715,6 +719,7 @@ export function createD1PairAdminRepository(
         WHERE id = ${pair.id}
           AND tournament_id = ${editableTournament(pair)}
           AND (category_id = ${pair.categoryId} OR NOT ${usedByMatches})
+          AND (zone IS ${pair.zone} OR NOT ${zoneHasResults})
           ${
             pair.expectedResults === undefined
               ? sql``
@@ -1002,11 +1007,14 @@ export function createD1MatchAdminRepository(
       const [found, pairRows, matchRows] = await batchRows<
         [
           { stamp: string },
-          { id: number; categoryId: string },
+          { id: number; categoryId: string; zone: string | null },
           {
             id: number;
             categoryId: string;
             stageId: string;
+            zone: string | null;
+            sideA: number | null;
+            sideB: number | null;
             sets: string | null;
           },
         ]
@@ -1014,13 +1022,18 @@ export function createD1MatchAdminRepository(
         database,
         sql`SELECT ${finishedStamp(sql`t.id`)} AS stamp FROM tournaments AS t
           WHERE t.slug = ${tournamentSlug} AND t.status = 'finished'`,
-        sql`SELECT p.id AS id, p.category_id AS categoryId FROM pairs AS p
+        sql`SELECT p.id AS id, p.category_id AS categoryId, p.zone AS zone
+          FROM pairs AS p
           JOIN tournaments AS t ON t.id = p.tournament_id
-          WHERE t.slug = ${tournamentSlug} AND t.status = 'finished'`,
+          WHERE t.slug = ${tournamentSlug} AND t.status = 'finished'
+          ORDER BY p.id`,
         sql`SELECT m.id AS id, m.category_id AS categoryId,
-            m.stage_id AS stageId, m.sets AS sets
+            m.stage_id AS stageId, m.zone AS zone,
+            m.side_a_pair_id AS sideA, m.side_b_pair_id AS sideB,
+            m.sets AS sets
           FROM matches AS m JOIN tournaments AS t ON t.id = m.tournament_id
-          WHERE t.slug = ${tournamentSlug} AND t.status = 'finished'`
+          WHERE t.slug = ${tournamentSlug} AND t.status = 'finished'
+          ORDER BY m.id`
       );
       if (!found.length) return undefined;
       const unreadable: number[] = [];
@@ -1029,13 +1042,23 @@ export function createD1MatchAdminRepository(
         pairs: pairRows.map(row => ({
           id: row.id,
           categoryId: row.categoryId,
+          zone: row.zone,
         })),
-        matches: matchRows.map(row => ({
-          id: row.id,
-          categoryId: row.categoryId,
-          stageId: row.stageId,
-          sets: setsOf(row.id, row.sets, unreadable),
-        })),
+        matches: matchRows.map(row => {
+          const sets = setsOf(row.id, row.sets, unreadable);
+          return {
+            id: row.id,
+            categoryId: row.categoryId,
+            stageId: row.stageId,
+            zone: row.zone,
+            sideA: row.sideA,
+            sideB: row.sideB,
+            sets,
+            // Stored, but not as `[a, b]` numbers: named, not "no result".
+            ...(sets === null &&
+              row.sets !== null && { unreadable: true as const }),
+          };
+        }),
       };
       logUnreadable(unreadable);
       return state;
@@ -1093,7 +1116,7 @@ export function createD1MatchAdminRepository(
               WHERE tournament_id = t.id),
             ${match.zone}, ${match.scheduledAt}, ${match.note}, ${match.sideA},
             ${match.sideB}, 1, ${match.updatedBy}, ${now}
-          FROM ${editableTournament(match.tournamentSlug, match.finishedStamp)} AS t
+          FROM ${editableTournament(match.tournamentSlug)} AS t
           WHERE ${timeFree(sql`t.id`, match.scheduledAt)}
           RETURNING id`);
       let rows = await insert();
@@ -1113,6 +1136,7 @@ export function createD1MatchAdminRepository(
           note = ${match.note},
           side_a_pair_id = ${match.sideA},
           side_b_pair_id = ${match.sideB},
+          ${match.sets === undefined ? sql`` : sql`sets = ${JSON.stringify(match.sets)},`}
           version = version + 1,
           updated_by = ${match.updatedBy},
           updated_at = ${now}

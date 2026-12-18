@@ -1366,6 +1366,31 @@ describe("matchResultPage", () => {
         expect(result).toEqual({ kind: "forbidden" });
       });
 
+      it("writes nothing for the admin's save without a stamp once the tournament was finished, instead of calling it done", async () => {
+        const record = tournament();
+        const { store, options } = setup(FIXTURE, record);
+        const repository = store.repository;
+        const stamps: (string | undefined)[] = [];
+        repository.saveResult = async result => {
+          stamps.push(result.finishedStamp);
+          // Finished between this request's read and its write: the store
+          // refuses a write without a stamp to a finished tournament.
+          record.status = "finished";
+          return "not-editable";
+        };
+
+        const result = await matchResultPage(options(twelveEight(), "1"));
+
+        expect(stamps).toEqual([undefined]);
+        // The form again, saying the match changed, with what was typed.
+        expect(result).toMatchObject({
+          kind: "render",
+          status: 409,
+          view: { step: "form", conflict: {}, hasResult: false },
+        });
+        expect(store.rows.find(row => row.id === 1)?.sets).toBeNull();
+      });
+
       it("refuses clearing an already cleared match once the tournament is finished", async () => {
         const record = tournament();
         const { store, options } = setup(FIXTURE, record);

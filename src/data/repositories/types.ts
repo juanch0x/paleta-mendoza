@@ -422,6 +422,11 @@ export type PairAdminEntry = {
   usedByMatches: boolean;
   /** How many of those matches have a result (`sets` is set). */
   resultCount: number;
+  /**
+   * Whether a match with a zone (a group match) with a result has this
+   * pair on a side: its zone is then fixed. Missing reads as `false`.
+   */
+  zoneHasResults?: boolean;
 };
 
 /** A registry player as the pair selector offers them. */
@@ -618,12 +623,19 @@ export interface MatchAdminRepository {
   stages(): Promise<MatchStage[]>;
   /** The tournament's pairs with their names, for the side selects. */
   pairOptions(tournamentSlug: string): Promise<MatchPairOption[]>;
+  /** Never in a finished tournament, even with a stamp: it has no result. */
   create(
     match: MatchWrite
   ): Promise<{ created: number } | "conflict" | "not-editable">;
-  /** Changes the match `id` while it still is what the form saw. */
+  /**
+   * Changes the match `id` while it still is what the form saw. `sets`,
+   * only for a correction that swaps the sides of a match with a result
+   * (issue 30): its sets from the other side's view, written with it.
+   */
   update(
-    match: MatchWrite & { id: number } & MatchGuard
+    match: MatchWrite & { id: number } & MatchGuard & {
+        sets?: [number, number][];
+      }
   ): Promise<"updated" | "conflict" | "not-editable">;
   /** Deletes the match `id` while it has no result and is what the form saw. */
   delete(

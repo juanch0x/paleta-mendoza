@@ -529,8 +529,11 @@ function expected(action: string, who: Who, status: Status): Answer {
   if (status !== "finished") return "through";
   if (action === "assign operators") return "redirect";
   // A finished tournament (issue 30): the admin corrects its pairs,
-  // matches and results, each save checked again past this point
-  // (finished-tournament.test.ts). Deleting a match and clearing a result
+  // matches and results, each save checked again past this point. The
+  // store here throws at its first read, so that these six reach the
+  // finish checks is pinned with a valid post each in
+  // finished-tournament.test.ts ("the six corrections the route matrix
+  // lets through"). Deleting a match and clearing a result
   // read the match first (its result decides the answer), so they reach
   // the store here too; a new match, the name and the club are refused.
   if (

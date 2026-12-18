@@ -27,11 +27,13 @@ import {
   type ResultPageView,
 } from "./match-result";
 import {
+  CONFIRM_SIDES_FIELD,
   deleteMatchPage,
   editMatchPage,
   matchesPage,
   newMatchPage,
 } from "./tournament-matches";
+import { PAIR_MESSAGES } from "../../domain/pair-validation";
 import { editPairPage, newPairPage } from "./tournament-pairs";
 import { tournamentSettingsPage } from "./tournament-settings";
 
@@ -81,10 +83,19 @@ const PAIR_OPTIONS: MatchPairOption[] = [
   { id: 11, categoryId: "tercera", name: CARO_DANI.name, zone: "A" },
   { id: 20, categoryId: "cuarta", name: ANA_CARO.name, zone: null },
   { id: 21, categoryId: "cuarta", name: BETO_DANI.name, zone: null },
+  { id: 12, categoryId: "tercera", name: "Eva Ruiz / Beto Paz", zone: "A" },
 ];
 const PAIRS: PairAdminEntry[] = [
-  storedPair(10, "ana-diaz", "beto-paz", { zone: "A", usedByMatches: true }),
-  storedPair(11, "caro-sosa", "dani-gil", { zone: "A", usedByMatches: true }),
+  storedPair(10, "ana-diaz", "beto-paz", {
+    zone: "A",
+    usedByMatches: true,
+    zoneHasResults: true,
+  }),
+  storedPair(11, "caro-sosa", "dani-gil", {
+    zone: "A",
+    usedByMatches: true,
+    zoneHasResults: true,
+  }),
   storedPair(20, "ana-diaz", "caro-sosa", {
     categoryId: "cuarta",
     usedByMatches: true,
@@ -350,12 +361,43 @@ describe("the admin corrects a finished tournament (issue 30)", () => {
     expect(result).toMatchObject({
       kind: "render",
       status: 409,
-      view: { finishProblems: ["Tercera quedaría sin final."] },
+      view: {
+        finishProblems: [
+          "Este partido tiene resultado, así que no se puede cambiar su categoría, su etapa ni su zona: Tercera · Final · Dom 8 nov 12:00, Ana Díaz / Beto Paz contra Caro Sosa / Dani Gil.",
+          "Tercera quedaría sin final.",
+        ],
+      },
     });
     expect(writes(matches.calls)).toEqual([]);
   });
 
-  it("corrects a match's date to a past day and its sides, keeping its result", async () => {
+  it("refuses turning a group result into a second final, and writes nothing", async () => {
+    const { matches, options } = setup();
+
+    const result = await editMatchPage(
+      options(
+        post("/admin/torneos/t/partidos/1", {
+          ...finalFields({ seenNumber: "1", scheduledAt: "2026-11-07T18:30" }),
+          stageId: "final",
+        }),
+        { matchId: "1" }
+      )
+    );
+
+    expect(result).toMatchObject({
+      kind: "render",
+      status: 409,
+      view: {
+        finishProblems: [
+          "Este partido tiene resultado, así que no se puede cambiar su categoría, su etapa ni su zona: Tercera · Zona A · Sáb 7 nov 18:30, Ana Díaz / Beto Paz contra Caro Sosa / Dani Gil.",
+          "Tercera quedaría con más de una final.",
+        ],
+      },
+    });
+    expect(writes(matches.calls)).toEqual([]);
+  });
+
+  it("swaps the sides of a match with a result, writing its sets inverted so the same pair wins, and says so", async () => {
     const { matches, options } = setup();
 
     const result = await editMatchPage(
@@ -372,12 +414,144 @@ describe("the admin corrects a finished tournament (issue 30)", () => {
       )
     );
 
-    expect(result).toMatchObject({ kind: "redirect" });
+    expect(result).toMatchObject({
+      kind: "redirect",
+      location: expect.stringContaining("partido=guardado-invertido"),
+    });
     expect(writes(matches.calls)).toEqual(["update t 2 at 1 (finished s0)"]);
     expect(matches.rows.find(row => row.id === 2)).toMatchObject({
       scheduledAt: "2026-11-08T13:00",
       sideA: CARO_DANI,
       sideB: ANA_BETO,
+      sets: [
+        [8, 12],
+        [10, 12],
+      ],
+    });
+  });
+
+  it("asks to confirm another pair on a match with a result, naming who wins, and writes nothing", async () => {
+    const { matches, options } = setup();
+
+    const result = await editMatchPage(
+      options(
+        post(
+          "/admin/torneos/t/partidos/1",
+          finalFields({
+            seenNumber: "1",
+            stageId: "grupo",
+            zone: "A",
+            scheduledAt: "2026-11-07T18:30",
+            sideA: "12",
+            sideB: "11",
+          })
+        ),
+        { matchId: "1" }
+      )
+    );
+
+    expect(result).toMatchObject({
+      kind: "render",
+      status: 409,
+      view: {
+        confirmSides: {
+          value: "12-11",
+          warning: "Con este cambio, el partido lo gana Eva Ruiz / Beto Paz.",
+        },
+      },
+    });
+    expect(writes(matches.calls)).toEqual([]);
+    expect(matches.calls).not.toContain("finishedState t");
+  });
+
+  it("asks again when the confirmed sides are not the ones posted", async () => {
+    const { matches, options } = setup();
+
+    const result = await editMatchPage(
+      options(
+        post(
+          "/admin/torneos/t/partidos/1",
+          finalFields({
+            seenNumber: "1",
+            stageId: "grupo",
+            zone: "A",
+            scheduledAt: "2026-11-07T18:30",
+            sideA: "10",
+            sideB: "12",
+            [CONFIRM_SIDES_FIELD]: "12-11",
+          })
+        ),
+        { matchId: "1" }
+      )
+    );
+
+    expect(result).toMatchObject({
+      status: 409,
+      view: {
+        confirmSides: {
+          value: "10-12",
+          warning: "Con este cambio, el partido lo gana Ana Díaz / Beto Paz.",
+        },
+      },
+    });
+    expect(writes(matches.calls)).toEqual([]);
+  });
+
+  it("writes another pair on a match with a result once confirmed, keeping its sets, with the stamp", async () => {
+    const { matches, options } = setup();
+
+    const result = await editMatchPage(
+      options(
+        post(
+          "/admin/torneos/t/partidos/1",
+          finalFields({
+            seenNumber: "1",
+            stageId: "grupo",
+            zone: "A",
+            scheduledAt: "2026-11-07T18:30",
+            sideA: "12",
+            sideB: "11",
+            [CONFIRM_SIDES_FIELD]: "12-11",
+          })
+        ),
+        { matchId: "1" }
+      )
+    );
+
+    expect(result).toMatchObject({
+      kind: "redirect",
+      location: expect.stringContaining("partido=guardado#"),
+    });
+    expect(writes(matches.calls)).toEqual(["update t 1 at 1 (finished s0)"]);
+    expect(matches.rows.find(row => row.id === 1)).toMatchObject({
+      sideA: { pairId: 12 },
+      sideB: CARO_DANI,
+      sets: WON,
+    });
+  });
+
+  it("corrects a match's date to a past day, keeping its sides and result", async () => {
+    const { matches, options } = setup();
+
+    const result = await editMatchPage(
+      options(
+        post(
+          "/admin/torneos/t/partidos/2",
+          finalFields({ scheduledAt: "2026-11-08T13:00" })
+        ),
+        { matchId: "2" }
+      )
+    );
+
+    expect(result).toMatchObject({
+      kind: "redirect",
+      location: expect.stringContaining("partido=guardado#"),
+    });
+    expect(writes(matches.calls)).toEqual(["update t 2 at 1 (finished s0)"]);
+    expect(matches.rows.find(row => row.id === 2)).toMatchObject({
+      scheduledAt: "2026-11-08T13:00",
+      sideA: ANA_BETO,
+      sideB: CARO_DANI,
       sets: WON,
     });
   });
@@ -447,6 +621,26 @@ describe("the admin corrects a finished tournament (issue 30)", () => {
 
     const result = await editPairPage(
       options(
+        post("/admin/torneos/t/parejas/20", {
+          categoryId: "cuarta",
+          player1: "Ana Díaz",
+          player2: "Caro Sosa",
+          zone: "B",
+        }),
+        { pairId: "20" }
+      )
+    );
+
+    expect(result).toMatchObject({ kind: "redirect" });
+    expect(writes(pairs.calls)).toEqual(["update t 20 (finished s0)"]);
+    expect(pairs.rows.find(row => row.id === 20)?.zone).toBe("B");
+  });
+
+  it("refuses a new zone for a pair with group results, in plain words, and writes nothing", async () => {
+    const { pairs, options } = setup();
+
+    const result = await editPairPage(
+      options(
         post("/admin/torneos/t/parejas/10", {
           categoryId: "tercera",
           player1: "Ana Díaz",
@@ -457,10 +651,73 @@ describe("the admin corrects a finished tournament (issue 30)", () => {
       )
     );
 
-    expect(result).toMatchObject({ kind: "redirect" });
-    expect(writes(pairs.calls)).toEqual(["update t 10 (finished s0)"]);
-    expect(pairs.rows.find(row => row.id === 10)?.zone).toBe("B");
+    expect(result).toMatchObject({
+      kind: "render",
+      status: 422,
+      view: {
+        errors: [{ field: "zone", message: PAIR_MESSAGES.zoneUsedByResults }],
+      },
+    });
+    expect(writes(pairs.calls)).toEqual([]);
   });
+
+  it.each([
+    [
+      "category",
+      { categoryId: "segunda", zone: "A" },
+      { usedByMatches: true },
+      "categoryId",
+      PAIR_MESSAGES.categoryUsedByMatches,
+    ],
+    [
+      "zone",
+      { categoryId: "primera", zone: "B" },
+      { usedByMatches: true, zoneHasResults: true },
+      "zone",
+      PAIR_MESSAGES.zoneUsedByResults,
+    ],
+  ] as const)(
+    "says why the store refused a pair's new %s when a match took it meanwhile",
+    async (_, fields, meanwhile, field, message) => {
+      // In progress: no finished check, only the store's own guard.
+      const { pairs, options } = setup(
+        admin,
+        finished({ status: "in_progress" })
+      );
+      pairs.rows.push(
+        storedPair(30, "eva-ruiz", "ana-diaz", {
+          categoryId: "primera",
+          zone: "A",
+        })
+      );
+      const update = pairs.repository.update.bind(pairs.repository);
+      pairs.repository.update = async pair => {
+        Object.assign(pairs.rows.find(row => row.id === 30)!, meanwhile);
+        return update(pair);
+      };
+
+      const result = await editPairPage(
+        options(
+          post("/admin/torneos/t/parejas/30", {
+            player1: "Eva Ruiz",
+            player2: "Ana Díaz",
+            ...fields,
+          }),
+          { pairId: "30" }
+        )
+      );
+
+      expect(result).toMatchObject({
+        kind: "render",
+        status: 409,
+        view: { errors: [{ field, message }] },
+      });
+      expect(pairs.rows.find(row => row.id === 30)).toMatchObject({
+        categoryId: "primera",
+        zone: "A",
+      });
+    }
+  );
 
   it("writes nothing when another correction landed between the check and the write", async () => {
     const { matches, options } = setup();
@@ -532,6 +789,57 @@ describe("the admin corrects a finished tournament (issue 30)", () => {
     expect(writes(matches.calls)).toEqual(["delete t 4 at 1 (finished s0)"]);
   });
 
+  it("refuses deleting a match with a result, with its reason, and writes nothing", async () => {
+    const { matches, options } = setup();
+
+    const result = await deleteMatchPage(
+      options(
+        post("/admin/torneos/t/partidos/1/borrar", {
+          seenVersion: "1",
+          seenUpdatedAt: "",
+          seenNumber: "1",
+        }),
+        { matchId: "1" }
+      )
+    );
+
+    expect(result).toMatchObject({
+      kind: "render",
+      status: 409,
+      view: { refused: PERMISSION_REASONS.matchHasResult },
+    });
+    expect(writes(matches.calls)).toEqual([]);
+  });
+
+  it("refuses a correction while another stored result is not complete, naming that match, and writes nothing", async () => {
+    const { matches, options } = setup();
+    // Stored before the scoring rules: one set of a best of three.
+    matches.rows.find(row => row.id === 1)!.sets = [[12, 8]];
+
+    const result = await matchResultPage(
+      options(
+        post(
+          "/admin/torneos/t/partidos/2/resultado",
+          resultFields(
+            [
+              ["12", "5"],
+              ["12", "6"],
+            ],
+            { seenNumber: "2" }
+          )
+        ),
+        { matchId: "2" }
+      )
+    );
+
+    expect(result).toMatchObject({ kind: "render", status: 409 });
+    expect(resultForm(result).finishProblems).toEqual([
+      "El resultado no estaría completo: Tercera · Zona A · Sáb 7 nov 18:30, Ana Díaz / Beto Paz contra Caro Sosa / Dani Gil.",
+    ]);
+    expect(writes(matches.calls)).toEqual([]);
+    expect(matches.rows.find(row => row.id === 2)?.sets).toEqual(WON);
+  });
+
   it("never lets the scoring change: hidden on the configuration screen and refused on the server", async () => {
     const { tournamentCalls, options } = setup();
 
@@ -560,6 +868,83 @@ describe("the admin corrects a finished tournament (issue 30)", () => {
     }
     expect(tournamentCalls.every(call => call === "get")).toBe(true);
   });
+});
+
+describe("the six corrections the route matrix lets through (admin-tournament-routes.test.ts)", () => {
+  // That matrix stops at the first store read; here each route gets a
+  // valid post and must reach the finish checks before any write.
+  const CORRECTIONS = [
+    [
+      "create a pair",
+      "/admin/torneos/[slug]/parejas/nueva",
+      {
+        categoryId: "primera",
+        player1: "Ana Díaz",
+        player2: "Eva Ruiz",
+        zone: "",
+      },
+    ],
+    [
+      "edit a pair",
+      "/admin/torneos/[slug]/parejas/[pair]",
+      {
+        categoryId: "cuarta",
+        player1: "Ana Díaz",
+        player2: "Caro Sosa",
+        zone: "B",
+      },
+    ],
+    [
+      "edit a match",
+      "/admin/torneos/[slug]/partidos/[match]",
+      finalFields({ scheduledAt: "2026-11-08T13:00" }),
+    ],
+    [
+      "delete a match",
+      "/admin/torneos/[slug]/partidos/[match]/borrar",
+      { seenVersion: "1", seenUpdatedAt: "", seenNumber: "4" },
+    ],
+    [
+      "save a result",
+      "/admin/torneos/[slug]/partidos/[match]/resultado",
+      resultFields(
+        [
+          ["12", "5"],
+          ["12", "6"],
+        ],
+        { seenNumber: "2" }
+      ),
+    ],
+    [
+      "clear a result",
+      "/admin/torneos/[slug]/partidos/[match]/resultado",
+      resultFields([], {
+        seenNumber: "2",
+        [RESULT_ACTION_FIELD]: RESULT_ACTIONS.confirmClear,
+      }),
+    ],
+  ] as const;
+
+  it.each(CORRECTIONS)(
+    "%s reads the tournament for the finish checks",
+    async (action, route, fields) => {
+      const { matches, options } = setup();
+      matches.rows.push(
+        storedMatch(4, { scheduledAt: "2026-11-08T16:00", sets: null })
+      );
+      const handler = TOURNAMENT_ROUTE_HANDLERS[route];
+      const matchId = action === "delete a match" ? "4" : "2";
+
+      await handler(
+        options(post(route.replace("[slug]", "t"), fields), {
+          matchId,
+          pairId: "20",
+        })
+      );
+
+      expect(matches.calls).toContain("finishedState t");
+    }
+  );
 });
 
 describe("an operator and a finished tournament (issue 30)", () => {

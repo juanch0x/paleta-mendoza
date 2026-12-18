@@ -75,10 +75,17 @@ describe("a finished tournament's screens for the admin", () => {
     expect(panel).not.toContain("{view.hasResult && (");
   });
 
-  it("says on the match form that new sides keep the result as it is", () => {
+  it("says on the match form what new sides do to the result", () => {
     const form = source("../components/admin/tournaments/MatchForm.astro");
-    expect(form).toContain(
-      "parejas, el resultado queda igual: los primeros games de cada set"
-    );
+    expect(form).toContain("el resultado se da vuelta con ellas");
+    expect(form).toContain("antes de guardar te mostramos quién gana");
+  });
+
+  it("asks to confirm other pairs on a match with a result, posting the confirmed sides back", () => {
+    const form = source("../components/admin/tournaments/MatchForm.astro");
+    expect(form).toContain("{view.confirmSides.warning}");
+    expect(form).toContain("name={CONFIRM_SIDES_FIELD}");
+    expect(form).toContain("value={view.confirmSides.value}");
+    expect(form).toContain('? "Sí, guardarlo así"');
   });
 });

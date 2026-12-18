@@ -86,6 +86,7 @@ const existingOf = (pair: PairAdminEntry): ExistingPair => ({
   player1: pair.player1.slug,
   player2: pair.player2.slug,
   usedByMatches: pair.usedByMatches,
+  zoneHasResults: pair.zoneHasResults ?? false,
 });
 
 // ---------------------------------------------------------------- summary
@@ -490,18 +491,42 @@ async function conflictErrors(
   }
 }
 
-/** The pair's result count as stored now, or `undefined` if unreadable. */
-async function currentResultCount(
+/** The pair as stored now, or `undefined` if gone or unreadable. */
+async function currentPair(
   options: TournamentPageOptions,
   tournament: TournamentAdminRecord,
   pairId: number
-): Promise<number | undefined> {
+): Promise<PairAdminEntry | undefined> {
   try {
     const pairs = await options.pairs.list(tournament.slug);
-    return pairs.find(pair => pair.id === pairId)?.resultCount;
+    return pairs.find(pair => pair.id === pairId);
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Why the store refused a pair's new category or zone, as stored now: a
+ * match took the pair meanwhile, or a group result was loaded. Empty when
+ * neither applies (the generic "changed" message then).
+ */
+function lockErrors(
+  now: PairAdminEntry,
+  input: { categoryId: string; zone: string | null }
+): PairFieldError[] {
+  return [
+    ...(now.usedByMatches && now.categoryId !== input.categoryId
+      ? [
+          {
+            field: "categoryId" as const,
+            message: PAIR_MESSAGES.categoryUsedByMatches,
+          },
+        ]
+      : []),
+    ...(now.zoneHasResults && now.zone !== input.zone
+      ? [{ field: "zone" as const, message: PAIR_MESSAGES.zoneUsedByResults }]
+      : []),
+  ];
 }
 
 /**
@@ -578,6 +603,7 @@ export async function newPairPage(
   const finished = await checkFinishedChange(options, tournament, {
     kind: "add-pair",
     categoryId: check.value.categoryId,
+    zone: check.value.zone,
   });
   if (!finished.ok)
     return "failure" in finished
@@ -697,6 +723,7 @@ export async function editPairPage(
     kind: "edit-pair",
     id: pair.id,
     categoryId: check.value.categoryId,
+    zone: check.value.zone,
   });
   if (!finished.ok)
     return "failure" in finished
@@ -719,12 +746,14 @@ export async function editPairPage(
     return render(503, [], "save");
   }
   if (outcome === "not-editable") {
-    const recount = changesPlayers
-      ? await currentResultCount(options, tournament, pair.id)
-      : undefined;
+    const now = await currentPair(options, tournament, pair.id);
+    const recount = changesPlayers ? now?.resultCount : undefined;
     // A result was loaded (or cleared) between the check and the write.
     if (recount !== undefined && recount !== pair.resultCount && recount > 0)
       return render(409, [], undefined, recount);
+    // A match took the pair, or a group result fixed its zone, meanwhile.
+    const locks = now ? lockErrors(now, check.value) : [];
+    if (locks.length) return render(409, locks);
     return render(409, [], "changed");
   }
   if (outcome === "conflict") {

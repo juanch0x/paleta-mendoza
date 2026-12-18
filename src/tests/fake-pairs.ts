@@ -122,6 +122,13 @@ export function fakePairs(
         pair.expectedResults !== row.resultCount
       )
         return "not-editable";
+      // As the real statement: the category while matches use the pair,
+      // the zone while its group matches have results.
+      if (
+        (row.usedByMatches && row.categoryId !== pair.categoryId) ||
+        (row.zoneHasResults && row.zone !== pair.zone)
+      )
+        return "not-editable";
       Object.assign(row, {
         categoryId: pair.categoryId,
         zone: pair.zone,
