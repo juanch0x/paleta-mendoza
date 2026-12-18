@@ -265,7 +265,8 @@ export type EventoCategory = {
   nombre: string;
   /**
    * The category's own scoring (issue 34); absent only when the stored JSON
-   * is not a valid scoring, and then its results are shown unchecked.
+   * is not a valid scoring, and then every scored result of the category
+   * is shown as invalid (fails closed).
    */
   puntuacion?: ScoringRule;
 };

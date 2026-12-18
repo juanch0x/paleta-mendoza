@@ -49,7 +49,10 @@ import type {
 import type { OfficialWrites } from "../../domain/player-official-change.js";
 import { byNombreOficial } from "../../domain/player-names.js";
 import type { ScoringRule } from "../../domain/parse-sets.js";
-import { resultUnderScoring } from "../../domain/resolver.js";
+import {
+  resultUnderScoring,
+  resultUnderUnreadableScoring,
+} from "../../domain/resolver.js";
 import {
   parseStoredScoring,
   scoringRuleOf,
@@ -1465,8 +1468,10 @@ const newestFirst = (
  * `scoringOf` gives a rule for a match's tournament and category, its stored
  * result is read under that rule (an evento's category scoring, issue 34):
  * one that breaks it is shown as an invalid result, as a mistyped Sheets
- * result was. Federation reads pass no rule: their results were validated on
- * write under the tournament's scoring.
+ * result was. `null` means the category's scoring cannot be read: its
+ * results fail closed, each shown as invalid and counted by no standing.
+ * Federation reads pass no rule: their results were validated on write
+ * under the tournament's scoring.
  */
 function toArchiveRecords(
   tournamentRows: readonly PublishedTournamentRow[],
@@ -1475,7 +1480,7 @@ function toArchiveRecords(
   scoringOf?: (
     tournamentId: number,
     categoria: string
-  ) => ScoringRule | undefined
+  ) => ScoringRule | null | undefined
 ): ArchiveRecord[] {
   const parejasBy = new Map<number, ArchivedPareja[]>();
   const parejaById = new Map<number, Pareja>();
@@ -1512,7 +1517,12 @@ function toArchiveRecords(
             ([a, b]): SetScore => [Number(a), Number(b)]
           );
     const rule = scoringOf?.(row.tournamentId, row.categoria);
-    const result = rule ? resultUnderScoring(stored, rule) : { sets: stored };
+    const result =
+      rule === null
+        ? resultUnderUnreadableScoring(stored)
+        : rule
+          ? resultUnderScoring(stored, rule)
+          : { sets: stored };
     const partido: PartidoResuelto = {
       id: String(row.number),
       categoria: row.categoria,
@@ -1909,7 +1919,8 @@ export function createD1EventoRepository(
         tournamentRows,
         pairRows,
         matchRows,
-        (_, categoria) => ruleOf.get(categoria)
+        // A category whose scoring cannot be read fails closed.
+        (_, categoria) => ruleOf.get(categoria) ?? null
       );
       return record && { ...record, categorias };
     },

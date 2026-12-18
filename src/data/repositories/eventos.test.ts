@@ -10,6 +10,7 @@ import {
 import { createMigratedLocalD1 } from "../../tests/local-d1";
 import { createD1EventoRepository } from "./d1";
 import { createInMemoryEventoRepository } from "./memory";
+import { buildStandings } from "../../domain/standings";
 import type { PublishedEventoRepository } from "./types";
 
 // The contract of `PublishedEventoRepository` (issue 34). Every adapter
@@ -164,5 +165,34 @@ describe("D1 evento reads", () => {
     expect(calls()).toBe(4);
     await repository.summary("copa-verano");
     expect(calls()).toBe(5);
+  });
+
+  // Last: it adds an evento. The CHECK only asks for a JSON object, so a
+  // valid object that is not a scoring (two sets, one target) gets stored.
+  it("a category whose scoring cannot be read fails closed: no result counts", async () => {
+    for (const sql of [
+      "INSERT INTO unofficial_tournaments (id, slug, name, club_id, status) VALUES (4, 'puntuacion-rota', 'Puntuación rota', 'gimnasia-y-esgrima', 'finished')",
+      `INSERT INTO unofficial_categories (id, tournament_id, name, scoring, sort_order) VALUES (15, 4, 'Goma', '{"bestOf":2,"targets":[21]}', 10)`,
+      "INSERT INTO unofficial_pairs (id, tournament_id, category_id, zone, player_1_id, player_2_id) VALUES (51, 4, 15, 'A', 1, 2), (52, 4, 15, 'A', 3, 4)",
+      "INSERT INTO unofficial_matches (tournament_id, category_id, stage_id, number, zone, scheduled_at, sets, side_a_pair_id, side_b_pair_id) VALUES (4, 15, 'grupo', 1, 'A', '2026-12-04T17:00', '[[21,3]]', 51, 52), (4, 15, 'grupo', 2, 'A', '2026-12-04T18:00', NULL, 52, 51)",
+    ])
+      await proxy.env.DB.prepare(sql).run();
+
+    const evento = await createD1EventoRepository(proxy.env.DB).get(
+      "puntuacion-rota"
+    );
+    expect(evento?.categorias).toEqual([{ nombre: "Goma" }]);
+    const [scored, pending] = evento!.partidos;
+    expect(scored).toMatchObject({
+      sets: [],
+      resultadoInvalido: { raw: "21-3" },
+    });
+    expect(pending.sets).toEqual([]);
+    expect(pending.resultadoInvalido).toBeUndefined();
+    const standings = buildStandings(evento!.parejas, evento!.partidos);
+    expect(standings.map(row => [row.pg, row.pp])).toEqual([
+      [0, 0],
+      [0, 0],
+    ]);
   });
 });
