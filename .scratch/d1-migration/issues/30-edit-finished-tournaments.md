@@ -12,7 +12,7 @@
 
 **Blocked by:** phase 4 complete (issues 20 to 29 and the dress rehearsal)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [ ] The admin corrects a result of a finished tournament and the public page, the player profiles and the annual tables show it on the next load
 - [ ] A save that would leave a match without a result or a category without a final is refused with the problems listed, and nothing is written
@@ -32,3 +32,9 @@
 - **Production database.** Agents never run remote commands against the D1 databases. Test on local D1 and the preview database.
 - **Atomicity.** The check and the write must not race: check against the state read in the same request and write conditionally (`version`), since D1 has no interactive transactions.
 - **PRs** target `feat/d1`; the body starts with "## Why this way" then "## Scenarios covered". Vitest runs with `--exclude '.claude/**'`.
+- 2026-12-18 (agent, as built):
+  - **Policy** in `src/server/access/permissions.ts`: for the admin, the finished lock is lifted on add/edit pair, edit/delete match and enter result. A new match (`finishedNoNewMatch`), clearing a result (`finishedKeepsResult`) and the settings (`finishedSettings`: name, club, scoring, operators) stay refused. An operator gets 403, as for an unassigned tournament.
+  - **Check** in `src/domain/finished-tournament.ts` (`finishedChangeProblems`: applies the change, runs `finishProblems`), called through `src/server/admin/finished-edit.ts` by the existing pair, match and result handlers. A refusal answers 409 with the problems in plain Spanish and writes nothing.
+  - **Race:** the tournaments table has no `version`, so the store computes a stamp in SQL (match count, version sum, latest `updated_at`, each pair's category). The write carries the stamp read in the same request and lands only while the tournament is finished and the stamp is unchanged. No migration.
+  - A match with a result in a finished tournament may get other sides and a past date. Its result stays as stored.
+  - Checked with curl on `astro dev` against local D1 (no browser): a corrected result landed and the player profiles showed it; clearing a result and moving the only final were refused with their problems; scoring and a new match answered 409. Not checked by hand: the phone layout, the annual tables (the seeded players did not show there) and an operator's 403 (covered by tests).
