@@ -1,7 +1,7 @@
 import type { LiveStatus } from "../domain/live-status.js";
 import { withTimeout } from "./fetch-timeout.js";
 import type { ActiveTournament } from "./active-tournament.js";
-import type { ArchiveRecord } from "./repositories/types.js";
+import type { ArchiveRecord, EventoCategory } from "./repositories/types.js";
 
 // The tournament data the `ActiveTournament` island renders, served by
 // `/api/torneos/<slug>.json` and fetched by the browser: a finished
@@ -21,19 +21,36 @@ export function tournamentDataPath(slug: string): string {
 }
 
 /**
- * The endpoint body: the pairs and resolved matches, and the delay and
- * notice of a tournament in progress.
+ * The endpoint path of an evento's data (issue 34): the same body as a
+ * tournament's, plus its categories in display order with their scoring.
  */
-export type TournamentPayload = ActiveTournament & { status?: LiveStatus };
+export function eventoDataPath(slug: string): string {
+  return `/api/eventos/${encodeURIComponent(slug)}.json`;
+}
+
+/**
+ * The endpoint body: the pairs and resolved matches, and the delay and
+ * notice of a tournament in progress. An evento's body also has
+ * `categorias`: its categories in display order, each with its scoring.
+ */
+export type TournamentPayload = ActiveTournament & {
+  status?: LiveStatus;
+  categorias?: EventoCategory[];
+};
 
 /** The endpoint body of a tournament: its pairs and resolved matches. */
 export function tournamentDataOf(
-  tournament: Pick<ArchiveRecord, "parejas" | "partidos" | "liveStatus">
+  tournament: Pick<ArchiveRecord, "parejas" | "partidos" | "liveStatus"> & {
+    categorias?: readonly EventoCategory[];
+  }
 ): TournamentPayload {
   return {
     parejas: [...tournament.parejas],
     partidos: [...tournament.partidos],
     ...(tournament.liveStatus && { status: { ...tournament.liveStatus } }),
+    ...(tournament.categorias && {
+      categorias: tournament.categorias.map(categoria => ({ ...categoria })),
+    }),
   };
 }
 
@@ -79,6 +96,17 @@ const isLiveStatus = (value: unknown) =>
   isNullOr(value.notice, "string") &&
   isNullOr(value.noticeUpdatedAt, "string");
 
+const isNumberList = (value: unknown) =>
+  Array.isArray(value) && value.every(item => typeof item === "number");
+
+const isCategoria = (value: unknown) =>
+  isObject(value) &&
+  typeof value.nombre === "string" &&
+  (value.puntuacion === undefined ||
+    (isObject(value.puntuacion) &&
+      typeof value.puntuacion.mejorDe === "number" &&
+      isNumberList(value.puntuacion.tantos)));
+
 /**
  * Whether a payload has the shape the island reads, element by element, so a
  * malformed answer is an error state instead of a crash while rendering.
@@ -90,7 +118,9 @@ export function isTournamentData(value: unknown): value is TournamentPayload {
     Array.isArray(value.partidos) &&
     value.parejas.every(isPareja) &&
     value.partidos.every(isPartido) &&
-    (value.status === undefined || isLiveStatus(value.status))
+    (value.status === undefined || isLiveStatus(value.status)) &&
+    (value.categorias === undefined ||
+      (Array.isArray(value.categorias) && value.categorias.every(isCategoria)))
   );
 }
 
