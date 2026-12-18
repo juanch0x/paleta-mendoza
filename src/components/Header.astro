@@ -5,28 +5,9 @@ import IconMoon from "@/assets/icons/IconMoon.svg";
 import IconSunHigh from "@/assets/icons/IconSunHigh.svg";
 import IconMenuDeep from "@/assets/icons/IconMenuDeep.svg";
 import { SITE, STATISTICS_PAGE_PUBLISHED } from "@/config";
-import { events } from "@/data/events";
+import { isActiveNav } from "@/utils/isActiveNav";
 
-const { pathname } = Astro.url;
-
-// Remove trailing slash from current pathname if exists
-const currentPath =
-  pathname.endsWith("/") && pathname !== "/" ? pathname.slice(0, -1) : pathname;
-
-const isActive = (path: string) => {
-  const currentPathArray = currentPath.split("/").filter(p => p.trim());
-  const pathArray = path.split("/").filter(p => p.trim());
-
-  return currentPath === path || currentPathArray[0] === pathArray[0];
-};
-
-const isEventActive = (slug: string) => {
-  const path = `/eventos/${slug}`;
-
-  return currentPath === path || currentPath.startsWith(`${path}/`);
-};
-
-const menuEvents = events.filter(event => event.enMenu);
+const isActive = (path: string) => isActiveNav(Astro.url.pathname, path);
 ---
 
 <header>
@@ -120,20 +101,15 @@ const menuEvents = events.filter(event => event.enMenu);
               </span>
             </a>
           </li>
-          {
-            menuEvents.map(event => (
-              <li class="col-span-2">
-                <a
-                  href={`/eventos/${event.slug}/`}
-                  class:list={{
-                    "active-nav": isEventActive(event.slug),
-                  }}
-                >
-                  {event.nombreMenu}
-                </a>
-              </li>
-            ))
-          }
+          {/* One fixed link: eventos are listed on /eventos (issue 35). */}
+          <li class="col-span-2">
+            <a
+              href="/eventos/"
+              class:list={{ "active-nav": isActive("/eventos") }}
+            >
+              Eventos
+            </a>
+          </li>
           {
             STATISTICS_PAGE_PUBLISHED && (
               <li class="col-span-2">

@@ -4,18 +4,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActiveTournament } from "@/data/active-tournament";
 import { cacheActiveTournament } from "@/data/active-tournament-cache";
 import { clubs } from "@/data/clubs";
-import { getEvent } from "@/data/events";
 import TournamentAgenda from "./TournamentAgenda";
 import type { TournamentViewIdentity } from "./TournamentViewHeader";
 
-const nucleoEvent = getEvent("nucleo-gye-2026")!;
+/** Núcleo GYE, as its evento page renders it: one set to 21. */
+const NUCLEO_SCORING = { mejorDe: 1, tantos: [21] };
 const nucleoIdentity: TournamentViewIdentity = {
   eyebrow: "Torneo",
-  name: nucleoEvent.nombre,
-  hostClubName: clubs[nucleoEvent.club].name,
-  clubId: nucleoEvent.club,
-  generalHref: `/eventos/${nucleoEvent.slug}/`,
-  agendaHref: `/eventos/${nucleoEvent.slug}/agenda/`,
+  name: "Torneo Núcleo GYE",
+  hostClubName: clubs["gimnasia-y-esgrima"].name,
+  clubId: "gimnasia-y-esgrima",
+  generalHref: "/eventos/nucleo-gye-2026/",
+  agendaHref: "/eventos/nucleo-gye-2026/agenda/",
 };
 
 const todayInMendoza = () => {
@@ -123,7 +123,7 @@ describe("TournamentAgenda", () => {
       <TournamentAgenda
         parejasUrl={source.parejasUrl}
         partidosUrl={source.partidosUrl}
-        scoringRule={nucleoEvent.puntuacion}
+        scoringRule={NUCLEO_SCORING}
         identity={nucleoIdentity}
       />
     );
@@ -156,7 +156,7 @@ describe("TournamentAgenda", () => {
       <TournamentAgenda
         parejasUrl={source.parejasUrl}
         partidosUrl={source.partidosUrl}
-        scoringRule={nucleoEvent.puntuacion}
+        scoringRule={NUCLEO_SCORING}
         identity={nucleoIdentity}
       />
     );

@@ -59,3 +59,40 @@ describe("evento pages", () => {
     expect(sources).not.toContain("createD1ArchivedTournamentRepository");
   });
 });
+
+describe("/eventos and the menu link (issue 35)", () => {
+  it("lists the public eventos on demand, from the evento repository only", async () => {
+    const page = await source("../pages/eventos/index.astro");
+    expect(page).toContain("export const prerender = false;");
+    expect(page).toContain("listPublishedTournaments(await eventoSources())");
+    expect(page).not.toContain("tournamentSources");
+    expect(page).toContain("trailingSlashRedirect(Astro.url)");
+    expect(page).toContain("return failedPage();");
+    expect(page).toContain("setPublicCache(Astro.response.headers)");
+    expect(page).toContain("href={`/eventos/${evento.slug}/`}");
+    expect(page).toContain("Todavía no hay eventos.");
+  });
+
+  it("the header has one fixed Eventos link, desktop and mobile alike", async () => {
+    const header = await source("../components/Header.astro");
+    expect(header).not.toContain("@/data/events");
+    expect(header).not.toMatch(/\b(enMenu|nombreMenu|menuEvents)\b/);
+    expect(header.match(/href="\/eventos\/"/g)).toHaveLength(1);
+    expect(header).toContain('isActive("/eventos")');
+  });
+
+  it("the eventos sitemap lists /eventos/ and the public eventos, apart from the tournament one", async () => {
+    const sitemap = await source("../pages/sitemap-eventos.xml.ts");
+    expect(sitemap).toContain("export const prerender = false;");
+    expect(sitemap).toContain(
+      'listTournamentPaths(await eventoSources(), "/eventos/")'
+    );
+    expect(sitemap).not.toContain("tournamentSources");
+    expect(await source("../pages/sitemap-torneos.xml.ts")).not.toContain(
+      "eventoSources"
+    );
+    expect(await source("../pages/robots.txt.ts")).toContain(
+      '"sitemap-eventos.xml"'
+    );
+  });
+});
