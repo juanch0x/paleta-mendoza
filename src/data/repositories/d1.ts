@@ -929,6 +929,11 @@ export function createD1MatchAdminRepository(
         FROM ${tables.matches} AS m
         ${entryJoins}
         JOIN ${tables.categories} AS c ON c.id = m.category_id
+        ${
+          // An evento's categories are its own: the join says so, so the
+          // name never comes from another evento's category.
+          kind === "evento" ? sql`AND c.tournament_id = m.tournament_id` : sql``
+        }
         JOIN stages AS s ON s.id = m.stage_id
         WHERE t.slug = ${tournamentSlug} AND m.id = ${id}`);
       if (!row) return undefined;
