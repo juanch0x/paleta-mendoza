@@ -4,7 +4,9 @@ import {
   createTournamentLoader,
   type TournamentLoadState,
 } from "@/data/tournament-data";
+import { noticeTime } from "@/domain/live-status";
 import ActiveTournament from "./ActiveTournament";
+import { startLivePolling } from "./live-polling";
 import TournamentStatusNotice from "./TournamentStatusNotice";
 
 type Props = {
@@ -71,11 +73,33 @@ export function TournamentGone() {
   );
 }
 
+/** Consecutive failed refreshes before the page says its data is stale. */
+const STALE_AFTER_FAILURES = 2;
+
+/**
+ * A small muted line: the refreshes are failing, and the data on screen is
+ * from `loadedAt` (Argentina time).
+ */
+export function TournamentStaleNotice({ loadedAt }: { loadedAt: number }) {
+  return (
+    <p role="status" className="text-foreground/65 mb-4 text-sm">
+      No pudimos actualizar. Mostramos los datos de las{" "}
+      {noticeTime(new Date(loadedAt).toISOString())}.
+    </p>
+  );
+}
+
 /**
  * A tournament whose pairs and matches the browser fetches from `src`, then
  * renders with `ActiveTournament` as a finished tournament page always did.
- * The live tournament can reuse it once it reads the same endpoint. The
- * states and their order live in `createTournamentLoader`.
+ * The states and their order live in `createTournamentLoader`.
+ *
+ * While the tournament is in progress (the payload has a `status`), it
+ * refreshes every 120 seconds while the tab is visible (issue 28), so a
+ * result loaded in the admin shows without a reload. A finished tournament
+ * never polls, and neither does one that answered 404 (back to draft).
+ * After two failed refreshes in a row it says the data is stale, until the
+ * next refresh that works.
  */
 export default function TournamentFromEndpoint({ src }: Props) {
   const [state, setState] = useState<TournamentLoadState>({
@@ -83,14 +107,31 @@ export default function TournamentFromEndpoint({ src }: Props) {
   });
   const [loader, setLoader] =
     useState<ReturnType<typeof createTournamentLoader>>();
+  const [loadedAt, setLoadedAt] = useState<number>();
+  const [failures, setFailures] = useState(0);
   const container = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const created = createTournamentLoader(src, setState);
+    const created = createTournamentLoader(src, next => {
+      setState(next);
+      if (next.status === "ready") {
+        setLoadedAt(Date.now());
+        setFailures(0);
+      }
+    });
     setLoader(created);
     created.load();
     return () => created.dispose();
   }, [src]);
+
+  const live =
+    state.status === "ready" && state.tournament.status !== undefined;
+  useEffect(() => {
+    if (!live || !loader) return;
+    return startLivePolling(async () => {
+      if ((await loader.refresh()) === "failed") setFailures(n => n + 1);
+    });
+  }, [live, loader]);
 
   const retry = () => {
     // The retry button is about to go away: keep focus on the region that
@@ -106,6 +147,9 @@ export default function TournamentFromEndpoint({ src }: Props) {
       {state.status === "gone" && <TournamentGone />}
       {state.status === "ready" && (
         <>
+          {failures >= STALE_AFTER_FAILURES && loadedAt !== undefined && (
+            <TournamentStaleNotice loadedAt={loadedAt} />
+          )}
           {/* The delay and the notice of the tournament in progress. */}
           {state.tournament.status && (
             <TournamentStatusNotice live={state.tournament.status} />

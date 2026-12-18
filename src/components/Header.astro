@@ -6,7 +6,6 @@ import IconSunHigh from "@/assets/icons/IconSunHigh.svg";
 import IconMenuDeep from "@/assets/icons/IconMenuDeep.svg";
 import { SITE, STATISTICS_PAGE_PUBLISHED } from "@/config";
 import { events } from "@/data/events";
-import { hasActiveTournament } from "@/data/tournament-availability";
 
 const { pathname } = Astro.url;
 
@@ -27,7 +26,6 @@ const isEventActive = (slug: string) => {
   return currentPath === path || currentPath.startsWith(`${path}/`);
 };
 
-const tournamentIsActive = hasActiveTournament();
 const menuEvents = events.filter(event => event.enMenu);
 ---
 
@@ -53,22 +51,24 @@ const menuEvents = events.filter(event => event.enMenu);
       >
         {SITE.title}
       </a>
-      {
-        tournamentIsActive && (
-          <a
-            id="active-tournament-shortcut"
-            href="/torneo/"
-            class="focus-outline absolute top-4 right-14 flex size-10 items-center justify-center rounded-full sm:hidden"
-            aria-label="Ver torneo activo"
-            title="Ver torneo activo"
-          >
-            <span class="relative flex size-3" aria-hidden="true">
-              <span class="bg-accent absolute inline-flex size-full animate-ping rounded-full opacity-60" />
-              <span class="bg-accent relative inline-flex size-3 rounded-full" />
-            </span>
-          </a>
-        )
-      }
+      {/* Live dot (issue 28): shown by src/components/live-dot.ts. */}
+      <a
+        id="active-tournament-shortcut"
+        data-live-tournament-link
+        hidden
+        href="/torneos/"
+        class="focus-outline absolute top-4 right-14 flex size-10 items-center justify-center rounded-full sm:hidden"
+        aria-label="Ver torneo en curso"
+        title="Ver torneo en curso"
+      >
+        <span class="relative flex size-3" aria-hidden="true">
+          <span
+            class="bg-accent absolute inline-flex size-full animate-ping rounded-full opacity-60"
+          ></span>
+          <span class="bg-accent relative inline-flex size-3 rounded-full"
+          ></span>
+        </span>
+      </a>
       <nav
         id="nav-menu"
         class="flex w-full flex-col items-center sm:ml-2 sm:flex-row sm:justify-end sm:space-x-4 sm:py-0"
@@ -104,14 +104,19 @@ const menuEvents = events.filter(event => event.enMenu);
             >
               <span class="inline-flex items-center gap-2">
                 Torneos
-                {
-                  tournamentIsActive && (
-                    <span class="relative flex size-2" aria-hidden="true">
-                      <span class="bg-accent absolute inline-flex size-full animate-ping rounded-full opacity-60" />
-                      <span class="bg-accent relative inline-flex size-2 rounded-full" />
-                    </span>
-                  )
-                }
+                <span
+                  data-live-tournament-dot
+                  hidden
+                  class="relative flex size-2"
+                  aria-hidden="true"
+                >
+                  <span
+                    class="bg-accent absolute inline-flex size-full animate-ping rounded-full opacity-60"
+                  ></span>
+                  <span
+                    class="bg-accent relative inline-flex size-2 rounded-full"
+                  ></span>
+                </span>
               </span>
             </a>
           </li>
@@ -169,6 +174,8 @@ const menuEvents = events.filter(event => event.enMenu);
 </header>
 
 <script>
+  import { initLiveDot } from "@/components/live-dot";
+
   function toggleNav() {
     const menuBtn = document.querySelector("#menu-btn");
     const menuItems = document.querySelector("#menu-items");
@@ -200,4 +207,7 @@ const menuEvents = events.filter(event => event.enMenu);
 
   // Runs on view transitions navigation
   document.addEventListener("astro:after-swap", toggleNav);
+
+  // The live dot on every page, at most one request a minute. No polling.
+  initLiveDot(document);
 </script>

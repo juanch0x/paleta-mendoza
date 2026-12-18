@@ -1,10 +1,12 @@
 import type { LiveStatus } from "../domain/live-status.js";
+import { withTimeout } from "./fetch-timeout.js";
 import type { ActiveTournament } from "./active-tournament.js";
 import type { ArchiveRecord } from "./repositories/types.js";
 
 // The tournament data the `ActiveTournament` island renders, served by
 // `/api/torneos/<slug>.json` and fetched by the browser: a finished
-// tournament or the one in progress (issue 25), which issue 28 polls.
+// tournament or the one in progress (issue 25), which the island polls
+// (issue 28).
 //
 // The endpoint answers 200 with `{ parejas, partidos }` (and, while the
 // tournament is in progress, `status`: its delay and notice, issue 27,
@@ -43,7 +45,7 @@ export type TournamentDataResult =
   /** The network, the server or the payload failed: worth a retry. */
   | { kind: "failed" };
 
-type Fetcher = (url: string) => Promise<Response>;
+type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
@@ -92,16 +94,26 @@ export function isTournamentData(value: unknown): value is TournamentPayload {
   );
 }
 
-/** Fetches a tournament's data. Never throws. */
+/**
+ * Fetches a tournament's data. Never throws: past `FETCH_TIMEOUT_MS` the
+ * request is a failure.
+ */
 export async function fetchTournamentData(
   url: string,
   fetcher: Fetcher = fetch
 ): Promise<TournamentDataResult> {
   try {
-    const response = await fetcher(url);
-    if (response.status === 404) return { kind: "gone" };
-    if (!response.ok) return { kind: "failed" };
-    const body: unknown = await response.json();
+    // The fetch and its body together, with a time limit: a stalled
+    // request is a failed one, so the polling goes on (`withTimeout`).
+    const answer = await withTimeout(async signal => {
+      const response = await fetcher(url, { signal });
+      if (response.status === 404) return "gone" as const;
+      if (!response.ok) return "failed" as const;
+      return { body: (await response.json()) as unknown };
+    });
+    if (answer === "gone") return { kind: "gone" };
+    if (answer === "failed") return { kind: "failed" };
+    const { body } = answer;
     return isTournamentData(body)
       ? { kind: "ready", tournament: body }
       : { kind: "failed" };
@@ -126,6 +138,11 @@ const stateOf = (result: TournamentDataResult): TournamentLoadState =>
  * Loads a tournament's data and reports each state to `onChange`. Only the
  * latest request reports its result: an answer that arrives after a newer
  * `load` (a retry) or after `dispose` (the island unmounted) is ignored.
+ *
+ * `refresh` is the polling of the tournament in progress (issue 28): it
+ * shows no loading state, and a failed fetch reports nothing, so the data
+ * on screen stays until the next try. A 404 still reports `gone` (the
+ * tournament went back to draft), which stops the polling.
  */
 export function createTournamentLoader(
   src: string,
@@ -142,6 +159,18 @@ export function createTournamentLoader(
       void fetchTournamentData(src, fetcher).then(result => {
         if (!disposed && request === latest) onChange(stateOf(result));
       });
+    },
+    /**
+     * Resolves with the refresh's outcome (`ignored` when a newer request
+     * or `dispose` overtook it), so the caller can count failures.
+     */
+    async refresh(): Promise<TournamentDataResult["kind"] | "ignored"> {
+      if (disposed) return "ignored";
+      const request = ++latest;
+      const result = await fetchTournamentData(src, fetcher);
+      if (disposed || request !== latest) return "ignored";
+      if (result.kind !== "failed") onChange(stateOf(result));
+      return result.kind;
     },
     dispose() {
       disposed = true;

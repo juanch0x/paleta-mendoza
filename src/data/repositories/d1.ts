@@ -58,6 +58,7 @@ import type { AnnualTableEntry } from "../../domain/annual-table.js";
 import type { PairRecord } from "../../domain/player-record.js";
 import type {
   ArchivedTournamentRepository,
+  LiveTournamentRepository,
   ArchiveRecord,
   Category,
   CategoryRepository,
@@ -1316,7 +1317,8 @@ export function createD1PlayerAdminRepository(
  * `list()` and `get(slug)` run three queries in one batch,
  * whatever the number of tournaments; `get` reads only the requested
  * tournament's pairs and matches. `summaries()` runs one query and reads no
- * pair.
+ * pair. `inProgress()` (the header's live dot, issue 28) reads one row
+ * through the `tournaments_single_in_progress` partial index.
  *
  * Derived on read, not stored: pair `nombre` (the current registry names
  * joined with " / "), the display `fecha` (month and year of the first
@@ -1328,7 +1330,8 @@ export function createD1ArchivedTournamentRepository(
   database: D1Database
 ): ArchivedTournamentRepository &
   PublishedTournamentRepository &
-  PublicTournamentRepository {
+  PublicTournamentRepository &
+  LiveTournamentRepository {
   const db = drizzle(database);
   const player1 = alias(players, "player_1");
   const player2 = alias(players, "player_2");
@@ -1555,6 +1558,15 @@ export function createD1ArchivedTournamentRepository(
         and(published, eq(tournaments.slug, slug))!
       );
       return found?.summary;
+    },
+    async inProgress() {
+      // The partial unique index answers this without scanning the table.
+      const [found] = await db
+        .select({ slug: tournaments.slug, nombre: tournaments.name })
+        .from(tournaments)
+        .where(eq(tournaments.status, "in_progress"))
+        .limit(1);
+      return found;
     },
   };
 }
