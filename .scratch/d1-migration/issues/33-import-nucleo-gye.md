@@ -34,7 +34,7 @@
 
 **Blocked by:** 32 (and the owner's answer there)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [ ] The builder is a pure function with tests on the snapshot rows: helper and empty columns ignored, `semi` → `semifinal`, "09-21" → `[[9,21]]`, an invalid result fails, an unknown pair id fails, a `G:`/`P:` side resolves
 - [ ] On a migrated local D1, the import writes 1 evento (`finished`), 3 categories, 19 pairs and 30 matches, and the finish checks pass
@@ -58,3 +58,36 @@
 - **PRs** target `feat/d1`; the body starts with "## Why this way" then "## Scenarios covered". Vitest runs with `--exclude '.claude/**'`.
 
 ## Comments
+
+### 2026-12-18 — Implemented (agent)
+
+- Builder: `src/db/unofficial-import.ts` (`readEventoSheet`, `planPlayers`, `planEventoImport`, `buildEventoImportStatements`, `parsePlayerDecisions`), tests in `src/db/unofficial-import.test.ts` (snapshot quirks, players and decisions, and the SQL run twice on a migrated local D1). Script: `scripts/import-unofficial-tournament.ts`, `pnpm db:eventos:local|preview <snapshot dir> [--decisions <file>] [--write]` and `pnpm db:eventos:sql <snapshot dir> --players <file> [--decisions <file>] [--write]`. The evento's details are in `evento.json` next to the CSVs.
+- Idempotency: the evento row is inserted with a marker `notice` that the last statement clears, and every child insert only targets an evento with that marker. When the slug already existed, every statement does nothing. The `local` and `preview` scripts also check the slug first and stop with "already exists".
+- Local run (migrated local D1, clubs seed, the 84 players of the 2026-12-16 production backup): the dry run wrote nothing; `--write` loaded 1 finished evento, 3 categories, 19 pairs, 30 matches, all with sets; 3 players linked (Lautaro Quiroga, Francisco Crespo, Mariano Briffi), 18 created; a second run reported that the evento exists, and re-applying the SQL file changed nothing. `player_categories` and `tournaments` unchanged.
+- Close names against that backup: none. The production dry run is authoritative.
+- Owner commands (not run by the agent). Migrations 0010 and 0011 must be applied first (issue 32).
+
+    ```sh
+    SNAP=.scratch/d1-migration/research/nucleo-gye-2026-snapshot
+
+    # 1. Preview.
+    mkdir -p .wrangler/backups
+    npx wrangler d1 export paleta-mendoza-preview --remote --config wrangler.preview-db.jsonc --output .wrangler/backups/backup-paleta-mendoza-preview-$(date +%Y%m%d-%H%M).sql
+    npx wrangler d1 time-travel info paleta-mendoza-preview --config wrangler.preview-db.jsonc   # write down the bookmark
+    pnpm db:eventos:preview $SNAP   # dry run: counts, linked, created, names waiting for a decision
+    # Only if names are listed: one line each in .wrangler/seed/nucleo-gye-2026-decisions.txt,
+    #   link <sheet name> <player slug>   or   new <sheet name>
+    pnpm db:eventos:preview $SNAP --write   # add --decisions .wrangler/seed/nucleo-gye-2026-decisions.txt if needed
+    # prints: Loaded on preview: {"eventos":1,"categories":3,"pairs":19,"matches":30,"with_sets":30}
+
+    # 2. Production. Off-peak: the export blocks other requests while it runs.
+    npx wrangler d1 export paleta-mendoza --remote --output .wrangler/backups/backup-paleta-mendoza-$(date +%Y%m%d-%H%M).sql
+    npx wrangler d1 time-travel info paleta-mendoza   # write down the bookmark
+    npx wrangler d1 execute paleta-mendoza --remote --json --command "SELECT slug, name FROM players" > .wrangler/seed/players-production.json
+    pnpm db:eventos:sql $SNAP --players .wrangler/seed/players-production.json   # dry run; decide listed names as above
+    pnpm db:eventos:sql $SNAP --players .wrangler/seed/players-production.json --write   # writes .wrangler/seed/nucleo-gye-2026.sql
+    npx wrangler d1 execute paleta-mendoza --remote --file .wrangler/seed/nucleo-gye-2026.sql
+    npx wrangler d1 execute paleta-mendoza --remote --command "SELECT (SELECT status FROM unofficial_tournaments WHERE slug = 'nucleo-gye-2026') AS status, (SELECT count(*) FROM unofficial_categories) AS categories, (SELECT count(*) FROM unofficial_pairs) AS pairs, (SELECT count(*) FROM unofficial_matches) AS matches, (SELECT count(*) FROM unofficial_matches WHERE sets IS NULL) AS without_sets"
+    # expect finished, 3, 19, 30, 0
+    # Restore, only if needed: npx wrangler d1 time-travel restore paleta-mendoza --bookmark=<bookmark>
+    ```

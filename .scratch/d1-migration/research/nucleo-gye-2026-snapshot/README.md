@@ -5,3 +5,4 @@ A copy of the three tabs of the live Google Sheet behind `/eventos/nucleo-gye-20
 - `parejas.csv`: 19 pairs.
 - `partidos.csv`: 30 matches (ids 1 to 30), all with results.
 - `estado.csv`: empty.
+- `evento.json`: the evento's details the import needs beyond the sheet (slug, name, club, categories in `events.ts` order with their scoring). Written by hand for issue 33, not downloaded.
