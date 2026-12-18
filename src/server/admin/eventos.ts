@@ -40,7 +40,8 @@ import {
   type TournamentAction,
 } from "../access/permissions";
 import { forKind } from "../../domain/tournament-kind";
-import { rowEdit, type EditableRowModel } from "./editable-row";
+import type { EditableRowModel } from "./editable-row";
+import { kindPermission, settingsRows } from "./settings-rows";
 import { readScoring, resultsWarning, submitScoring } from "./scoring-change";
 import {
   clubOptions,
@@ -133,26 +134,18 @@ export function eventosAllowed(panel: Panel | undefined): boolean {
 
 /**
  * Whether the panel user may do `action` on an evento (with its facts),
- * worded for an evento. The one place an evento's facts are built for
- * `can`.
+ * worded for an evento.
  */
-export function eventoPermission(
+export const eventoPermission = (
   panel: Panel | undefined,
   action: TournamentAction,
   evento?: Pick<EventoAdminRecord, "status" | "hasResults" | "operatorIds">
-): Permission {
-  if (!panel) return { allowed: false, kind: "never", reason: "" };
-  return can(panel.user, action, {
-    kind: "evento",
-    ...(evento && {
-      tournament: {
-        status: evento.status,
-        hasResults: evento.hasResults,
-        operatorIds: evento.operatorIds,
-      },
-    }),
-  });
-}
+): Permission => kindPermission("evento", panel, action, evento);
+
+/** The "Categorías" card of an evento without categories. */
+export const NO_CATEGORIES = "Todavía no tiene categorías.";
+
+const DETAILS: TournamentAction = { type: "edit-tournament-details" };
 
 const log = (options: EventoPageOptions) => options.log ?? defaultLog;
 
@@ -353,6 +346,8 @@ export type EventoView =
       /** "Dirección", "Nombre" and "Club", by the refined button rule. */
       rows: EditableRowModel[];
       categories: CategoryRow[];
+      /** What the "Categorías" card says while there is none. */
+      categoriesEmpty?: string;
       /** "Agregar categoría": a link, or its reason when not now. */
       addCategory: ButtonState & { href: string };
       notice?: EventoNotice;
@@ -391,10 +386,6 @@ export async function eventoPage(
   if (!loaded.found) return loaded.answer;
   const evento = loaded.found;
   const { panel } = options;
-  const locked = tournamentLock(evento) !== undefined;
-  const details = buttonState(
-    eventoPermission(panel, { type: "edit-tournament-details" }, evento)
-  );
   const detailsHref = editEventoDetailsPath(evento.slug);
 
   return {
@@ -403,33 +394,35 @@ export async function eventoPage(
     view: {
       evento,
       screen: eventoScreen(evento),
-      rows: [
+      rows: settingsRows("evento", panel, evento, [
         {
           label: "Nombre",
           value: evento.name,
           editName: "nombre",
-          edit: rowEdit(details, detailsHref, locked),
+          edit: { action: DETAILS, href: detailsHref },
         },
         {
           label: "Club",
           value: evento.clubName,
           editName: "club",
-          edit: rowEdit(details, detailsHref, locked),
+          edit: { action: DETAILS, href: detailsHref },
         },
         {
           label: "Dirección",
           value: publicEventoPath(evento.slug),
           detail: "Va en los códigos QR: no cambia.",
           editName: "dirección",
-          edit: { kind: "none" },
         },
-      ],
+      ]),
       categories: evento.categories.map(category => ({
         id: category.id,
         href: categoryPath(evento.slug, category.id),
         name: category.name,
         detail: categoryDetail(category),
       })),
+      ...(evento.categories.length === 0 && {
+        categoriesEmpty: NO_CATEGORIES,
+      }),
       addCategory: {
         ...buttonState(
           eventoPermission(panel, { type: "edit-evento-categories" }, evento)
@@ -721,11 +714,6 @@ export async function eventoCategoryPage(
     { type: "edit-evento-categories" },
     evento
   );
-  const scoring = eventoPermission(
-    panel,
-    { type: "edit-tournament-scoring" },
-    evento
-  );
   const summary = category.scoring && scoringSummary(category.scoring);
   const index = evento.categories.indexOf(category);
   const total = evento.categories.length;
@@ -744,37 +732,40 @@ export async function eventoCategoryPage(
       evento,
       screen: eventoScreen(evento),
       category,
-      rows: [
-        {
-          label: "Nombre",
-          value: category.name,
-          editName: "nombre de la categoría",
-          // Each row says its own reason, also once the evento finished
-          // (issue 36: the row's "Editar" disabled, with the reason).
-          edit: rowEdit(
-            buttonState(categories),
-            renameCategoryPath(evento.slug, category.id),
-            false
-          ),
-        },
-        {
-          label: "Puntuación",
-          value: summary?.sets ?? EVENTO_FAILURES.scoringUnreadable,
-          ...(summary && { detail: `Tantos: ${summary.targets}` }),
-          editName: "puntuación",
-          edit: rowEdit(
-            buttonState(scoring),
-            categoryScoringPath(evento.slug, category.id),
-            false
-          ),
-        },
-        {
-          label: "Cargado",
-          value: fixtureLabel(category),
-          editName: "parejas y partidos",
-          edit: { kind: "none" },
-        },
-      ],
+      // Each row says its own reason, also once the evento finished
+      // (issue 36: the row's "Editar" disabled, with the reason).
+      rows: settingsRows(
+        "evento",
+        panel,
+        evento,
+        [
+          {
+            label: "Nombre",
+            value: category.name,
+            editName: "nombre de la categoría",
+            edit: {
+              action: { type: "edit-evento-categories" },
+              href: renameCategoryPath(evento.slug, category.id),
+            },
+          },
+          {
+            label: "Puntuación",
+            value: summary?.sets ?? EVENTO_FAILURES.scoringUnreadable,
+            ...(summary && { detail: `Tantos: ${summary.targets}` }),
+            editName: "puntuación",
+            edit: {
+              action: { type: "edit-tournament-scoring" },
+              href: categoryScoringPath(evento.slug, category.id),
+            },
+          },
+          {
+            label: "Cargado",
+            value: fixtureLabel(category),
+            editName: "parejas y partidos",
+          },
+        ],
+        "row"
+      ),
       position: `${index + 1} de ${total}`,
       moves: categories.allowed
         ? neighbors.map(direction => ({

@@ -24,9 +24,7 @@ import type {
   TournamentListEntry,
 } from "../../data/repositories/types";
 import {
-  buttonState,
   can,
-  type ButtonState,
   type FixtureFacts,
   type MatchFacts,
   type PanelAction,
@@ -37,7 +35,8 @@ import {
   tournamentLock,
 } from "../access/permissions";
 import type { SignedInUser } from "../auth/session";
-import { rowEdit, type EditableRowModel } from "./editable-row";
+import type { EditableRowModel } from "./editable-row";
+import { settingsRows } from "./settings-rows";
 import {
   readScoring,
   RESULTS_CONFIRM_FIELDS,
@@ -412,12 +411,6 @@ export async function newTournamentPage(
 
 // ---------------------------------------------------------------- screen
 
-/** How the screen shows a tournament action: the button rule. */
-export type TournamentActions = {
-  editDetails: ButtonState;
-  editScoring: ButtonState;
-};
-
 /**
  * The tournament screen's header: the name, the status badge, the public
  * address and, once the tournament is locked, the one notice that says so.
@@ -537,21 +530,6 @@ export function tournamentNoticePath(
 /** The notice a screen URL asks for, if any. */
 const noticeOf = (query: URLSearchParams) => noticeIn(NOTICES, query);
 
-/** What the screen shows of the action, with its permission. */
-function actionsFor(
-  panel: Panel | undefined,
-  tournament: TournamentAdminRecord
-): TournamentActions {
-  return {
-    editDetails: buttonState(
-      permissionFor(panel, { type: "edit-tournament-details" }, tournament)
-    ),
-    editScoring: buttonState(
-      permissionFor(panel, { type: "edit-tournament-scoring" }, tournament)
-    ),
-  };
-}
-
 /**
  * The tournament screen's header, for a user of panel role `role` (the
  * admin sees a finished tournament's note, anyone else its lock). Pure.
@@ -594,33 +572,29 @@ export function tournamentSettingsRows(
   panel: Panel | undefined,
   tournament: TournamentAdminRecord
 ): EditableRowModel[] {
-  const actions = actionsFor(panel, tournament);
-  const locked = tournamentLock(tournament) !== undefined;
   const summary = tournament.scoring && scoringSummary(tournament.scoring);
-  return [
+  return settingsRows("federation", panel, tournament, [
     {
       label: "Nombre y club",
       value: tournament.name,
       detail: tournament.clubName,
       editName: "nombre y club",
-      edit: rowEdit(
-        actions.editDetails,
-        editTournamentDetailsPath(tournament.slug),
-        locked
-      ),
+      edit: {
+        action: { type: "edit-tournament-details" },
+        href: editTournamentDetailsPath(tournament.slug),
+      },
     },
     {
       label: "Puntuación",
       value: summary?.sets ?? TOURNAMENT_FAILURES.scoringUnreadable,
       ...(summary && { detail: summary.targets }),
       editName: "puntuación",
-      edit: rowEdit(
-        actions.editScoring,
-        editTournamentScoringPath(tournament.slug),
-        locked
-      ),
+      edit: {
+        action: { type: "edit-tournament-scoring" },
+        href: editTournamentScoringPath(tournament.slug),
+      },
     },
-  ];
+  ]);
 }
 
 /** "1 asignado", "3 asignados", "Ninguno asignado". */
