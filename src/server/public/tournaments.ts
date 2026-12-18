@@ -97,17 +97,19 @@ export async function resolveTournamentData<
 }
 
 /**
- * Every on-demand tournament URL path, for the on-demand sitemap:
- * `/torneos/` and each public tournament. Paths end in a slash, as the
- * pages are served. Unavailable when the data cannot be read.
+ * Every on-demand tournament URL path, for the on-demand sitemap: the index
+ * (`/torneos/`, or `/eventos/` for the eventos) and each public tournament
+ * under it. Paths end in a slash, as the pages are served. Unavailable when
+ * the data cannot be read.
  */
 export async function listTournamentPaths(
-  sources: TournamentSources
+  sources: TournamentSources,
+  index: "/torneos/" | "/eventos/" = "/torneos/"
 ): Promise<string[] | Unavailable> {
   const tournaments = await listPublishedTournaments(sources);
   if (isUnavailable(tournaments)) return tournaments;
   return [
-    "/torneos/",
-    ...tournaments.map(tournament => `/torneos/${tournament.slug}/`),
+    index,
+    ...tournaments.map(tournament => `${index}${tournament.slug}/`),
   ];
 }

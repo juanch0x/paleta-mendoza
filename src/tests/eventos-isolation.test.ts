@@ -137,6 +137,13 @@ describe("eventos and the federation reads", () => {
     ]);
   });
 
+  it("the eventos sitemap lists /eventos/ and the public eventos, never a draft or a tournament", async () => {
+    const eventos = createD1EventoRepository(proxy.env.DB);
+    expect(
+      await listTournamentPaths({ tournaments: eventos }, "/eventos/")
+    ).toEqual(["/eventos/", "/eventos/torneo-otono/", "/eventos/copa-verano/"]);
+  });
+
   it("an evento's player keeps only the federation tournaments on the profile", () => {
     const ana = after.profiles[0];
     expect(ana.played.map(t => t.slug)).toEqual(["clausura-regatas-2026"]);

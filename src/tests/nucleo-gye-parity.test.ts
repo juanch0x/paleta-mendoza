@@ -19,10 +19,10 @@ import { tournamentDataResponse } from "../server/public/tournament-api";
 import { createMigratedLocalD1 } from "./local-d1";
 
 // Parity of Núcleo GYE (issue 34): the standings of every category and zone
-// and every match are the same through today's Sheets loader (the snapshot
-// CSVs, parsed by `csv.ts` under the scoring `events.ts` gives the evento)
-// as from /api/eventos/nucleo-gye-2026.json over a local D1 holding the
-// issue 33 import. Pair ids differ (sheet ids against D1 ids), so pairs are
+// and every match are the same through the Sheets loader (the snapshot
+// CSVs, parsed by `csv.ts` under the evento's Sheets scoring) as from
+// /api/eventos/nucleo-gye-2026.json over a local D1 holding the issue 33
+// import. Pair ids differ (sheet ids against D1 ids), so pairs are
 // compared by name.
 
 // A copy of the issue 33 snapshot
@@ -38,7 +38,7 @@ const SNAPSHOT: EventoSnapshot = {
   estado: read("estado.csv"),
 };
 
-/** The scoring `src/data/events.ts` gives the evento's Sheets page. */
+/** The scoring the evento's Sheets page had (the removed `events.ts`). */
 const SHEETS_SCORING = { mejorDe: 1, tantos: [21] };
 
 /**
