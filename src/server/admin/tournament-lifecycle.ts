@@ -592,6 +592,17 @@ async function readFinishProblems(
         linkLabel: "Ver los partidos",
       };
     }
+    if (problem.kind === "two-finals") {
+      const name = categoryName(problem.categoria);
+      return {
+        text: `${name} tiene más de una final.`,
+        href: matchesPath(slug, {
+          day: ALL_DAYS,
+          categoryId: problem.categoria,
+        }),
+        linkLabel: `Ver los partidos de ${name}`,
+      };
+    }
     if (problem.kind === "no-final") {
       const name = categoryName(problem.categoria);
       return {

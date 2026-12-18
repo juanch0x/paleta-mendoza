@@ -70,6 +70,7 @@ import {
   type PageResult,
   type TournamentPageOptions,
 } from "./tournaments";
+import { checkFinishedChange } from "./finished-edit";
 
 // A match's result screen (issue 24): the card of every match on the
 // matches page leads here. One line per set with two number inputs, the
@@ -176,8 +177,18 @@ export type ResultPageView =
       failure?: "save";
       /** Someone saved in between: what is stored now, with the message. */
       conflict?: StoredNow;
-      /** "Borrar resultado" shows while the match has a result. */
+      /** Whether the match has a result. */
       hasResult: boolean;
+      /**
+       * "Borrar resultado" shows while the match has a result, unless the
+       * tournament keeps every result (finished, issue 30).
+       */
+      clearable: boolean;
+      /**
+       * A correction to a finished tournament that would fail the finish
+       * checks (issue 30): nothing was written; what would be wrong.
+       */
+      finishProblems?: string[];
     })
   | (ResultScreen & {
       step: "confirm-clear";
@@ -368,6 +379,8 @@ export async function matchResultPage(
   }
   const scoring = tournament.scoring;
   const rule = scoringRuleOf(scoring);
+  // A finished tournament keeps its results (issue 30).
+  const clearing = permissionFor(panel, { type: "clear-result" }, tournament);
 
   const id = matchIdOf(options.matchId);
   if (id === undefined) return { kind: "not-found" };
@@ -429,6 +442,7 @@ export async function matchResultPage(
       seen: seenOf(stored),
       errors: [],
       hasResult: Boolean(stored.sets?.length),
+      clearable: Boolean(stored.sets?.length) && clearing.allowed,
       ...form,
     },
   });
@@ -612,6 +626,32 @@ export async function matchResultPage(
     };
   };
 
+  // Clearing a finished tournament's result: refused, with what the finish
+  // checks would find (the match without a result), and nothing written.
+  if (
+    (posted.action === RESULT_ACTIONS.clear ||
+      posted.action === RESULT_ACTIONS.confirmClear) &&
+    !clearing.allowed
+  ) {
+    const finished = await checkFinishedChange(options, tournament, {
+      kind: "clear-result",
+      id,
+    });
+    const stored = {
+      values: resultInputs(match.sets, rule),
+      note: match.note ?? "",
+    };
+    if (!finished.ok && "failure" in finished)
+      return formOf(503, match, { ...stored, failure: "save" });
+    return formOf(409, match, {
+      ...stored,
+      finishProblems:
+        !finished.ok && finished.problems.length
+          ? finished.problems
+          : [clearing.reason],
+    });
+  }
+
   if (posted.action === RESULT_ACTIONS.clear) {
     if (!match.sets?.length)
       return formOf(200, match, {
@@ -708,6 +748,20 @@ export async function matchResultPage(
       ...(noteError && { noteError }),
     });
 
+  const finished = await checkFinishedChange(options, tournament, {
+    kind: "save-result",
+    id,
+    sets: check.sets,
+  });
+  if (!finished.ok)
+    return "failure" in finished
+      ? formOf(503, match, { ...typed, seen: posted.seen, failure: "save" })
+      : formOf(409, match, {
+          ...typed,
+          seen: posted.seen,
+          finishProblems: finished.problems,
+        });
+
   let outcome: "saved" | "not-editable";
   try {
     outcome = await options.matches.saveResult({
@@ -718,6 +772,7 @@ export async function matchResultPage(
       note: note || null,
       scoring,
       updatedBy,
+      ...finished.write,
     });
   } catch (error) {
     failed("save result", error);

@@ -1,0 +1,28 @@
+---
+import Alert from "@/components/admin/Alert.astro";
+import { finishedRefusalTitle } from "@/domain/finished-tournament";
+
+// A correction to a finished tournament that was refused (issue 30):
+// nothing was saved, and what the finish checks would find after the
+// change, one line each, in plain words. The page's one focused alert.
+
+export interface Props {
+  problems: string[];
+  class?: string;
+}
+
+const { problems, class: className = "mt-6" } = Astro.props;
+---
+
+<Alert
+  tone="danger"
+  id="finish-problems"
+  title={finishedRefusalTitle(problems.length)}
+  autofocus
+  class={className}
+>
+  <ul class="mt-1 list-disc space-y-1 pl-6">
+    {problems.map(problem => <li>{problem}</li>)}
+  </ul>
+  <p class="mt-2">Revisá el cambio y volvé a guardar.</p>
+</Alert>

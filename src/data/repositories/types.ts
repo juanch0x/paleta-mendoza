@@ -12,6 +12,7 @@ import type { LiveStatus } from "../../domain/live-status.js";
 import type { LiveTournament } from "../live-tournament.js";
 import type { TournamentStatus } from "../../domain/tournament-admin.js";
 import type { TournamentScoring } from "../../domain/tournament-scoring.js";
+import type { FinishedState } from "../../domain/finished-tournament.js";
 
 /** A finished tournament in the document shape the domain uses, with its display metadata. */
 export type ArchiveRecord = ArchivedTournament & {
@@ -421,6 +422,11 @@ export type PairAdminEntry = {
   usedByMatches: boolean;
   /** How many of those matches have a result (`sets` is set). */
   resultCount: number;
+  /**
+   * Whether a match with a zone (a group match) with a result has this
+   * pair on a side: its zone is then fixed. Missing reads as `false`.
+   */
+  zoneHasResults?: boolean;
 };
 
 /** A registry player as the pair selector offers them. */
@@ -441,7 +447,25 @@ export type PairWrite = {
    * 26); otherwise any status but finished (the admin's).
    */
   onlyInDraft?: boolean;
-};
+} & FinishedWrite;
+
+/**
+ * A write to a finished tournament (issue 30): the stamp of the state the
+ * handler checked the change against (`MatchAdminRepository.finishedState`).
+ * The write lands only while the tournament is still finished and its
+ * stamp is the same, so a correction saved in between (another tab) makes
+ * it change nothing. Without a stamp, a finished tournament is never
+ * written.
+ */
+export type FinishedWrite = { finishedStamp?: string };
+
+/**
+ * What the finish checks read of a finished tournament (its pairs and
+ * matches), read together, with its stamp: a text that changes with any
+ * write to its matches or to its pairs' categories. Only the server
+ * compares it; it never reaches a form.
+ */
+export type FinishedTournamentState = FinishedState & { stamp: string };
 
 /**
  * The pairs of a tournament as the admin creates and edits them. Pairs are
@@ -530,14 +554,15 @@ export type MatchResultEntry = MatchAdminEntry & {
  * The write holds only while the tournament's stored scoring is still
  * `scoring` (the one the sets were checked against).
  */
-export type ResultWrite = MatchGuard & {
-  tournamentSlug: string;
-  id: number;
-  sets: [number, number][];
-  note: string | null;
-  scoring: TournamentScoring;
-  updatedBy: string;
-};
+export type ResultWrite = MatchGuard &
+  FinishedWrite & {
+    tournamentSlug: string;
+    id: number;
+    sets: [number, number][];
+    note: string | null;
+    scoring: TournamentScoring;
+    updatedBy: string;
+  };
 
 /**
  * A match as the list's filters, day strip and "Falta resultado" count see
@@ -575,7 +600,7 @@ export type MatchWrite = {
   sideB: number | null;
   note: string | null;
   updatedBy: string;
-};
+} & FinishedWrite;
 
 /**
  * The matches of a tournament as the admin creates, edits and deletes them.
@@ -598,17 +623,32 @@ export interface MatchAdminRepository {
   stages(): Promise<MatchStage[]>;
   /** The tournament's pairs with their names, for the side selects. */
   pairOptions(tournamentSlug: string): Promise<MatchPairOption[]>;
+  /** Never in a finished tournament, even with a stamp: it has no result. */
   create(
     match: MatchWrite
   ): Promise<{ created: number } | "conflict" | "not-editable">;
-  /** Changes the match `id` while it still is what the form saw. */
+  /**
+   * Changes the match `id` while it still is what the form saw. `sets`,
+   * only for a correction that swaps the sides of a match with a result
+   * (issue 30): its sets from the other side's view, written with it.
+   */
   update(
-    match: MatchWrite & { id: number } & MatchGuard
+    match: MatchWrite & { id: number } & MatchGuard & {
+        sets?: [number, number][];
+      }
   ): Promise<"updated" | "conflict" | "not-editable">;
   /** Deletes the match `id` while it has no result and is what the form saw. */
   delete(
-    match: { tournamentSlug: string; id: number } & MatchGuard
+    match: { tournamentSlug: string; id: number } & MatchGuard & FinishedWrite
   ): Promise<"deleted" | "not-deletable">;
+  /**
+   * What the finish checks read of the tournament with this slug, with its
+   * stamp ({@link FinishedTournamentState}), in one batch; `undefined`
+   * unless it is finished. Read only to check a correction (issue 30).
+   */
+  finishedState(
+    tournamentSlug: string
+  ): Promise<FinishedTournamentState | undefined>;
   /** The match `id` of the tournament, or `undefined`. One row. */
   get(
     tournamentSlug: string,

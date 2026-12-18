@@ -304,6 +304,51 @@ describe("checkMatch", () => {
     });
   });
 
+  describe("a correction to a finished tournament (issue 30)", () => {
+    const finished = (editing = editingOf()) =>
+      state({ finished: true, editing });
+
+    it("accepts a past date, new or kept", () => {
+      expect(
+        checkMatch(form({ scheduledAt: "2026-11-02T10:00" }), finished()).ok
+      ).toBe(true);
+    });
+
+    it("lets the sides of a match with a result change, both of them chosen", () => {
+      const editing = editingOf({ hasResult: true, sideA: 10, sideB: 11 });
+      expect(
+        checkMatch(form({ sideA: "11", sideB: "10" }), finished(editing)).ok
+      ).toBe(true);
+      expect(
+        errorsOf(
+          checkMatch(form({ sideA: "10", sideB: "" }), finished(editing))
+        )
+      ).toEqual([
+        { field: "sideB", message: MATCH_MESSAGES.sidesRequiredWithResult },
+      ]);
+    });
+
+    it("still refuses a pair of another category", () => {
+      const editing = editingOf({ hasResult: true, sideA: 10, sideB: 11 });
+      expect(
+        errorsOf(
+          checkMatch(
+            form({
+              categoryId: "cuarta",
+              stageId: "semifinal",
+              zone: "",
+              sideA: "10",
+              sideB: "20",
+            }),
+            finished(editing)
+          )
+        )
+      ).toEqual([
+        { field: "sideA", message: MATCH_MESSAGES.sideWrongCategory("Cuarta") },
+      ]);
+    });
+  });
+
   it("accepts a note of exactly 200 characters", () => {
     expect(checkMatch(form({ note: "x".repeat(200) }), state()).ok).toBe(true);
   });

@@ -64,6 +64,7 @@ describe("D1 PairAdminRepository", () => {
         player2: { slug: "beto-paz", name: "Beto Paz" },
         usedByMatches: true,
         resultCount: 0,
+        zoneHasResults: false,
       },
       {
         id: 11,
@@ -73,6 +74,7 @@ describe("D1 PairAdminRepository", () => {
         player2: { slug: "dani-gil", name: "Dani Gil" },
         usedByMatches: false,
         resultCount: 0,
+        zoneHasResults: false,
       },
     ]);
   });
@@ -253,6 +255,53 @@ describe("D1 PairAdminRepository", () => {
         )
       ).resolves.toBe("updated");
       expect((await pairRows())[0]).toMatchObject({ player_2_id: 7 });
+    });
+
+    it("fixes the zone of a pair with a group result, and only then", async () => {
+      // The semifinal has no zone: pair 10's zone is still free.
+      expect(
+        (await repository().list("borrador")).map(pair => [
+          pair.id,
+          pair.zoneHasResults,
+        ])
+      ).toEqual([
+        [10, false],
+        [11, false],
+        [12, false],
+      ]);
+      await proxy.env.DB.prepare(
+        "UPDATE matches SET stage_id = 'grupo', zone = 'A' WHERE number = 2"
+      ).run();
+      expect(
+        (await repository().list("borrador")).map(pair => pair.zoneHasResults)
+      ).toEqual([true, false, true]);
+
+      const before = await pairRows();
+      for (const zone of ["B", null])
+        await expect(
+          repository().update(
+            write({
+              id: 10,
+              categoryId: "tercera",
+              zone,
+              player1: "ana-diaz",
+              player2: "beto-paz",
+            })
+          )
+        ).resolves.toBe("not-editable");
+      expect(await pairRows()).toEqual(before);
+      // The same zone still lets the players change.
+      await expect(
+        repository().update(
+          write({
+            id: 10,
+            categoryId: "tercera",
+            zone: "A",
+            player2: "gabi-sol",
+            expectedResults: 1,
+          })
+        )
+      ).resolves.toBe("updated");
     });
 
     it("writes nothing when the result count changed since it was confirmed", async () => {

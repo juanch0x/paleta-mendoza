@@ -1,4 +1,5 @@
 ---
+import FinishedNote from "@/components/admin/tournaments/FinishedNote.astro";
 import AdminLayout from "@/components/admin/AdminLayout.astro";
 import Alert from "@/components/admin/Alert.astro";
 import Button from "@/components/admin/Button.astro";
@@ -20,7 +21,8 @@ import { TOURNAMENTS_PATH, tournamentPath } from "@/server/admin/tournaments";
 // matches once. The filters (the day strip, Categoría, "Falta resultado")
 // live in the URL query, so they combine and work without JavaScript. The
 // button rule: a finished tournament gets one notice at the top and no edit
-// controls. Each match is a card (`MatchRow`), `#partido-<id>`, so a save
+// controls, except for the admin, who corrects it (issue 30) under a note
+// that says so. Each match is a card (`MatchRow`), `#partido-<id>`, so a save
 // comes back to it. A card leads to the match's result screen (issue 24);
 // with JavaScript that screen opens in a dialog over the list
 // (`ResultDialog`), and a save swaps in the server's new card.
@@ -102,6 +104,10 @@ Astro.response.status = result.kind === "not-found" ? 404 : result.status;
           </Alert>
         )}
       </div>
+
+      {result.view.finishedNote && (
+        <FinishedNote note={result.view.finishedNote} />
+      )}
 
       {result.view.lockNotice && (
         <Alert tone="warning" title={result.view.lockNotice} class="mt-6" />

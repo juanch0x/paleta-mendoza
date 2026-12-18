@@ -21,6 +21,12 @@ import {
   type MatchSlot,
   type MatchState,
 } from "../../domain/match-validation";
+import {
+  invertSets,
+  replacementWarning,
+  setWinner,
+  sideChange,
+} from "../../domain/finished-tournament";
 import { cleanZone } from "../../domain/pair-validation";
 import type {
   Category,
@@ -32,9 +38,12 @@ import type {
 } from "../../data/repositories/types";
 import {
   buttonState,
+  finishedNote,
   tournamentLock,
   type ButtonState,
+  type PanelRole,
 } from "../access/permissions";
+import { checkFinishedChange } from "./finished-edit";
 import { rowEdit, type RowEdit } from "./editable-row";
 import {
   A_DEFINIR,
@@ -188,6 +197,7 @@ export { matchAnchor };
 export type MatchNotice =
   | "added"
   | "saved"
+  | "saved-swapped"
   | "deleted"
   | "result-saved"
   | "result-last"
@@ -196,6 +206,7 @@ export const NOTICE_PARAM = "partido";
 export const NOTICE_VALUES: Record<MatchNotice, string> = {
   added: "agregado",
   saved: "guardado",
+  "saved-swapped": "guardado-invertido",
   deleted: "borrado",
   "result-saved": "resultado",
   "result-last": "resultado-ultimo",
@@ -206,6 +217,8 @@ export const NOTICE_VALUES: Record<MatchNotice, string> = {
 export const MATCH_NOTICE_TITLES: Record<MatchNotice, string> = {
   added: "Se agregó el partido",
   saved: "Se guardaron los cambios del partido",
+  "saved-swapped":
+    "Se guardaron los cambios del partido. Las parejas cambiaron de lado y el resultado se dio vuelta con ellas: gana la misma pareja.",
   deleted: "Se borró el partido",
   "result-saved": "Se guardó el resultado",
   "result-last":
@@ -647,11 +660,13 @@ export function matchesList(
   stages: readonly MatchStage[],
   requested: MatchFilters,
   actions: MatchActions,
-  now: string
+  now: string,
+  /** The panel role: a finished tournament is locked but for the admin. */
+  role?: PanelRole
 ): MatchesList {
   const { slug } = tournament;
   const today = now.slice(0, 10);
-  const locked = tournamentLock(tournament) !== undefined;
+  const locked = tournamentLock(tournament, role) !== undefined;
   const categoryName = (id: string) =>
     categories.find(c => c.id === id)?.name ?? id;
   const ordered = [...matches].sort(byDateAndTime);
@@ -742,6 +757,8 @@ export type MatchesPageView =
       tournament: TournamentAdminRecord;
       /** A limit on the whole tournament, shown once at the top. */
       lockNotice?: string;
+      /** For the admin, once it finished: corrections are checked again. */
+      finishedNote?: string;
       list: MatchesList;
       notice?: MatchNotice;
       /** Why the saved match shows without some filters (`movedNotes`). */
@@ -793,7 +810,8 @@ export async function matchesPage(
   }
 
   const query = new URL(options.request.url).searchParams;
-  const lockNotice = tournamentLock(tournament);
+  const lockNotice = tournamentLock(tournament, panel?.role);
+  const note = finishedNote(tournament, panel?.role);
   const notice = noticeOf(query);
   const now = mendozaNow(options.now);
   const moved = notice ? movedNotes(query, matches, categories, now) : [];
@@ -803,6 +821,7 @@ export async function matchesPage(
     view: {
       tournament,
       ...(lockNotice && { lockNotice }),
+      ...(note && { finishedNote: note }),
       list: matchesList(
         tournament,
         matches,
@@ -810,7 +829,8 @@ export async function matchesPage(
         stages,
         readMatchFilters(query),
         matchActionsFor(panel, tournament),
-        now
+        now,
+        panel?.role
       ),
       ...(notice && { notice }),
       ...(moved.length && { moved }),
@@ -845,6 +865,13 @@ export type MatchCatalog = {
 
 /** The hidden field that confirms a repeated pairing: the repeated match's id. */
 export const CONFIRM_REPEAT_FIELD = "confirmarRepetido";
+
+/**
+ * The hidden field that confirms other pairs on a match with a result in a
+ * finished tournament (issue 30): the confirmed sides, `<sideA>-<sideB>`,
+ * so a different choice asks again.
+ */
+export const CONFIRM_SIDES_FIELD = "confirmarParejas";
 
 /**
  * The submit button that only refreshes the form for the chosen category
@@ -907,6 +934,18 @@ export type MatchPageView =
        * back in {@link CONFIRM_REPEAT_FIELD}).
        */
       confirmRepeat?: { matchId: number; warning: string };
+      /**
+       * Other pairs on a match with a result, in a finished tournament
+       * (issue 30): the stored sets stay, so the page names who wins with
+       * the new sides and asks to confirm (`value` goes back in
+       * {@link CONFIRM_SIDES_FIELD}). Nothing was written.
+       */
+      confirmSides?: { value: string; warning: string };
+      /**
+       * A correction to a finished tournament that would fail the finish
+       * checks (issue 30): nothing was written; what would be wrong.
+       */
+      finishProblems?: string[];
       /** The result, when the match has one. */
       result?: string;
       /**
@@ -995,9 +1034,12 @@ const todayOf = (options: TournamentPageOptions) =>
 
 const stateOf = (
   options: TournamentPageOptions,
+  tournament: Pick<TournamentAdminRecord, "status">,
   data: MatchData,
   editing?: MatchAdminEntry
 ): MatchState => ({
+  // Only the admin gets this far in a finished tournament: a correction.
+  ...(tournament.status === "finished" && { finished: true }),
   categories: data.categories,
   stages: data.stages,
   pairs: data.pairs,
@@ -1189,6 +1231,8 @@ type MatchPost = {
   seen: MatchSeen | undefined;
   /** The repeated match id the user confirmed, if any. */
   confirmedRepeat: number | undefined;
+  /** The new sides the user confirmed on a match with a result, if any. */
+  confirmedSides: string;
   /** "Cambiar categoría": refresh the form, write nothing. */
   refresh: boolean;
   /** The category and zone the form was drawn with. */
@@ -1215,6 +1259,7 @@ const readMatchPost = async (request: Request): Promise<MatchPost> => {
           }
         : undefined,
     confirmedRepeat: whole.test(confirmed) ? Number(confirmed) : undefined,
+    confirmedSides: field(CONFIRM_SIDES_FIELD),
     refresh: field(REFRESH_FIELD) === REFRESH_VALUE,
     // Missing (a hand-made post) reads as drawn with nothing chosen.
     shown: {
@@ -1246,6 +1291,7 @@ async function conflictErrors(
       values,
       stateOf(
         options,
+        tournament,
         { ...data, matches, pairs },
         matches.find(match => match.id === editingId)
       )
@@ -1453,7 +1499,7 @@ export async function newMatchPage(
   });
   if (!posted || posted.refresh) return render(200, []);
 
-  const check = checkMatch(values, stateOf(options, data));
+  const check = checkMatch(values, stateOf(options, tournament, data));
   const errors = check.ok ? [] : [...check.errors];
   // The Día filter's day came with 00:00 only to start from: untouched, the
   // time was never chosen.
@@ -1518,6 +1564,12 @@ const matchOf = (options: TournamentPageOptions, data: MatchData) => {
   return data.matches.find(match => match.id === id);
 };
 
+/** A stored match's sides, by pair id. */
+const storedSides = (match: MatchAdminEntry) => ({
+  sideA: match.sideA?.pairId ?? null,
+  sideB: match.sideB?.pairId ?? null,
+});
+
 /** A stored match as the form shows it. */
 const formValuesOf = (match: MatchAdminEntry): MatchFormInput => ({
   categoryId: match.categoryId,
@@ -1568,29 +1620,36 @@ export async function editMatchPage(
     side
       ? { value: String(side.pairId), label: side.name }
       : { value: "", label: A_DEFINIR };
-  const locked = hasResult
-    ? {
-        reason: MATCH_MESSAGES.sidesLocked,
-        categoryId: match.categoryId,
-        categoryName:
-          data.categories.find(c => c.id === match.categoryId)?.name ??
-          match.categoryId,
-        sideA: pairOption(match.sideA),
-        sideB: pairOption(match.sideB),
-      }
-    : undefined;
+  // A correction to a finished tournament (issue 30) may change the sides
+  // of a match with a result; otherwise they stay as stored.
+  const locked =
+    hasResult && tournament.status !== "finished"
+      ? {
+          reason: MATCH_MESSAGES.sidesLocked,
+          categoryId: match.categoryId,
+          categoryName:
+            data.categories.find(c => c.id === match.categoryId)?.name ??
+            match.categoryId,
+          sideA: pairOption(match.sideA),
+          sideB: pairOption(match.sideB),
+        }
+      : undefined;
 
   const render = (
     status: number,
     errors: MatchFieldError[],
     failure?: keyof typeof MATCH_FAILURES,
-    confirmRepeat?: { matchId: number; warning: string }
+    confirmRepeat?: { matchId: number; warning: string },
+    finishProblems?: string[],
+    confirmSides?: { value: string; warning: string }
   ): PageResult<MatchPageView> => ({
     kind: "render",
     status,
     view: {
       step: "form",
       mode: "edit",
+      ...(finishProblems && { finishProblems }),
+      ...(confirmSides && { confirmSides }),
       tournament,
       matchId: match.id,
       number: match.number,
@@ -1616,7 +1675,7 @@ export async function editMatchPage(
   // belongs to another match (a deleted newest id is reused): write nothing.
   if (!sameSeen(posted.seen, match)) return render(409, [], "changed");
 
-  const check = checkMatch(values, stateOf(options, data, match));
+  const check = checkMatch(values, stateOf(options, tournament, data, match));
   if (!check.ok) return render(422, check.errors);
 
   const stored = pairingOf(match);
@@ -1631,6 +1690,42 @@ export async function editMatchPage(
       warning: repeatWarning(repeated, data, "edit"),
     });
 
+  // New sides on a match with a result, in a finished tournament (owner,
+  // 2026-12-18). Sets are stored from side A's view: a swap of the same
+  // two pairs writes them inverted, so the same pair still wins; another
+  // pair keeps them, so the page first names who wins and asks to confirm.
+  const sides = { sideA: check.value.sideA, sideB: check.value.sideB };
+  const sidesChange =
+    tournament.status === "finished" && match.sets
+      ? sideChange(storedSides(match), sides)
+      : "same";
+  if (sidesChange === "replace") {
+    const value = `${sides.sideA ?? ""}-${sides.sideB ?? ""}`;
+    if (posted.confirmedSides !== value) {
+      const winner = setWinner(match.sets ?? []);
+      const pairId =
+        winner === "a" ? sides.sideA : winner === "b" ? sides.sideB : null;
+      const name = data.pairs.find(pair => pair.id === pairId)?.name;
+      return render(409, [], undefined, undefined, undefined, {
+        value,
+        warning: replacementWarning(winner && name),
+      });
+    }
+  }
+
+  const finished = await checkFinishedChange(options, tournament, {
+    kind: "edit-match",
+    id: match.id,
+    categoryId: check.value.categoryId,
+    stageId: check.value.stageId,
+    zone: check.value.zone,
+    ...sides,
+  });
+  if (!finished.ok)
+    return "failure" in finished
+      ? render(503, [], "save")
+      : render(409, [], undefined, undefined, finished.problems);
+
   let outcome: "updated" | "conflict" | "not-editable";
   try {
     outcome = await options.matches.update({
@@ -1638,7 +1733,10 @@ export async function editMatchPage(
       id: match.id,
       ...guardOf(seenOf(match)),
       ...check.value,
+      ...(sidesChange === "swap" &&
+        match.sets && { sets: invertSets(match.sets) }),
       updatedBy: panel?.user.id ?? "",
+      ...finished.write,
     });
   } catch (error) {
     logFailure(log, "edit match", error);
@@ -1661,7 +1759,7 @@ export async function editMatchPage(
     location: returnToMatches(
       slug,
       resolveFilters(tournament, data.matches, filters, now).written,
-      "saved",
+      sidesChange === "swap" ? "saved-swapped" : "saved",
       {
         match: {
           id: match.id,
@@ -1684,6 +1782,8 @@ export type DeleteMatchView =
       /** Back to the match's form, with the filters. */
       cancel: string;
       failure?: "notDeleted" | "deleteFailed";
+      /** Refused: what a finished tournament would lack (issue 30). */
+      finishProblems?: string[];
     }
   | { tournament: TournamentAdminRecord; refused: string; back: string }
   | { failure: "load" };
@@ -1748,7 +1848,8 @@ export async function deleteMatchPage(
   ).groups[0].rows[0];
   const render = (
     status: number,
-    failure?: "notDeleted" | "deleteFailed"
+    failure?: "notDeleted" | "deleteFailed",
+    finishProblems?: string[]
   ): PageResult<DeleteMatchView> => ({
     kind: "render",
     status,
@@ -1758,18 +1859,28 @@ export async function deleteMatchPage(
       seen: seenOf(match),
       cancel: editMatchPath(slug, match.id, filters),
       failure,
+      ...(finishProblems && { finishProblems }),
     },
   });
   if (!isPost(request)) return render(200);
 
   const posted = await readMatchPost(request);
   if (!sameSeen(posted.seen, match)) return render(409, "notDeleted");
+  const finished = await checkFinishedChange(options, tournament, {
+    kind: "delete-match",
+    id: match.id,
+  });
+  if (!finished.ok)
+    return "failure" in finished
+      ? render(503, "deleteFailed")
+      : render(409, undefined, finished.problems);
   let outcome: "deleted" | "not-deletable";
   try {
     outcome = await options.matches.delete({
       tournamentSlug: slug,
       id: match.id,
       ...guardOf(seenOf(match)),
+      ...finished.write,
     });
   } catch (error) {
     logFailure(log, "delete match", error);

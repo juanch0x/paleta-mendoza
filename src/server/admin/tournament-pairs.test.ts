@@ -212,7 +212,7 @@ describe("categoryPairs", () => {
     expect(section.zones[0].heading).toBeUndefined();
   });
 
-  it("shows no Agregar pareja and no Editar in a finished tournament", () => {
+  it("shows no Agregar pareja and no Editar in a finished tournament, without the admin's role", () => {
     const section = categoryPairs(
       tournament({ status: "finished" }),
       "tercera",
@@ -225,6 +225,19 @@ describe("categoryPairs", () => {
 
     expect(section.add).toEqual({ kind: "none" });
     expect(section.zones[0].rows[0].edit).toEqual({ kind: "none" });
+  });
+
+  it("keeps Agregar pareja and Editar for the admin in a finished tournament (issue 30)", () => {
+    const section = categoryPairs(
+      tournament({ status: "finished" }),
+      "tercera",
+      [storedPair(1, "ana-diaz", "beto-paz")],
+      enabled,
+      "admin"
+    );
+
+    expect(section.add.kind).toBe("link");
+    expect(section.zones[0].rows[0].edit.kind).toBe("link");
   });
 });
 
@@ -308,7 +321,7 @@ describe("tournamentCategoryPage", () => {
     });
   });
 
-  it("shows a finished tournament with one notice at the top and no controls", async () => {
+  it("shows the admin a finished tournament with its note at the top and its controls (issue 30)", async () => {
     const view = await page(
       "/admin/torneos/viejo/tercera",
       "tercera",
@@ -318,9 +331,10 @@ describe("tournamentCategoryPage", () => {
 
     if (view.kind !== "render" || "failure" in view.view)
       throw new Error("expected the page");
-    expect(view.view.lockNotice).toBe(PERMISSION_REASONS.finished);
-    expect(view.view.pairs.add).toEqual({ kind: "none" });
-    expect(view.view.pairs.zones[0].rows[0].edit).toEqual({ kind: "none" });
+    expect(view.view.lockNotice).toBeUndefined();
+    expect(view.view.finishedNote).toBe(PERMISSION_REASONS.finishedCorrections);
+    expect(view.view.pairs.add.kind).toBe("link");
+    expect(view.view.pairs.zones[0].rows[0].edit.kind).toBe("link");
   });
 
   it.each(["quinta", "parejas", ""])(
@@ -589,14 +603,15 @@ describe("newPairPage", () => {
     expect(logs.join()).not.toContain("network");
   });
 
-  it("refuses a finished tournament with the reason, reading no pairs", async () => {
-    const { store, options } = setup([], tournament({ status: "finished" }));
+  it("refuses an assigned operator a finished tournament with 403, reading no pairs", async () => {
+    const { store, options } = setup(
+      [],
+      tournament({ status: "finished", operatorIds: [operator.user.id] })
+    );
 
-    await expect(newPairPage(options(get(NEW)))).resolves.toMatchObject({
-      kind: "render",
-      status: 409,
-      view: { refused: PERMISSION_REASONS.finished },
-    });
+    await expect(
+      newPairPage({ ...options(get(NEW)), panel: operator })
+    ).resolves.toEqual({ kind: "forbidden" });
     expect(store.calls).toEqual([]);
   });
 
@@ -698,22 +713,20 @@ describe("editPairPage", () => {
   );
 
   it.each(["GET", "POST"])(
-    "refuses a pair of a finished tournament on %s with the reason, reading no pairs",
+    "refuses an assigned operator a pair of a finished tournament on %s with 403, reading no pairs",
     async method => {
       const { store, options } = setup(
         [storedPair(1, "ana-diaz", "beto-paz")],
-        tournament({ status: "finished" })
+        tournament({ status: "finished", operatorIds: [operator.user.id] })
       );
       const request =
         method === "POST"
           ? post(EDIT, pairFields("Ana Díaz", "Eva Ruiz"))
           : get(EDIT);
 
-      await expect(editPairPage(options(request, "1"))).resolves.toMatchObject({
-        kind: "render",
-        status: 409,
-        view: { refused: PERMISSION_REASONS.finished },
-      });
+      await expect(
+        editPairPage({ ...options(request, "1"), panel: operator })
+      ).resolves.toEqual({ kind: "forbidden" });
       expect(store.calls).toEqual([]);
     }
   );

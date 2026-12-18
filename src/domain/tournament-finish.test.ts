@@ -180,6 +180,31 @@ describe("finishProblems", () => {
       { kind: "no-final", categoria: "Cuarta" },
     ]);
   });
+  it("finds a category with two finals, after the categories without one", () => {
+    const otraFinal: FinishCheckMatch = {
+      id: "9",
+      categoria: "Tercera",
+      fase: "final",
+      sets: [
+        [12, 4],
+        [12, 6],
+      ],
+    };
+
+    expect(
+      finishProblems(
+        {
+          parejas: [...(finished.parejas ?? []), { categoria: "Cuarta" }],
+          partidos: [...finished.partidos, otraFinal],
+        },
+        FEDERATION_SCORING_RULE
+      )
+    ).toEqual([
+      { kind: "no-final", categoria: "Cuarta" },
+      { kind: "two-finals", categoria: "Tercera" },
+    ]);
+  });
+
   it("finds an empty tournament: no pairs, then no matches", () => {
     expect(
       finishProblems({ parejas: [], partidos: [] }, FEDERATION_SCORING_RULE)

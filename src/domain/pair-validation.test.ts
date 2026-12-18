@@ -184,6 +184,29 @@ describe("pairProblems", () => {
       ).toEqual([]);
     });
 
+    it("refuses a new zone, or none, on a pair with group results, keeping the rest", () => {
+      const editing = pair(1, "ana-diaz", "beto-paz", {
+        usedByMatches: true,
+        zoneHasResults: true,
+        zone: "A",
+      });
+      for (const zone of ["B", null])
+        expect(
+          pairProblems(
+            { ...input("ana-diaz", "beto-paz"), zone },
+            state([editing], editing)
+          )
+        ).toEqual([
+          { field: "zone", message: PAIR_MESSAGES.zoneUsedByResults },
+        ]);
+      expect(
+        pairProblems(
+          { ...input("ana-diaz", "eva-ruiz"), zone: "A" },
+          state([editing], editing)
+        )
+      ).toEqual([]);
+    });
+
     it("allows a category change when no match uses the pair", () => {
       const editing = pair(1, "ana-diaz", "beto-paz");
       expect(

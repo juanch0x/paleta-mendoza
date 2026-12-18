@@ -24,7 +24,15 @@ export const FAKE_PLAYERS: PairPlayerOption[] = [
   { slug: "eva-ruiz", name: "Eva Ruiz" },
 ];
 
-export function fakePairs(initial: PairAdminEntry[] = []) {
+export function fakePairs(
+  initial: PairAdminEntry[] = [],
+  /**
+   * The stamp of a finished tournament as the store sees it now (issue
+   * 30): a write with another `finishedStamp` changes nothing. Tests pass
+   * the matches store's, which reads the pairs for the checks.
+   */
+  stampNow?: () => string
+) {
   const rows = initial.map(row => ({ ...row }));
   const calls: string[] = [];
   const state: {
@@ -41,6 +49,14 @@ export function fakePairs(initial: PairAdminEntry[] = []) {
     slug,
     name: FAKE_PLAYERS.find(p => p.slug === slug)?.name ?? slug,
   });
+  const stale = (write: { finishedStamp?: string }) =>
+    write.finishedStamp !== undefined &&
+    stampNow !== undefined &&
+    write.finishedStamp !== stampNow();
+  const finishedCall = (write: { finishedStamp?: string }) =>
+    write.finishedStamp === undefined
+      ? ""
+      : ` (finished ${write.finishedStamp})`;
   const forced = () => {
     if (state.meanwhile) rows.push(state.meanwhile);
     const answer = state.answer;
@@ -73,10 +89,11 @@ export function fakePairs(initial: PairAdminEntry[] = []) {
     },
     async create(pair) {
       guard(
-        `create ${pair.tournamentSlug}${pair.onlyInDraft ? " (only in draft)" : ""}`
+        `create ${pair.tournamentSlug}${pair.onlyInDraft ? " (only in draft)" : ""}${finishedCall(pair)}`
       );
       const answer = forced();
       if (answer) return answer;
+      if (stale(pair)) return "not-editable";
       rows.push({
         id: Math.max(0, ...rows.map(row => row.id)) + 1,
         categoryId: pair.categoryId,
@@ -94,15 +111,22 @@ export function fakePairs(initial: PairAdminEntry[] = []) {
           pair.expectedResults === undefined
             ? ""
             : ` expecting ${pair.expectedResults}`
-        }${pair.onlyInDraft ? " (only in draft)" : ""}`
+        }${pair.onlyInDraft ? " (only in draft)" : ""}${finishedCall(pair)}`
       );
       const answer = forced();
       if (answer) return answer === "not-editable" ? answer : "conflict";
       const row = rows.find(r => r.id === pair.id);
-      if (!row) return "not-editable";
+      if (!row || stale(pair)) return "not-editable";
       if (
         pair.expectedResults !== undefined &&
         pair.expectedResults !== row.resultCount
+      )
+        return "not-editable";
+      // As the real statement: the category while matches use the pair,
+      // the zone while its group matches have results.
+      if (
+        (row.usedByMatches && row.categoryId !== pair.categoryId) ||
+        (row.zoneHasResults && row.zone !== pair.zone)
       )
         return "not-editable";
       Object.assign(row, {

@@ -1,4 +1,5 @@
 ---
+import FinishedNote from "@/components/admin/tournaments/FinishedNote.astro";
 import AdminLayout from "@/components/admin/AdminLayout.astro";
 import Alert from "@/components/admin/Alert.astro";
 import Button from "@/components/admin/Button.astro";
@@ -19,7 +20,8 @@ import {
 // behind src/middleware.ts; the handler asks the permission helper (only
 // the admin until issue 26) and reads only this category's pairs. The
 // button rule: a finished tournament gets one notice at the top and no
-// edit controls. The fixed pages under a tournament (editar, puntuacion,
+// edit controls, except for the admin, who corrects it (issue 30) under a
+// note that says so. The fixed pages under a tournament (editar, puntuacion,
 // parejas, ...) win over this route; their names are reserved.
 export const prerender = false;
 
@@ -129,6 +131,10 @@ const NOTICE_TITLES = {
             </a>
           )}
         </Alert>
+      )}
+
+      {result.view.finishedNote && (
+        <FinishedNote note={result.view.finishedNote} />
       )}
 
       {result.view.lockNotice && (

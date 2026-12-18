@@ -1,4 +1,5 @@
 ---
+import FinishedNote from "@/components/admin/tournaments/FinishedNote.astro";
 import AdminLayout from "@/components/admin/AdminLayout.astro";
 import Alert from "@/components/admin/Alert.astro";
 import Button from "@/components/admin/Button.astro";
@@ -143,6 +144,10 @@ const NOTICES: Record<
           id="aviso"
           class="mt-6"
         />
+      )}
+
+      {result.view.screen.finishedNote && (
+        <FinishedNote note={result.view.screen.finishedNote} />
       )}
 
       {result.view.screen.lockNotice && (
