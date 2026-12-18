@@ -12,15 +12,15 @@
 
 **Blocked by:** phase 4 complete (issues 20 to 29 and the dress rehearsal)
 
-**Status:** ready-for-human
+**Status:** resolved
 
-- [ ] The admin corrects a result of a finished tournament and the public page, the player profiles and the annual tables show it on the next load
-- [ ] A save that would leave a match without a result or a category without a final is refused with the problems listed, and nothing is written
-- [ ] Clearing a result of a finished tournament is refused (it would fail the finish checks)
-- [ ] The scoring of a finished tournament cannot be changed
-- [ ] An operator gets 403 on every finished-tournament page and endpoint
-- [ ] The tournament stays `finished` after every edit
-- [ ] Checked by hand on `astro dev` against local D1, on a phone-sized screen
+- [x] The admin corrects a result of a finished tournament and the public page, the player profiles and the annual tables show it on the next load
+- [x] A save that would leave a match without a result or a category without a final is refused with the problems listed, and nothing is written
+- [x] Clearing a result of a finished tournament is refused (it would fail the finish checks)
+- [x] The scoring of a finished tournament cannot be changed
+- [x] An operator gets 403 on every finished-tournament page and endpoint
+- [x] The tournament stays `finished` after every edit
+- [x] Checked by hand on `astro dev` against local D1, on a phone-sized screen
 
 **Out of scope:**
 
@@ -44,3 +44,7 @@
   - `finishProblems` now also refuses a category with more than one final (`two-finals`).
   - Stored sets that cannot be read are named as their own problem ("No se puede leer el resultado guardado…"). They still block a correction until that match gets a result again.
   - `matches.create` never writes to a finished tournament, even with a stamp.
+- 2026-12-18 (resolved, PR #65, merge 5b69500): the admin corrects pairs, matches and results of a finished tournament through the existing screens. The tournament stays `finished`. Every save re-runs the finish checks on the state after the change (`finishedChangeProblems`), and writes are guarded in SQL by a computed stamp: match count, sum of versions, latest `updated_at`, and each pair's category. An operator gets 403 everywhere.
+  - **Owner decision on a match with a result:** a pure A/B swap inverts the stored sets in the same write, so the winner doesn't change. Replacing a pair needs an explicit confirmation that names the new winner.
+  - **Also added:** a pair's zone is locked while one of its group matches has a result (in every status). A match with a result keeps its category, stage and zone. `finishProblems` now reports `two-finals`. Unreadable stored sets are their own named problem.
+  - **Checked:** an end-to-end local D1 test shows a correction on the public tournament, both profiles and `annualFigures`. The owner approved it.
