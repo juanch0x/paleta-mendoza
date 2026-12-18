@@ -208,7 +208,10 @@ describe("TournamentFromEndpoint polling", () => {
 
     await advance(1);
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock).toHaveBeenLastCalledWith("/api/torneos/t.json");
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "/api/torneos/t.json",
+      expect.objectContaining({ signal: expect.any(AbortSignal) })
+    );
 
     await advance(INTERVAL);
     expect(fetchMock).toHaveBeenCalledTimes(3);
@@ -248,19 +251,6 @@ describe("TournamentFromEndpoint polling", () => {
     expect(text()).toContain("Volvió la luz");
     expect(text()).not.toContain("Cancha 2 sin luz");
     expect(text()).toContain("Los partidos vienen con ~30 min de demora");
-  });
-
-  it("skips a tick while the previous refresh is still pending", async () => {
-    await mountPolling(() => ok(live("Aviso")), never);
-
-    await advance(INTERVAL);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-
-    await advance(5 * INTERVAL);
-    await setHidden(true);
-    await setHidden(false);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(text()).toContain("Aviso");
   });
 
   it("makes no request while the tab is hidden, then fetches once on return and resumes", async () => {
@@ -324,7 +314,7 @@ describe("TournamentFromEndpoint polling", () => {
     await advance(INTERVAL);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     await setHidden(true);
-    await advance(3 * INTERVAL);
+    await advance(5_000);
     await setHidden(false);
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -379,6 +369,24 @@ describe("TournamentFromEndpoint polling", () => {
 
     await advance(INTERVAL);
     expect(text()).not.toContain(STALE);
+  });
+
+  it("counts a request with no answer in 15 seconds as failed, and polls again", async () => {
+    await mountPolling(() => ok(live("Aviso")), never);
+
+    await advance(INTERVAL);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await advance(15_000);
+    expect(text()).not.toContain(STALE);
+
+    await advance(INTERVAL - 15_000);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    await advance(15_000);
+    expect(text()).toContain(`${STALE} 18:00.`);
+    expect(text()).toContain("Aviso");
+
+    await advance(INTERVAL - 15_000);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
   it("stops polling on a 404 (the tournament went back to draft)", async () => {

@@ -7,6 +7,8 @@
 // `{"error":"unavailable"}` when the database fails. Shared by the Worker
 // and the browser: no server import here.
 
+import { withTimeout } from "./fetch-timeout";
+
 /** The endpoint path of the tournament in progress. */
 export const LIVE_TOURNAMENT_PATH = "/api/torneo-en-juego.json";
 
@@ -53,16 +55,19 @@ export type LiveTournamentResult =
 
 /**
  * Asks the endpoint for the tournament in progress. Never throws: a failed
- * request or an unexpected body is `failed`, told apart from "none in
+ * request, one that takes over `FETCH_TIMEOUT_MS`, or an unexpected body is
+ * `failed`, told apart from "none in
  * progress", so the header can keep its last answer.
  */
 export async function fetchLiveTournament(
-  fetcher: (url: string) => Promise<Response> = fetch
+  fetcher: (url: string, init?: RequestInit) => Promise<Response> = fetch
 ): Promise<LiveTournamentResult> {
   try {
-    const response = await fetcher(LIVE_TOURNAMENT_PATH);
-    if (!response.ok) return { kind: "failed" };
-    const tournament = liveTournamentOf(await response.json());
+    const body = await withTimeout(async signal => {
+      const response = await fetcher(LIVE_TOURNAMENT_PATH, { signal });
+      return response.ok ? ((await response.json()) as unknown) : undefined;
+    });
+    const tournament = liveTournamentOf(body);
     return tournament === undefined
       ? { kind: "failed" }
       : { kind: "ok", tournament };

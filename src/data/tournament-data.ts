@@ -1,4 +1,5 @@
 import type { LiveStatus } from "../domain/live-status.js";
+import { withTimeout } from "./fetch-timeout.js";
 import type { ActiveTournament } from "./active-tournament.js";
 import type { ArchiveRecord } from "./repositories/types.js";
 
@@ -44,7 +45,7 @@ export type TournamentDataResult =
   /** The network, the server or the payload failed: worth a retry. */
   | { kind: "failed" };
 
-type Fetcher = (url: string) => Promise<Response>;
+type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
@@ -93,16 +94,26 @@ export function isTournamentData(value: unknown): value is TournamentPayload {
   );
 }
 
-/** Fetches a tournament's data. Never throws. */
+/**
+ * Fetches a tournament's data. Never throws: past `FETCH_TIMEOUT_MS` the
+ * request is a failure.
+ */
 export async function fetchTournamentData(
   url: string,
   fetcher: Fetcher = fetch
 ): Promise<TournamentDataResult> {
   try {
-    const response = await fetcher(url);
-    if (response.status === 404) return { kind: "gone" };
-    if (!response.ok) return { kind: "failed" };
-    const body: unknown = await response.json();
+    // The fetch and its body together, with a time limit: a stalled
+    // request is a failed one, so the polling goes on (`withTimeout`).
+    const answer = await withTimeout(async signal => {
+      const response = await fetcher(url, { signal });
+      if (response.status === 404) return "gone" as const;
+      if (!response.ok) return "failed" as const;
+      return { body: (await response.json()) as unknown };
+    });
+    if (answer === "gone") return { kind: "gone" };
+    if (answer === "failed") return { kind: "failed" };
+    const { body } = answer;
     return isTournamentData(body)
       ? { kind: "ready", tournament: body }
       : { kind: "failed" };
