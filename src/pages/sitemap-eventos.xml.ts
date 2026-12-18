@@ -1,9 +1,9 @@
 import type { APIRoute } from "astro";
 
 import { setPublicCache } from "@/server/public/cache";
+import { eventoSources } from "@/server/public/evento-sources";
 import { buildSitemapXml, isUnavailable } from "@/server/public/pages";
 import { serviceUnavailable } from "@/server/public/responses";
-import { eventoSources } from "@/server/public/evento-sources";
 import { listTournamentPaths } from "@/server/public/tournaments";
 
 // The evento pages (rendered on demand from D1), read from the evento
