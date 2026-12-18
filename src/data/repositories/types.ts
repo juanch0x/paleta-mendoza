@@ -354,7 +354,9 @@ export interface OperatorAssignments {
  * store itself, so a tournament that changed status (or got a result)
  * between the page's check and the write is not changed.
  */
-export interface TournamentAdminRepository extends OperatorAssignments {
+export interface TournamentAdminRepository
+  extends OperatorAssignments,
+    TournamentLifecycle {
   /** Every tournament, newest first. */
   list(): Promise<TournamentListEntry[]>;
   /** The slugs of every tournament, any order. */
@@ -393,10 +395,20 @@ export interface TournamentAdminRepository extends OperatorAssignments {
   }): Promise<{ deleted: number } | "not-editable">;
   /** The tournament in progress (there is at most one), or `undefined`. */
   inProgress(): Promise<{ slug: string; name: string } | undefined>;
+}
+
+/**
+ * The status changes (issue 25) and the delay and notice (issue 27) of the
+ * tournaments of one kind: the federation's and the eventos' run the same
+ * guarded statements (`KIND_TABLES`). Every write is one statement whose
+ * `WHERE` holds its rule.
+ */
+export interface TournamentLifecycle {
   /**
    * `draft` to `in_progress`, while it has at least one pair and one match;
-   * `"not-startable"` otherwise, `"busy"` when another tournament is
-   * already in progress (the store's one-in-progress rule refused it).
+   * `"not-startable"` otherwise. `"busy"` only for the federation, when
+   * another tournament is already in progress (the store's one-in-progress
+   * rule refused it); eventos have no such rule (issue 39).
    */
   start(slug: string): Promise<"started" | "not-startable" | "busy">;
   /**
@@ -449,6 +461,14 @@ export type EventoAdminRecord = TournamentListEntry & {
   hasResults: boolean;
   /** Its categories in their order (`sort_order`, then id). */
   categories: EventoCategoryAdmin[];
+  /**
+   * The delay and the notice of the evento in progress (issue 39, as
+   * issue 27), `null` when there is none.
+   */
+  delayMinutes: number | null;
+  notice: string | null;
+  /** When the notice last changed, an ISO instant; `null` without one. */
+  noticeUpdatedAt: string | null;
 };
 
 /**
@@ -459,7 +479,9 @@ export type EventoAdminRecord = TournamentListEntry & {
  * finished; its categories (the set, their names, order and scoring) only
  * while it is a draft.
  */
-export interface EventoAdminRepository extends OperatorAssignments {
+export interface EventoAdminRepository
+  extends OperatorAssignments,
+    TournamentLifecycle {
   /** Every evento, newest first. */
   list(): Promise<TournamentListEntry[]>;
   /** The slugs of every evento, any order. */

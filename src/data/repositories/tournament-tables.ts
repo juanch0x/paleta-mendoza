@@ -148,6 +148,119 @@ export function storedScoringOf(kind: TournamentKind, match: SQL): SQL {
     WHERE sc.id = ${match}.category_id AND sc.tournament_id = ${match}.tournament_id)`;
 }
 
+// ------------------------------------------------------------ lifecycle
+
+/** The stage id of a final (`stages`, drizzle/0006_seed_stages.sql). */
+export const FINAL_STAGE_ID = "final";
+
+/**
+ * Start (issue 25), for either kind: `draft` to `in_progress`, while the
+ * tournament has at least one pair and one match. Returns the id it
+ * changed. The federation's one-in-progress rule is not here: it is the
+ * partial unique index `tournaments_single_in_progress`, which an evento's
+ * table does not have (owner, 2026-12-18), so several eventos and a
+ * federation tournament can be in progress at once.
+ */
+export function startStatement(kind: TournamentKind, slug: string): SQL {
+  const { tournaments, pairs, matches } = KIND_TABLES[kind];
+  return sql`UPDATE ${tournaments} SET status = 'in_progress'
+    WHERE slug = ${slug} AND status = 'draft'
+      AND EXISTS (SELECT 1 FROM ${pairs} AS p
+        WHERE p.tournament_id = ${tournaments}.id)
+      AND EXISTS (SELECT 1 FROM ${matches} AS m
+        WHERE m.tournament_id = ${tournaments}.id)
+    RETURNING id`;
+}
+
+/**
+ * Finish (issue 25), for either kind: `in_progress` to `finished`, clearing
+ * the delay and the notice, with the finish rules a concurrent edit can
+ * break checked again in the write, as `finishProblems`
+ * (src/domain/tournament-finish.ts) checks them: at least one pair and one
+ * match, no match without a result, and a final in every category of the
+ * pairs and of the matches. (A result's validity under its scoring cannot
+ * change while in progress: each result is checked against it when saved,
+ * and the scoring, the tournament's or each category's, is locked.)
+ */
+export function finishStatement(kind: TournamentKind, slug: string): SQL {
+  const { tournaments, pairs, matches } = KIND_TABLES[kind];
+  const hasFinal = (category: SQL) => sql`EXISTS (SELECT 1 FROM ${matches} AS f
+    WHERE f.tournament_id = ${tournaments}.id
+      AND f.category_id = ${category}
+      AND f.stage_id = ${FINAL_STAGE_ID})`;
+  return sql`UPDATE ${tournaments} SET
+      status = 'finished',
+      delay_minutes = NULL,
+      notice = NULL,
+      notice_updated_at = NULL
+    WHERE slug = ${slug} AND status = 'in_progress'
+      AND EXISTS (SELECT 1 FROM ${pairs} AS p
+        WHERE p.tournament_id = ${tournaments}.id)
+      AND EXISTS (SELECT 1 FROM ${matches} AS m
+        WHERE m.tournament_id = ${tournaments}.id)
+      AND NOT EXISTS (SELECT 1 FROM ${matches} AS m
+        WHERE m.tournament_id = ${tournaments}.id AND m.sets IS NULL)
+      AND NOT EXISTS (SELECT 1 FROM ${pairs} AS p
+        WHERE p.tournament_id = ${tournaments}.id
+          AND NOT ${hasFinal(sql`p.category_id`)})
+      AND NOT EXISTS (SELECT 1 FROM ${matches} AS m
+        WHERE m.tournament_id = ${tournaments}.id
+          AND NOT ${hasFinal(sql`m.category_id`)})
+    RETURNING id`;
+}
+
+/**
+ * Back to draft (issue 25), for either kind: `in_progress` to `draft`,
+ * keeping every result. The delay and the notice go too, as on finish: a
+ * stale notice must not come back, with its old time, when it starts again.
+ */
+export function returnToDraftStatement(
+  kind: TournamentKind,
+  slug: string
+): SQL {
+  const { tournaments } = KIND_TABLES[kind];
+  return sql`UPDATE ${tournaments} SET
+      status = 'draft',
+      delay_minutes = NULL,
+      notice = NULL,
+      notice_updated_at = NULL
+    WHERE slug = ${slug} AND status = 'in_progress'
+    RETURNING id`;
+}
+
+/**
+ * The delay and the notice (issue 27), for either kind: set (each `null`
+ * clears it) only while the tournament is in progress.
+ */
+export function liveStatusStatement(
+  kind: TournamentKind,
+  tournament: {
+    slug: string;
+    delayMinutes: number | null;
+    notice: string | null;
+    noticeUpdatedAt: string | null;
+  }
+): SQL {
+  const { tournaments } = KIND_TABLES[kind];
+  return sql`UPDATE ${tournaments} SET
+      delay_minutes = ${tournament.delayMinutes},
+      notice = ${tournament.notice},
+      notice_updated_at = ${tournament.noticeUpdatedAt}
+    WHERE slug = ${tournament.slug} AND status = 'in_progress'
+    RETURNING id`;
+}
+
+/**
+ * Clears the notice and its time (issue 27), for either kind, keeping the
+ * delay, only while the tournament is in progress.
+ */
+export function clearNoticeStatement(kind: TournamentKind, slug: string): SQL {
+  const { tournaments } = KIND_TABLES[kind];
+  return sql`UPDATE ${tournaments} SET notice = NULL, notice_updated_at = NULL
+    WHERE slug = ${slug} AND status = 'in_progress'
+    RETURNING id`;
+}
+
 /**
  * A category id as the kind's tables store it: text for the official
  * categories, an integer for an evento's. An evento id that is not a

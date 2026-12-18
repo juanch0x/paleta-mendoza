@@ -9,7 +9,10 @@ import type {
 // guards (name and club while not finished; categories and their scoring
 // only in a draft; exact duplicate names refused; a category with pairs or
 // matches never removed; the scoring change only for the confirmed count;
-// operators assigned and removed only while not finished).
+// operators assigned and removed only while not finished; issue 39: the
+// lifecycle by status, with a pair and a match to start, and no
+// one-in-progress rule; the delay and notice only in progress, cleared on
+// finish and on back to draft).
 
 /** A category as the admin reads it: one set to 21, empty. */
 export const categoryRecord = (
@@ -39,8 +42,20 @@ export const eventoRecord = (
   operatorIds: [],
   hasResults: false,
   categories: [],
+  delayMinutes: null,
+  notice: null,
+  noticeUpdatedAt: null,
   ...overrides,
 });
+
+const NO_LIVE_STATUS = {
+  delayMinutes: null,
+  notice: null,
+  noticeUpdatedAt: null,
+} as const;
+
+const sum = (values: readonly number[]) =>
+  values.reduce((total, value) => total + value, 0);
 
 export function fakeEventos(initial: EventoAdminRecord[] = []) {
   const rows = new Map(
@@ -201,6 +216,49 @@ export function fakeEventos(initial: EventoAdminRecord[] = []) {
       found.results = 0;
       found.scoring = change.scoring;
       return { deleted };
+    },
+    async start(slug) {
+      guard(`start ${slug}`);
+      const row = rows.get(slug);
+      const pairs = sum(row?.categories.map(c => c.pairs) ?? []);
+      const matches = sum(row?.categories.map(c => c.matches) ?? []);
+      if (!row || row.status !== "draft" || !pairs || !matches) {
+        return "not-startable";
+      }
+      row.status = "in_progress";
+      return "started";
+    },
+    async finish(slug) {
+      guard(`finish ${slug}`);
+      const row = rows.get(slug);
+      if (!row || row.status !== "in_progress") return "not-finishable";
+      Object.assign(row, { status: "finished", ...NO_LIVE_STATUS });
+      return "finished";
+    },
+    async returnToDraft(slug) {
+      guard(`returnToDraft ${slug}`);
+      const row = rows.get(slug);
+      if (!row || row.status !== "in_progress") return "not-in-progress";
+      Object.assign(row, { status: "draft", ...NO_LIVE_STATUS });
+      return "returned";
+    },
+    async updateLiveStatus(evento) {
+      guard(`updateLiveStatus ${evento.slug}`);
+      const row = rows.get(evento.slug);
+      if (!row || row.status !== "in_progress") return "not-in-progress";
+      Object.assign(row, {
+        delayMinutes: evento.delayMinutes,
+        notice: evento.notice,
+        noticeUpdatedAt: evento.noticeUpdatedAt,
+      });
+      return "updated";
+    },
+    async clearNotice(slug) {
+      guard(`clearNotice ${slug}`);
+      const row = rows.get(slug);
+      if (!row || row.status !== "in_progress") return "not-in-progress";
+      Object.assign(row, { notice: null, noticeUpdatedAt: null });
+      return "cleared";
     },
   };
   return { repository, calls, state, rows };

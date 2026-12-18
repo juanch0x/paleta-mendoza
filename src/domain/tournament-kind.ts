@@ -67,6 +67,18 @@ export const ONE_PAIR_PER_PLAYER: Record<TournamentKind, boolean> = {
 };
 
 /**
+ * Whether starting a tournament of this kind is refused while another one
+ * of it is in progress (issue 25): the federation's rule, held by the
+ * partial unique index `tournaments_single_in_progress`. Eventos have none
+ * (owner, 2026-12-18): several eventos and a federation tournament may be
+ * in progress at once.
+ */
+export const ONE_IN_PROGRESS: Record<TournamentKind, boolean> = {
+  federation: true,
+  evento: false,
+};
+
+/**
  * The scoring a match's result is checked against: its tournament's for
  * the federation, its category's for an evento (`categoryScorings`, by the
  * category's text id). The one place that choice is made; `undefined` when
