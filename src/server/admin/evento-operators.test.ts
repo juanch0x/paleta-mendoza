@@ -109,6 +109,88 @@ describe("the evento operators screen (issue 38)", () => {
     });
   });
 
+  /** Follows a redirect to the screen and returns the notice it shows. */
+  async function noticeAfter(
+    run: ReturnType<typeof setup>["run"],
+    location: string | null | undefined
+  ) {
+    const query = location?.slice(location.indexOf("?")) ?? "";
+    const { result } = await run(admin, "GET", {}, query);
+    return result?.kind === "render" && !("failure" in result.view)
+      ? result.view.notice
+      : undefined;
+  }
+
+  it("says an operator assigned twice already was, writing one row", async () => {
+    const { db, run, assign } = setup();
+    await assign("op-1");
+
+    const { response } = await assign("op-1");
+
+    const location = response?.headers.get("Location");
+    expect(response?.status).toBe(303);
+    expect(location).toBe(
+      "/admin/eventos/nucleo/operadores?operador-ya-asignado=1"
+    );
+    expect(await noticeAfter(run, location)).toBe("operator-already");
+    expect(db.rows.get("nucleo")?.operatorIds).toEqual(["op-1"]);
+    expect(db.calls.filter(call => call === "assignOperator")).toHaveLength(1);
+  });
+
+  it("treats removing someone not assigned as done, writing nothing", async () => {
+    const { db, run, assign, remove } = setup();
+    await assign("op-1");
+
+    const { response } = await remove("op-2");
+
+    const location = response?.headers.get("Location");
+    expect(response?.status).toBe(303);
+    expect(location).toBe(
+      "/admin/eventos/nucleo/operadores?operador-quitado=1"
+    );
+    expect(await noticeAfter(run, location)).toBe("operator-removed");
+    expect(db.calls).not.toContain("removeOperator");
+    expect(db.rows.get("nucleo")?.operatorIds).toEqual(["op-1"]);
+  });
+
+  it("removes the last operator, leaving the list empty", async () => {
+    const { db, run, assign, remove } = setup();
+    await assign("op-1");
+
+    const { response } = await remove("op-1");
+
+    const location = response?.headers.get("Location");
+    expect(location).toBe(
+      "/admin/eventos/nucleo/operadores?operador-quitado=1"
+    );
+    expect(await noticeAfter(run, location)).toBe("operator-removed");
+    expect(db.rows.get("nucleo")?.operatorIds).toEqual([]);
+    const { result } = await run(admin, "GET");
+    expect(result).toMatchObject({
+      view: {
+        operators: {
+          assigned: [],
+          choices: [
+            { value: "op-2", label: "Operador Dos" },
+            { value: "op-1", label: "Operadora Uno" },
+          ],
+        },
+      },
+    });
+  });
+
+  it("refuses a deactivated user, with the notice and writing nothing", async () => {
+    const { db, run, assign } = setup();
+
+    const { response } = await assign("op-3");
+
+    const location = response?.headers.get("Location");
+    expect(response?.status).toBe(303);
+    expect(await noticeAfter(run, location)).toBe("operator-unavailable");
+    expect(db.calls).not.toContain("assignOperator");
+    expect(db.rows.get("nucleo")?.operatorIds).toEqual([]);
+  });
+
   it("refuses a deactivated operator, writing nothing", async () => {
     const { db, assign } = setup();
 
