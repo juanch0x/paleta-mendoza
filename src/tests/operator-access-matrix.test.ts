@@ -78,10 +78,20 @@ type Who =
   | "assigned operator"
   | "unassigned operator"
   | "deactivated operator";
-type Status = TournamentAdminRecord["status"];
-type Answer = "through" | "403" | "409";
-/** What a role may get: one answer, or anything but a 403 (the admin). */
-type Expected = Answer | "not 403";
+type TournamentStatus = TournamentAdminRecord["status"];
+/**
+ * The exact answer of a route: the response's status (403, 303 for a
+ * redirect), the rendered status (200, 409, 503), 404 for not found, or
+ * 500 when the handler reached a store (they throw here) and nothing
+ * caught it.
+ */
+type Status = number;
+/**
+ * What a case must answer: an exact status, or `allowed`: past every
+ * permission check (neither 403 nor 404), its exact status pinned by the
+ * snapshot of the whole matrix.
+ */
+type Expected = 403 | 409 | "allowed";
 
 const WHO: readonly Who[] = [
   "admin",
@@ -89,7 +99,11 @@ const WHO: readonly Who[] = [
   "unassigned operator",
   "deactivated operator",
 ];
-const STATUSES: readonly Status[] = ["draft", "in_progress", "finished"];
+const STATUSES: readonly TournamentStatus[] = [
+  "draft",
+  "in_progress",
+  "finished",
+];
 
 /** A filled-in form that every handler would accept if it got that far. */
 const FORM = {
@@ -142,7 +156,7 @@ type KindSetup = {
     panel: Panel | undefined,
     route: string,
     method: "GET" | "POST",
-    status: Status | undefined,
+    status: TournamentStatus | undefined,
     assigned: boolean
   ): { outcome: Promise<RouteOutcome<unknown>>; calls: string[] };
 };
@@ -231,9 +245,18 @@ const evento: KindSetup = {
     ...Object.keys(EVENTO_OPERATORS_ROUTE_HANDLERS),
   ],
   list: "/admin/eventos",
+  // Literal paths, not the handler registries: moving a handler from
+  // `eventoRoute` to a route open to operators must fail this test.
   adminOnly: [
-    ...Object.keys(EVENTO_ROUTE_HANDLERS),
-    ...Object.keys(EVENTO_OPERATORS_ROUTE_HANDLERS),
+    "/admin/eventos/nuevo",
+    "/admin/eventos/[slug]/editar",
+    "/admin/eventos/[slug]/operadores",
+    "/admin/eventos/[slug]/categorias/nueva",
+    "/admin/eventos/[slug]/categorias/[category]",
+    "/admin/eventos/[slug]/categorias/[category]/nombre",
+    "/admin/eventos/[slug]/categorias/[category]/puntuacion",
+    "/admin/eventos/[slug]/categorias/[category]/mover",
+    "/admin/eventos/[slug]/categorias/[category]/quitar",
   ],
   pairEdits: [
     "/admin/eventos/[slug]/parejas/nueva",
@@ -301,42 +324,39 @@ const evento: KindSetup = {
   },
 };
 
-/** What `who` must get on `route` (by `method`) of a tournament in `status`. */
+/** What `who` must get on `route` of a tournament in `status`. */
 function expected(
   setup: KindSetup,
   route: string,
   who: Who,
-  status: Status
+  status: TournamentStatus
 ): Expected {
   // The admin may get a "not now" (409) by status, never a 403.
-  if (who === "admin") return "not 403";
-  if (who === "deactivated operator") return "403";
-  if (route === setup.list) return "through";
-  if (who === "unassigned operator") return "403";
-  if (setup.adminOnly.includes(route)) return "403";
-  if (status === "finished") return "403";
+  if (who === "admin") return "allowed";
+  if (who === "deactivated operator") return 403;
+  if (route === setup.list) return "allowed";
+  if (who === "unassigned operator") return 403;
+  if (setup.adminOnly.includes(route)) return 403;
+  if (status === "finished") return 403;
   // "Not now", on the form and on its post alike.
-  if (status === "in_progress" && setup.pairEdits.includes(route)) {
-    return "409";
-  }
-  if (status === "draft" && setup.inProgressOnly.includes(route)) {
-    return "409";
-  }
-  return "through";
+  if (status === "in_progress" && setup.pairEdits.includes(route)) return 409;
+  if (status === "draft" && setup.inProgressOnly.includes(route)) return 409;
+  return "allowed";
 }
 
-/** How a route answered: refused (403), "not now" (409), or past both. */
-async function answerOf(outcome: Promise<RouteOutcome<unknown>>) {
+/** The exact answer of a route run. */
+async function answerOf(
+  outcome: Promise<RouteOutcome<unknown>>
+): Promise<Status> {
   const settled = await outcome.then(
     value => value,
-    // A store method reached (they throw here): past every check.
+    // A store method reached (they throw here), uncaught: a 500.
     () => undefined
   );
-  if (settled?.response?.status === 403) return "403";
-  if (settled?.result?.kind === "render" && settled.result.status === 409) {
-    return "409";
-  }
-  return "through";
+  if (!settled) return 500;
+  if (settled.response) return settled.response.status;
+  if (settled.result.kind === "not-found") return 404;
+  return settled.result.status;
 }
 
 const panelOf = (who: Who): Panel | undefined =>
@@ -365,6 +385,23 @@ describe.each([federation, evento])(
       }
     });
 
+    it("pins the exact status of every case", async () => {
+      const table: string[] = [];
+      for (const [route, method, who, status] of MATRIX) {
+        const { outcome } = setup.run(
+          panelOf(who),
+          route,
+          method,
+          status,
+          who === "assigned operator" || who === "deactivated operator"
+        );
+        table.push(
+          `${method} ${route} · ${who} · ${status} → ${await answerOf(outcome)}`
+        );
+      }
+      expect(table).toMatchSnapshot();
+    });
+
     it.each(MATRIX)(
       "%s %s as the %s in %s",
       async (route, method, who, status) => {
@@ -379,10 +416,13 @@ describe.each([federation, evento])(
         const answer = await answerOf(outcome);
 
         const want = expected(setup, route, who, status);
-        if (want === "not 403") expect(answer).not.toBe("403");
-        else expect(answer).toBe(want);
-        if (answer === "through") return;
-        if (answer === "403" && who !== "deactivated operator") {
+        if (want === "allowed") {
+          expect(answer).not.toBe(403);
+          expect(answer).not.toBe(404);
+          return;
+        }
+        expect(answer).toBe(want);
+        if (answer === 403 && who !== "deactivated operator") {
           // An operator is sent back to their own list of this kind.
           const text = await (await outcome).response?.text();
           expect(text).toContain(
@@ -397,7 +437,7 @@ describe.each([federation, evento])(
         const read = calls.filter(call => !call.endsWith(".get"));
         expect(read).toEqual([]);
         if (who === "deactivated operator" || setup.adminOnly.includes(route)) {
-          if (answer === "403") expect(calls).toEqual([]);
+          if (answer === 403) expect(calls).toEqual([]);
         }
       }
     );
@@ -412,14 +452,11 @@ describe.each([federation, evento])(
       "%s on %s: an unknown slug is the operator's same 403 and the admin's 404",
       async (route, method) => {
         const asOperator = setup.run(operator, route, method, undefined, true);
-        expect(await answerOf(asOperator.outcome)).toBe("403");
+        expect(await answerOf(asOperator.outcome)).toBe(403);
         expect(asOperator.calls.filter(c => !c.endsWith(".get"))).toEqual([]);
 
         const asAdmin = setup.run(admin, route, method, undefined, true);
-        const { result } = await asAdmin.outcome.catch(() => ({
-          result: undefined,
-        }));
-        expect(result).toEqual({ kind: "not-found" });
+        expect(await answerOf(asAdmin.outcome)).toBe(404);
       }
     );
   }
