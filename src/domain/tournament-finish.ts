@@ -29,8 +29,8 @@ export type FinishCheckTournament<
  * One reason a tournament cannot be finished, as data, so a screen can say
  * it in its own words and link to the fix: no pairs or no matches at all
  * (an empty tournament never finishes), a match with no result, a match
- * whose result is not a complete one under the scoring, or a category
- * without a final. Generic over the match, so a caller keeps its own facts
+ * whose result is not a complete one under the scoring, a category
+ * without a final, or a category with more than one final. Generic over the match, so a caller keeps its own facts
  * (a time, the pairs) on each problem.
  */
 export type FinishProblem<M extends FinishCheckMatch = FinishCheckMatch> =
@@ -38,12 +38,15 @@ export type FinishProblem<M extends FinishCheckMatch = FinishCheckMatch> =
   | { kind: "no-matches" }
   | { kind: "no-result"; match: M }
   | { kind: "invalid-result"; match: M }
-  | { kind: "no-final"; categoria: string };
+  | { kind: "no-final"; categoria: string }
+  | { kind: "two-finals"; categoria: string };
 
 /**
  * Every reason the tournament cannot be finished, in this order: no pairs
- * (only when `parejas` is given), no matches, the matches without a result, the matches with an invalid result, then the
- * categories without a final. Empty when it can be finished.
+ * (only when `parejas` is given), no matches, the matches without a
+ * result, the matches with an invalid result, the categories without a
+ * final, then the categories with more than one. Empty when it can be
+ * finished.
  */
 export function finishProblems<M extends FinishCheckMatch>(
   tournament: FinishCheckTournament<M>,
@@ -72,6 +75,10 @@ export function finishProblems<M extends FinishCheckMatch>(
       kind: "no-final" as const,
       categoria,
     })),
+    ...categoriesWithTwoFinals(tournament).map(categoria => ({
+      kind: "two-finals" as const,
+      categoria,
+    })),
   ];
 }
 
@@ -87,6 +94,15 @@ function categoriesWithoutFinal(tournament: FinishCheckTournament): string[] {
       .map(partido => partido.categoria)
   );
   return [...categorias].filter(categoria => !conFinal.has(categoria));
+}
+
+/** The categories with more than one final match, in match order. */
+function categoriesWithTwoFinals(tournament: FinishCheckTournament): string[] {
+  const finals = new Map<string, number>();
+  for (const partido of tournament.partidos)
+    if (partido.fase === "final")
+      finals.set(partido.categoria, (finals.get(partido.categoria) ?? 0) + 1);
+  return [...finals].filter(([, count]) => count > 1).map(([c]) => c);
 }
 
 /** One problem per match with no sets at all. */
