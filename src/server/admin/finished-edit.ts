@@ -19,6 +19,7 @@ import {
   errorKind,
   TOURNAMENT_FAILURES,
   type PlayPageOptions,
+  kindOf,
 } from "./tournaments";
 
 // Every save on a finished tournament (issue 30) runs through here: the
@@ -52,7 +53,7 @@ export async function checkFinishedChange(
   if (tournament.status !== "finished") return { ok: true, write: {} };
   // A finished evento is not corrected yet (issue 39): the permissions
   // already refuse it; this keeps the write closed should one get here.
-  const lock = tournamentLock(tournament);
+  const lock = tournamentLock(tournament, kindOf(tournament));
   if (tournament.kind === "evento" && lock)
     return { ok: false, problems: [lock] };
   const log = options.log ?? defaultLog;

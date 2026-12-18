@@ -575,8 +575,8 @@ export function tournamentScreen(
   tournament: TournamentAdminRecord,
   role?: PanelRole
 ): TournamentScreen {
-  const lockNotice = tournamentLock(tournament, role);
-  const note = finishedNote(tournament, role);
+  const lockNotice = tournamentLock(tournament, kindOf(tournament), role);
+  const note = finishedNote(tournament, kindOf(tournament), role);
   return {
     name: tournament.name,
     status: tournament.status,

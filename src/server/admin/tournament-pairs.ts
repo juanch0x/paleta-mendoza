@@ -48,6 +48,7 @@ import {
   type Panel,
   type PlayPageOptions,
   type TournamentRef,
+  kindOf,
 } from "./tournaments";
 
 // The pairs of a tournament (issue 22): the "Categorías" card of the
@@ -166,7 +167,8 @@ export function categoryPairs(
   actions: PairActions,
   role?: PanelRole
 ): CategoryPairs {
-  const finished = tournamentLock(tournament, role) !== undefined;
+  const finished =
+    tournamentLock(tournament, kindOf(tournament), role) !== undefined;
   // A limit on every pair at once (the tournament finished, or an
   // operator's pairs while it is in progress) is one notice on the page,
   // never a disabled "Editar" on each row (the button rule).
@@ -273,8 +275,12 @@ export async function tournamentCategoryPage(
     CATEGORY_NOTICES[
       new URL(options.request.url).searchParams.get("pareja") ?? ""
     ];
-  const lockNotice = tournamentLock(tournament, panel?.role);
-  const note = finishedNote(tournament, panel?.role);
+  const lockNotice = tournamentLock(
+    tournament,
+    kindOf(tournament),
+    panel?.role
+  );
+  const note = finishedNote(tournament, kindOf(tournament), panel?.role);
   const pairsLock =
     !lockNotice && actions.edit.state === "disabled"
       ? actions.edit.reason

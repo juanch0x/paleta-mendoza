@@ -67,6 +67,7 @@ import {
   type Panel,
   type PlayPageOptions,
   type TournamentRef,
+  kindOf,
 } from "./tournaments";
 
 // The matches of a tournament (issue 23). Matches are not per category: one
@@ -669,7 +670,8 @@ export function matchesList(
   // The links stay in the tournament's own section (its kind).
   const slug: TournamentRef = tournament;
   const today = now.slice(0, 10);
-  const locked = tournamentLock(tournament, role) !== undefined;
+  const locked =
+    tournamentLock(tournament, kindOf(tournament), role) !== undefined;
   const categoryName = (id: string) =>
     categories.find(c => c.id === id)?.name ?? id;
   const ordered = [...matches].sort(byDateAndTime);
@@ -813,8 +815,12 @@ export async function matchesPage(
   }
 
   const query = new URL(options.request.url).searchParams;
-  const lockNotice = tournamentLock(tournament, panel?.role);
-  const note = finishedNote(tournament, panel?.role);
+  const lockNotice = tournamentLock(
+    tournament,
+    kindOf(tournament),
+    panel?.role
+  );
+  const note = finishedNote(tournament, kindOf(tournament), panel?.role);
   const notice = noticeOf(query);
   const now = mendozaNow(options.now);
   const moved = notice ? movedNotes(query, matches, categories, now) : [];

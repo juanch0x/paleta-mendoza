@@ -290,26 +290,32 @@ describe("can act on tournaments", () => {
     );
 
     it("keeps no lock for the admin, only the note, and the lock for anyone else", () => {
-      expect(tournamentLock({ status: "finished" }, "admin")).toBeUndefined();
-      expect(tournamentLock({ status: "finished" }, "operator")).toBe(
+      expect(
+        tournamentLock({ status: "finished" }, "federation", "admin")
+      ).toBeUndefined();
+      expect(
+        tournamentLock({ status: "finished" }, "federation", "operator")
+      ).toBe(PERMISSION_REASONS.finished);
+      expect(tournamentLock({ status: "finished" }, "federation")).toBe(
         PERMISSION_REASONS.finished
       );
-      expect(tournamentLock({ status: "finished" })).toBe(
-        PERMISSION_REASONS.finished
-      );
-      expect(finishedNote({ status: "finished" }, "admin")).toBe(
+      expect(finishedNote({ status: "finished" }, "federation", "admin")).toBe(
         PERMISSION_REASONS.finishedCorrections
       );
-      expect(finishedNote({ status: "finished" }, "operator")).toBeUndefined();
-      expect(finishedNote({ status: "in_progress" }, "admin")).toBeUndefined();
+      expect(
+        finishedNote({ status: "finished" }, "federation", "operator")
+      ).toBeUndefined();
+      expect(
+        finishedNote({ status: "in_progress" }, "federation", "admin")
+      ).toBeUndefined();
     });
 
     it("locks a finished evento for the admin too until its corrections (issue 39)", () => {
+      expect(tournamentLock({ status: "finished" }, "evento", "admin")).toBe(
+        "Este evento terminó. Por ahora no se puede editar."
+      );
       expect(
-        tournamentLock({ status: "finished", kind: "evento" }, "admin")
-      ).toBe("Este evento terminó. Por ahora no se puede editar.");
-      expect(
-        finishedNote({ status: "finished", kind: "evento" }, "admin")
+        finishedNote({ status: "finished" }, "evento", "admin")
       ).toBeUndefined();
       expect(
         can(

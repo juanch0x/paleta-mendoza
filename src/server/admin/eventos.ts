@@ -325,7 +325,7 @@ export type EventoScreen = {
 };
 
 export function eventoScreen(evento: EventoAdminRecord): EventoScreen {
-  const lock = tournamentLock(evento);
+  const lock = tournamentLock(evento, "evento");
   return {
     name: evento.name,
     status: evento.status,

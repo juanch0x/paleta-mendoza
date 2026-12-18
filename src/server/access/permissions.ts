@@ -448,13 +448,14 @@ function fixtureReady(fixture: FixtureFacts | undefined): Permission {
  * scoring and operators), it holds for everyone.
  */
 export function tournamentLock(
-  tournament: Pick<TournamentFacts, "status"> & { kind?: TournamentKind },
+  tournament: Pick<TournamentFacts, "status">,
+  kind: TournamentKind,
   role?: PanelRole
 ): string | undefined {
   if (tournament.status !== "finished") return undefined;
-  return role === "admin" && correctsFinished(tournament.kind)
+  return role === "admin" && correctsFinished(kind)
     ? undefined
-    : forKind(PERMISSION_REASONS.finished, tournament.kind ?? "federation");
+    : forKind(PERMISSION_REASONS.finished, kind);
 }
 
 /**
@@ -462,7 +463,7 @@ export function tournamentLock(
  * Not yet an evento's: its finished edits come with issue 39, so until then
  * a finished evento is locked for everyone.
  */
-function correctsFinished(kind: TournamentKind | undefined): boolean {
+function correctsFinished(kind: TournamentKind): boolean {
   return kind !== "evento";
 }
 
@@ -472,12 +473,13 @@ function correctsFinished(kind: TournamentKind | undefined): boolean {
  * checked again. `undefined` for anyone else, or before it finishes.
  */
 export function finishedNote(
-  tournament: Pick<TournamentFacts, "status"> & { kind?: TournamentKind },
+  tournament: Pick<TournamentFacts, "status">,
+  kind: TournamentKind,
   role: PanelRole | undefined
 ): string | undefined {
   return tournament.status === "finished" &&
     role === "admin" &&
-    correctsFinished(tournament.kind)
+    correctsFinished(kind)
     ? PERMISSION_REASONS.finishedCorrections
     : undefined;
 }
@@ -494,7 +496,7 @@ function correctable(
 ): Permission {
   // Fail closed: an action on a tournament without its facts is refused.
   if (!tournament) return notNow(PERMISSION_REASONS.unknownTournament);
-  const lock = tournamentLock({ status: tournament.status, kind }, role);
+  const lock = tournamentLock(tournament, kind ?? "federation", role);
   return lock ? notNow(lock) : ALLOWED;
 }
 
@@ -508,7 +510,9 @@ function notFinished(
 ): Permission {
   // Fail closed: an action on a tournament without its facts is refused.
   if (!tournament) return notNow(PERMISSION_REASONS.unknownTournament);
-  const lock = tournamentLock(tournament);
+  // Without a role the lock holds for either kind; `can` puts its reason in
+  // the kind's words.
+  const lock = tournamentLock(tournament, "federation");
   if (!lock) return ALLOWED;
   return notNow(reason ? PERMISSION_REASONS[reason] : lock);
 }
