@@ -220,6 +220,67 @@ describe("D1 EventoAdminRepository", () => {
     ]);
   });
 
+  it("refuses to remove a category that has pairs but no matches yet", async () => {
+    await proxy.env.DB.batch([
+      proxy.env.DB.prepare(
+        "INSERT INTO unofficial_categories (id, tournament_id, name, scoring, sort_order) VALUES (12, 1, 'Núcleo C', '{\"bestOf\":1,\"targets\":[21]}', 3)"
+      ),
+      proxy.env.DB.prepare(
+        "INSERT INTO unofficial_pairs (id, tournament_id, category_id, player_1_id, player_2_id) VALUES (3, 1, 12, 1, 3)"
+      ),
+    ]);
+
+    await expect(
+      repository().removeCategory({ slug: "nucleo-2027", categoryId: 12 })
+    ).resolves.toBe("not-removable");
+    expect((await categoriesOf("nucleo-2027"))?.map(c => c.id)).toEqual([
+      10, 11, 12,
+    ]);
+  });
+
+  it("reads an evento with no categories, and refuses to reorder an empty list", async () => {
+    await expect(repository().get("nucleo-2026")).resolves.toMatchObject({
+      categories: [],
+      hasResults: false,
+    });
+    await expect(
+      repository().reorderCategories({
+        slug: "nucleo-2027",
+        expected: [],
+        order: [],
+      })
+    ).resolves.toBe("not-editable");
+    await expect(categoriesOf("nucleo-2027")).resolves.toEqual([
+      { id: 10, name: "Núcleo A", sortOrder: 1 },
+      { id: 11, name: "Núcleo B", sortOrder: 2 },
+    ]);
+  });
+
+  it("lists categories that share a sort_order by id, and a reorder numbers them 1..n", async () => {
+    await proxy.env.DB.prepare(
+      "UPDATE unofficial_categories SET sort_order = 5 WHERE tournament_id = 1"
+    ).run();
+
+    await expect(categoriesOf("nucleo-2027")).resolves.toEqual([
+      { id: 10, name: "Núcleo A", sortOrder: 5 },
+      { id: 11, name: "Núcleo B", sortOrder: 5 },
+    ]);
+    await expect(
+      repository().reorderCategories({
+        slug: "nucleo-2027",
+        expected: [
+          { id: 10, sortOrder: 5 },
+          { id: 11, sortOrder: 5 },
+        ],
+        order: [11, 10],
+      })
+    ).resolves.toBe("reordered");
+    await expect(categoriesOf("nucleo-2027")).resolves.toEqual([
+      { id: 11, name: "Núcleo B", sortOrder: 1 },
+      { id: 10, name: "Núcleo A", sortOrder: 2 },
+    ]);
+  });
+
   it("changes a category's scoring with the shared batch, deleting only that category's results", async () => {
     await expect(
       repository().updateCategoryScoring({

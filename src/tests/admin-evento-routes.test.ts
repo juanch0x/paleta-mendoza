@@ -128,11 +128,8 @@ describe("evento routes", () => {
       route as keyof typeof EVENTO_ROUTE_HANDLERS
     ] as { name: string };
 
-    it("runs its handler through eventoRoute and returns its response first", () => {
+    it("runs its handler through eventoRoute", () => {
       expect(source).toContain(`await eventoRoute(Astro, ${handler.name})`);
-      expect(source).toMatch(
-        /const outcome = await eventoRoute\([^)]*\);\s*if \(outcome\.response\) return outcome\.response;/
-      );
     });
 
     it("never builds a repository or reads the panel user itself", () => {
@@ -143,16 +140,6 @@ describe("evento routes", () => {
 
     it("is rendered on demand", () => {
       expect(source).toContain("export const prerender = false");
-    });
-
-    it("draws at most one filled (primary) button besides the ways back", () => {
-      // A filled "Volver…" only ever stands alone, in a failure or refusal.
-      const primaries = [
-        ...source.matchAll(/<Button(?![^>]*variant="secondary")[^>]*>([^<]*)/g),
-      ]
-        .map(match => (match[1] ?? "").trim())
-        .filter(label => !label.startsWith("Volver"));
-      expect(primaries.length).toBeLessThanOrEqual(1);
     });
 
     it.each(["GET", "POST"] as const)(

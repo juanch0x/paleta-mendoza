@@ -18,6 +18,7 @@ import {
   eventoListPage,
   eventoPage,
   moveEventoCategoryPage,
+  NO_CATEGORIES,
   newEventoCategoryPage,
   newEventoPage,
   removeEventoCategoryPage,
@@ -342,6 +343,35 @@ describe("eventoPage", () => {
       draft: true,
       statusLabel: "Borrador",
     });
+  });
+
+  it("shows an evento without categories: its data, the empty Categorías card and a way to add one", async () => {
+    const { options } = setup([eventoRecord("vacio")]);
+
+    const screen = await screenOf(options, "vacio");
+
+    expect(screen.rows.map(row => row.label)).toEqual([
+      "Nombre",
+      "Club",
+      "Dirección",
+    ]);
+    expect(screen.categories).toEqual([]);
+    expect(screen.categoriesEmpty).toBe(NO_CATEGORIES);
+    expect(screen.addCategory).toEqual({
+      state: "enabled",
+      href: "/admin/eventos/vacio/categorias/nueva",
+    });
+  });
+
+  it("says nothing about an empty card once the evento has a category", async () => {
+    const { options } = setup([
+      eventoRecord("nucleo", { categories: [categoryRecord(1)] }),
+    ]);
+
+    const screen = await screenOf(options, "nucleo");
+
+    expect(screen.categories).toHaveLength(1);
+    expect(screen.categoriesEmpty).toBeUndefined();
   });
 
   it("says why no category can be added once the evento started", async () => {
@@ -706,6 +736,62 @@ describe("renaming, moving and removing categories", () => {
     ]);
   });
 });
+
+describe.each(["in_progress", "finished"] as const)(
+  "an evento %s: its categories stay as they are",
+  status => {
+    const started = () =>
+      setup([
+        eventoRecord("nucleo", {
+          status,
+          categories: [
+            categoryRecord(1, { name: "A" }),
+            categoryRecord(2, { name: "B" }),
+          ],
+        }),
+      ]);
+    const WRITES = ["renameCategory", "reorderCategories", "removeCategory"];
+
+    it.each([
+      [
+        "renames",
+        renameEventoCategoryPage,
+        "/admin/eventos/nucleo/categorias/1/nombre",
+        { name: "Mujeres" },
+      ],
+      [
+        "moves",
+        moveEventoCategoryPage,
+        "/admin/eventos/nucleo/categorias/1/mover",
+        { direccion: "bajar" },
+      ],
+      [
+        "removes",
+        removeEventoCategoryPage,
+        "/admin/eventos/nucleo/categorias/1/quitar",
+        {},
+      ],
+    ] as const)(
+      "refuses when it %s one, writing nothing",
+      async (_, page, path, fields) => {
+        const { db, options } = started();
+        const before = structuredClone(db.rows.get("nucleo"));
+
+        const result = await page(
+          options({
+            request: post(path, fields),
+            slug: "nucleo",
+            categoryId: "1",
+          })
+        );
+
+        expect(result).toMatchObject({ kind: "render", status: 409 });
+        expect(db.calls.filter(call => WRITES.includes(call))).toEqual([]);
+        expect(db.rows.get("nucleo")).toEqual(before);
+      }
+    );
+  }
+);
 
 describe("an operator (issue 38 opens eventos to them)", () => {
   const HANDLERS = [

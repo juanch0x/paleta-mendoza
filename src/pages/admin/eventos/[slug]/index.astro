@@ -125,9 +125,9 @@ const NOTICES: Record<EventoNotice, string> = {
           />
         ))}
         <Fragment slot="after">
-          {result.view.categories.length === 0 && (
+          {result.view.categoriesEmpty && (
             <p class="mt-3 text-xl" data-testid="categories-empty">
-              Todavía no tiene categorías.
+              {result.view.categoriesEmpty}
             </p>
           )}
           {result.view.addCategory.state === "enabled" ? (
