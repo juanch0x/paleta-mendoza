@@ -1,0 +1,134 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import ErrorSummary from "@/components/admin/ErrorSummary.astro";
+import SelectField from "@/components/admin/SelectField.astro";
+import TextField from "@/components/admin/TextField.astro";
+import { SLUG_MAX_LENGTH } from "@/domain/slug";
+import {
+  TOURNAMENT_NAME_MAX_LENGTH,
+  type TournamentField,
+} from "@/domain/tournament-validation";
+import { eventoRoute } from "@/server/admin/evento-route";
+import {
+  EVENTO_FAILURES,
+  EVENTOS_PATH,
+  NEW_EVENTO_PATH,
+  newEventoPage,
+} from "@/server/admin/eventos";
+
+// Creating an evento (issue 36): name, address and club. The address goes
+// on printed QR codes, so it is typed here (or taken from the name) and
+// never changes afterwards. Admin only; rendered on demand behind
+// src/middleware.ts (session, role, and the same-origin rule for POST).
+// Only POST writes, then goes to the new draft's screen.
+export const prerender = false;
+
+const outcome = await eventoRoute(Astro, newEventoPage);
+if (outcome.response) return outcome.response;
+const result = outcome.result;
+if (result.kind !== "render") return new Response(null, { status: 404 });
+Astro.response.status = result.status;
+const { values, errors, clubs, failure } = result.view;
+
+const fieldIds: Partial<Record<TournamentField, string>> = {
+  name: "field-name",
+  slug: "field-slug",
+  clubId: "field-clubId",
+};
+const errorFor = (field: TournamentField) =>
+  errors.find(error => error.field === field)?.message;
+---
+
+<AdminLayout
+  title="Crear un evento"
+  backHref={EVENTOS_PATH}
+  backLabel="Eventos"
+>
+  {
+    failure === "load" ? (
+      <Alert
+        tone="danger"
+        id="load-failure"
+        title="No se pudo cargar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{EVENTO_FAILURES.load}</p>
+        <Button href={NEW_EVENTO_PATH} class="mt-3">
+          Volver a intentar
+        </Button>
+      </Alert>
+    ) : (
+      <>
+        {failure === "save" && (
+          <Alert
+            tone="danger"
+            id="save-failure"
+            title="No se guardó"
+            autofocus
+            class="mt-6"
+          >
+            <p>{EVENTO_FAILURES.save}</p>
+          </Alert>
+        )}
+
+        <p class="mt-4">
+          El evento se crea en borrador: no se ve en el sitio hasta que empiece.
+          Después le agregás las categorías.
+        </p>
+
+        <ErrorSummary
+          errors={errors.map(error => ({
+            fieldId: fieldIds[error.field] ?? "field-name",
+            message: error.message,
+          }))}
+        />
+
+        <form method="post" data-astro-reload novalidate class="mt-2">
+          <TextField
+            name="name"
+            label="Nombre"
+            value={values.name}
+            hint="Como se va a ver en el sitio. Por ejemplo: Núcleo GYE 2027."
+            error={errorFor("name")}
+            required
+            maxlength={TOURNAMENT_NAME_MAX_LENGTH}
+            autocapitalize="sentences"
+          />
+
+          <TextField
+            name="slug"
+            label="Dirección de la página"
+            value={values.slug}
+            hint="Va en los códigos QR y no se puede cambiar después. Usá letras, números y guiones, por ejemplo nucleo-gye-2027. Si la dejás vacía, sale del nombre."
+            error={errorFor("slug")}
+            maxlength={SLUG_MAX_LENGTH}
+            autocapitalize="off"
+            autocomplete="off"
+            spellcheck={false}
+          />
+
+          <SelectField
+            id="field-clubId"
+            name="clubId"
+            label="Club"
+            options={clubs}
+            value={values.clubId}
+            placeholder="Elegí el club"
+            hint="El club donde se juega el evento."
+            error={errorFor("clubId")}
+          />
+
+          <div class="mt-8 flex flex-col gap-3 sm:flex-row">
+            <Button type="submit">Crear evento</Button>
+            <Button variant="secondary" href={EVENTOS_PATH}>
+              Cancelar
+            </Button>
+          </div>
+        </form>
+      </>
+    )
+  }
+</AdminLayout>

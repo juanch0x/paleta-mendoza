@@ -1,0 +1,116 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import ErrorSummary from "@/components/admin/ErrorSummary.astro";
+import TextField from "@/components/admin/TextField.astro";
+import { CATEGORY_NAME_MAX_LENGTH } from "@/domain/evento-categories";
+import { eventoRoute } from "@/server/admin/evento-route";
+import {
+  categoryPath,
+  EVENTO_FAILURES,
+  eventoPath,
+  renameCategoryPath,
+  renameEventoCategoryPage,
+} from "@/server/admin/eventos";
+
+// A category's name (issue 36). Only while the evento is a draft; admin
+// only; rendered on demand behind src/middleware.ts. Only POST writes,
+// then goes back to the category.
+export const prerender = false;
+
+const slug = Astro.params.slug ?? "";
+const id = Number(Astro.params.category ?? "");
+const outcome = await eventoRoute(Astro, renameEventoCategoryPage);
+if (outcome.response) return outcome.response;
+const result = outcome.result;
+Astro.response.status = result.kind === "not-found" ? 404 : result.status;
+
+const view = result.kind === "render" ? result.view : undefined;
+const errors = view && "errors" in view ? view.errors : [];
+const back =
+  view && "category" in view ? categoryPath(slug, id) : eventoPath(slug);
+---
+
+<AdminLayout
+  title={result.kind === "not-found"
+    ? "No encontramos esa categoría"
+    : "Cambiar el nombre"}
+  backHref={back}
+  backLabel="Volver"
+>
+  {
+    !view ? (
+      <p class="mt-6">
+        No encontramos esa categoría. Volvé al evento y elegila desde ahí.
+      </p>
+    ) : !("evento" in view) ? (
+      <Alert
+        tone="danger"
+        id="load-failure"
+        title="No se pudo cargar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{EVENTO_FAILURES.load}</p>
+        <Button href={renameCategoryPath(slug, id)} class="mt-3">
+          Volver a intentar
+        </Button>
+      </Alert>
+    ) : "refused" in view ? (
+      <Alert
+        tone="warning"
+        id="refused"
+        title="No se puede cambiar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{view.refused}</p>
+        <Button href={back} class="mt-3">
+          Volver
+        </Button>
+      </Alert>
+    ) : (
+      <>
+        <p class="mt-4 break-words">Evento: {view.evento.name}</p>
+        {view.failure && (
+          <Alert
+            tone="danger"
+            id="save-failure"
+            title="No se guardó"
+            autofocus
+            class="mt-6"
+          >
+            <p>{EVENTO_FAILURES[view.failure]}</p>
+          </Alert>
+        )}
+
+        <ErrorSummary
+          errors={errors.map(error => ({
+            fieldId: "field-name",
+            message: error.message,
+          }))}
+        />
+
+        <form method="post" data-astro-reload novalidate class="mt-2">
+          <TextField
+            name="name"
+            label="Nombre de la categoría"
+            value={view.values.name}
+            error={errors[0]?.message}
+            required
+            maxlength={CATEGORY_NAME_MAX_LENGTH}
+            autocapitalize="sentences"
+          />
+
+          <div class="mt-8 flex flex-col gap-3 sm:flex-row">
+            <Button type="submit">Guardar nombre</Button>
+            <Button variant="secondary" href={back}>
+              Cancelar
+            </Button>
+          </div>
+        </form>
+      </>
+    )
+  }
+</AdminLayout>

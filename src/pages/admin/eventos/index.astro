@@ -1,0 +1,90 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import StatusBadge from "@/components/admin/tournaments/StatusBadge.astro";
+import { eventoRoute } from "@/server/admin/evento-route";
+import {
+  EVENTO_FAILURES,
+  eventoListPage,
+  eventoPath,
+  EVENTOS_PATH,
+  NEW_EVENTO_PATH,
+  NO_EVENTOS_YET,
+} from "@/server/admin/eventos";
+
+// The Eventos list (issue 36), with the Torneos list's look: the ones in
+// progress and the drafts first. Admin only until issue 38; rendered on
+// demand behind src/middleware.ts. Only reads. "Crear un evento" is the
+// screen's one filled button.
+export const prerender = false;
+
+const outcome = await eventoRoute(Astro, eventoListPage);
+if (outcome.response) return outcome.response;
+const result = outcome.result;
+if (result.kind !== "render") return new Response(null, { status: 404 });
+Astro.response.status = result.status;
+const view = result.view;
+---
+
+<AdminLayout title="Eventos" backHref="/admin" backLabel="Administración">
+  {
+    "failure" in view ? (
+      <Alert
+        tone="danger"
+        id="load-failure"
+        title="No se pudo cargar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{EVENTO_FAILURES.load}</p>
+        <Button href={EVENTOS_PATH} class="mt-3">
+          Volver a intentar
+        </Button>
+      </Alert>
+    ) : (
+      <>
+        <p class="mt-4">
+          Los eventos son los torneos que no son de la federación, como el
+          Núcleo GYE.
+        </p>
+        {view.canCreate && (
+          <Button href={NEW_EVENTO_PATH} class="mt-6 w-full sm:w-auto">
+            <span aria-hidden="true">+</span> Crear un evento
+          </Button>
+        )}
+
+        {view.eventos.length === 0 ? (
+          <p class="mt-6 text-xl" data-testid="eventos-empty">
+            {NO_EVENTOS_YET}
+          </p>
+        ) : (
+          <ul class="mt-6 space-y-3" aria-label="Eventos">
+            {view.eventos.map(evento => (
+              <li class="border-foreground/25 flex flex-col gap-3 rounded-lg border-2 p-4 sm:flex-row sm:items-center">
+                <div class="min-w-0 flex-1">
+                  <p class="text-xl font-semibold break-words">{evento.name}</p>
+                  <p class="text-foreground/75 text-base break-words">
+                    {evento.clubName}
+                  </p>
+                  <StatusBadge
+                    status={evento.status}
+                    label={evento.statusLabel}
+                    class="mt-1"
+                  />
+                </div>
+                <Button
+                  variant="secondary"
+                  href={eventoPath(evento.slug)}
+                  class="w-full sm:w-auto"
+                >
+                  Abrir<span class="sr-only"> {evento.name}</span>
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </>
+    )
+  }
+</AdminLayout>
