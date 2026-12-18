@@ -258,7 +258,7 @@ Owner, 2026-12-18:
 - **Order:** two stages; cutover only after phase 6.
 - **Production steps** (migrations on the production D1, the Núcleo import) are run by the owner after a backup, never by an agent.
 
-Open (2026-12-18, blocks 32 and 33): the Núcleo GYE sheet has Sol Moran in two pairs of Núcleo B (N2A-2, N2B-3) and Lautaro Quiroga in two pairs of Goma (GB-2, GC-1), which the one-pair-per-player-per-category trigger refuses. The owner decides, per case, between a homonym (two players), a sheet typo (the right name) or a fill-in rule for eventos (no trigger on `unofficial_pairs`).
+Resolved (owner, 2026-12-18): in an evento a player may be in several pairs of the same category (Núcleo GYE: Sol Moran in N2A-2 and N2B-3, Lautaro Quiroga in GB-2 and GC-1, all real). `unofficial_pairs` has no one-pair-per-player-per-category trigger. The import takes pairs from the `parejas` tab; the stale `equipo_a`/`equipo_b` columns are ignored.
 
 ## Out of scope for phase 5
 

@@ -34,7 +34,7 @@
 
 **Blocked by:** 32 (and the owner's answer there)
 
-**Status:** needs-info
+**Status:** ready-for-agent
 
 - [ ] The builder is a pure function with tests on the snapshot rows: helper and empty columns ignored, `semi` → `semifinal`, "09-21" → `[[9,21]]`, an invalid result fails, an unknown pair id fails, a `G:`/`P:` side resolves
 - [ ] On a migrated local D1, the import writes 1 evento (`finished`), 3 categories, 19 pairs and 30 matches, and the finish checks pass
@@ -52,7 +52,7 @@
 
 **Notes and constraints:**
 
-- **Blocked on the owner's answer in 32:** Sol Moran is in two pairs of Núcleo B (N2A-2, N2B-3) and Lautaro Quiroga in two pairs of Goma (GB-2, GC-1), which the one-pair-per-player-per-category trigger refuses. If they are homonyms, the decisions file creates a second player for one of them; if a typo, the owner gives the right name; if a fill-in is allowed in eventos, 32 drops the trigger.
+- **Source of truth for pairs (owner, 2026-12-18):** the `parejas` tab. The helper columns `equipo_a`/`equipo_b` in `partidos` are stale for N2A-2, N2B-3 and GC-1 (they name Nicolas Quiroga and Luca Vives) and are ignored. Sol Moran and Lautaro Quiroga each play two pairs of one category; that is allowed in eventos (issue 32).
 - **Counts.** The snapshot holds 30 matches (sheet ids 1 to 30), not 29 as its README first said; the README is corrected.
 - **Production database.** Agents never run remote commands against the D1 databases. The import reads the production `players` only on the owner's run.
 - **PRs** target `feat/d1`; the body starts with "## Why this way" then "## Scenarios covered". Vitest runs with `--exclude '.claude/**'`.
