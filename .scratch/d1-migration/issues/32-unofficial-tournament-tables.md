@@ -38,3 +38,33 @@ Generate with `pnpm db:generate` and review by hand. The expression index (and a
 - **PRs** target `feat/d1`; the body starts with "## Why this way" then "## Scenarios covered". Vitest runs with `--exclude '.claude/**'`.
 
 ## Comments
+
+### 2026-12-18 — Implemented (agent)
+
+- Migrations `0010_create_unofficial_tournaments` (generated, reviewed by hand: five `CREATE TABLE` and their indexes, no rebuild of an existing table, no `CASCADE`, every FK `ON DELETE RESTRICT`) and `0011_unofficial_pairs_unordered_players` (custom, the expression index). No trigger on `unofficial_pairs`.
+- Tests: `src/db/unofficial-tournament-tables.test.ts` on a migrated local D1. `wrangler d1 migrations list DB --local` shows nothing pending.
+- The acceptance list above still names "a player in two pairs of the same evento and category (insert and update)" among the refusals. It follows the owner's 2026-12-18 decision instead: both are pinned as accepted. The phase 5 "Decisions" bullet in `spec.md` still mentions the trigger; the "Resolved" paragraph below it wins.
+- Owner commands (not run by the agent):
+
+    ```sh
+    # 1. Preview first.
+    mkdir -p .wrangler/backups
+    npx wrangler d1 export paleta-mendoza-preview --remote --config wrangler.preview-db.jsonc --output .wrangler/backups/backup-paleta-mendoza-preview-$(date +%Y%m%d-%H%M).sql
+    npx wrangler d1 time-travel info paleta-mendoza-preview --config wrangler.preview-db.jsonc   # write down the bookmark
+    npx wrangler d1 migrations list paleta-mendoza-preview --remote --config wrangler.preview-db.jsonc   # expect 0010_create_unofficial_tournaments and 0011_unofficial_pairs_unordered_players pending
+    npx wrangler d1 migrations apply paleta-mendoza-preview --remote --config wrangler.preview-db.jsonc
+    npx wrangler d1 migrations list paleta-mendoza-preview --remote --config wrangler.preview-db.jsonc   # expect nothing pending
+    npx wrangler d1 execute paleta-mendoza-preview --remote --config wrangler.preview-db.jsonc --command "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'unofficial%' ORDER BY name"   # the five tables
+
+    # 2. Production, before 34 is merged. Off-peak, never on a match day: the export blocks every other request to the database while it runs.
+    npx wrangler d1 export paleta-mendoza --remote --output .wrangler/backups/backup-paleta-mendoza-$(date +%Y%m%d-%H%M).sql
+    npx wrangler d1 time-travel info paleta-mendoza   # write down the bookmark
+    npx wrangler d1 migrations list paleta-mendoza --remote   # expect 0010 and 0011 pending
+    npx wrangler d1 migrations apply paleta-mendoza --remote
+    npx wrangler d1 migrations list paleta-mendoza --remote   # expect nothing pending
+    npx wrangler d1 execute paleta-mendoza --remote --command "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'unofficial%' ORDER BY name"   # the five tables
+    ```
+
+    The five tables: `unofficial_categories`, `unofficial_matches`, `unofficial_pairs`, `unofficial_tournament_operators`, `unofficial_tournaments`.
+
+    Rollback: a code revert with the tables left in place. The migrations only add tables and indexes, and no code reads them yet. Do not `DROP` them by hand: their rows in `d1_migrations` would stay, so a later apply would skip 0010 and 0011. To undo data, restore to the Time Travel bookmark noted above.
