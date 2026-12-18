@@ -147,6 +147,7 @@ function recordingRepositories(stored?: TournamentAdminRecord) {
     facts: record("matches.facts"),
     saveResult: record("matches.saveResult"),
     clearResult: record("matches.clearResult"),
+    finishedState: record("matches.finishedState"),
   };
   const repositories: RouteRepositories = {
     async tournaments() {

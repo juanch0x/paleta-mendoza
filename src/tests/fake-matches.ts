@@ -40,13 +40,29 @@ export function fakeMatches(
     answer?: "conflict" | "not-editable";
     /** Added just before the next write answers, as another user would. */
     meanwhile?: MatchAdminEntry;
-  } = { fails: false };
+    /**
+     * How many writes changed the store: its stamp for a finished
+     * tournament (issue 30). A test bumps it to play a write in between.
+     */
+    writes: number;
+  } = { fails: false, writes: 0 };
+  const stamp = () => `s${state.writes}`;
+  /** A finished tournament's write needs the stamp it was checked against. */
+  const stale = (write: { finishedStamp?: string }) =>
+    write.finishedStamp !== undefined && write.finishedStamp !== stamp();
+  const finishedCall = (write: { finishedStamp?: string }) =>
+    write.finishedStamp === undefined
+      ? ""
+      : ` (finished ${write.finishedStamp})`;
   const guard = (call: string) => {
     calls.push(call);
     if (state.fails) throw new Error("D1_ERROR: network connection lost");
   };
   const forced = () => {
-    if (state.meanwhile) rows.push(state.meanwhile);
+    if (state.meanwhile) {
+      rows.push(state.meanwhile);
+      state.writes++;
+    }
     const answer = state.answer;
     state.answer = undefined;
     state.meanwhile = undefined;
@@ -89,9 +105,10 @@ export function fakeMatches(
       return pairs;
     },
     async create(match) {
-      guard(`create ${match.tournamentSlug}`);
+      guard(`create ${match.tournamentSlug}${finishedCall(match)}`);
       const answer = forced();
       if (answer) return answer;
+      if (stale(match)) return "not-editable";
       if (timeTaken(match.scheduledAt)) return "conflict";
       const id = Math.max(0, ...rows.map(row => row.id)) + 1;
       rows.push({
@@ -110,16 +127,17 @@ export function fakeMatches(
         updatedAt: now(),
       });
       written.push({ id, updatedBy: match.updatedBy });
+      state.writes++;
       return { created: id };
     },
     async update(match) {
       guard(
-        `update ${match.tournamentSlug} ${match.id} at ${match.expectedVersion}`
+        `update ${match.tournamentSlug} ${match.id} at ${match.expectedVersion}${finishedCall(match)}`
       );
       const answer = forced();
       if (answer) return answer;
       const row = rows.find(r => r.id === match.id);
-      if (!row || !holds(row, match)) return "not-editable";
+      if (!row || !holds(row, match) || stale(match)) return "not-editable";
       if (
         row.scheduledAt !== match.scheduledAt &&
         timeTaken(match.scheduledAt, row.id)
@@ -137,17 +155,19 @@ export function fakeMatches(
         updatedAt: now(),
       });
       written.push({ id: row.id, updatedBy: match.updatedBy });
+      state.writes++;
       return "updated";
     },
     async delete(match) {
       guard(
-        `delete ${match.tournamentSlug} ${match.id} at ${match.expectedVersion}`
+        `delete ${match.tournamentSlug} ${match.id} at ${match.expectedVersion}${finishedCall(match)}`
       );
       const index = rows.findIndex(
         r => r.id === match.id && holds(r, match) && r.sets === null
       );
-      if (index < 0) return "not-deletable";
+      if (index < 0 || stale(match)) return "not-deletable";
       rows.splice(index, 1);
+      state.writes++;
       return "deleted";
     },
     async get(slug, id) {
@@ -173,14 +193,36 @@ export function fakeMatches(
         ready: row.sideA !== null && row.sideB !== null,
       }));
     },
+    async finishedState(slug) {
+      guard(`finishedState ${slug}`);
+      return {
+        stamp: stamp(),
+        pairs: pairs.map(pair => ({
+          id: pair.id,
+          categoryId: pair.categoryId,
+        })),
+        matches: rows.map(row => ({
+          id: row.id,
+          categoryId: row.categoryId,
+          stageId: row.stageId,
+          sets: row.sets,
+        })),
+      };
+    },
     async saveResult(result) {
       guard(
-        `saveResult ${result.tournamentSlug} ${result.id} at ${result.expectedVersion}`
+        `saveResult ${result.tournamentSlug} ${result.id} at ${result.expectedVersion}${finishedCall(result)}`
       );
       const answer = forced();
       if (answer) return "not-editable";
       const row = rows.find(r => r.id === result.id);
-      if (!row || !holds(row, result) || !row.sideA || !row.sideB)
+      if (
+        !row ||
+        !holds(row, result) ||
+        !row.sideA ||
+        !row.sideB ||
+        stale(result)
+      )
         return "not-editable";
       Object.assign(row, {
         sets: result.sets.map(([a, b]) => [a, b]),
@@ -189,6 +231,7 @@ export function fakeMatches(
         updatedAt: now(),
       });
       written.push({ id: row.id, updatedBy: result.updatedBy });
+      state.writes++;
       return "saved";
     },
     async clearResult(match) {
@@ -205,6 +248,7 @@ export function fakeMatches(
         updatedAt: now(),
       });
       written.push({ id: row.id, updatedBy: match.updatedBy });
+      state.writes++;
       return "cleared";
     },
   };
