@@ -160,6 +160,20 @@ export function parseParejaMembersCsv(csv: string): ParejaMembers[] {
   });
 }
 
+export type ParejaRow = z.output<typeof parejaRow>;
+
+/**
+ * Every row of the `parejas` tab with its category, zone and two player
+ * names, as the evento import (issue 33) reads them. Pair ids are unique.
+ */
+export function parseParejaRowsCsv(csv: string): ParejaRow[] {
+  const rows = parseCsv(csv, "parejas").map((row, index) =>
+    parseRow(parejaRow, row, "parejas", index + 2)
+  );
+  assertUniqueIds(rows, "parejas");
+  return rows;
+}
+
 /**
  * Structural validation only. A mistyped `sets` cell is not an error here: the
  * resolver flags that single match as an invalid result.
