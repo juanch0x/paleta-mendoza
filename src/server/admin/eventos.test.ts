@@ -922,6 +922,45 @@ describe("an operator (issue 38 opens eventos to them)", () => {
     }
   );
 
+  it("gives an operator a view with no operator ids, club id or admin section", async () => {
+    const { options } = setup([
+      eventoRecord("nucleo", {
+        operatorIds: ["u2", "otro-operador"],
+        categories: [categoryRecord(1, { pairs: 2 })],
+      }),
+    ]);
+
+    const result = await eventoPage(
+      options({
+        panel: operator,
+        request: get("/admin/eventos/nucleo"),
+        slug: "nucleo",
+      })
+    );
+    if (result.kind !== "render" || "failure" in result.view) {
+      throw new Error("expected the evento screen");
+    }
+    const json = JSON.stringify(result.view);
+
+    expect(Object.keys(result.view).sort()).toEqual(
+      [
+        "addCategory",
+        "categories",
+        "matches",
+        "notice",
+        "pairs",
+        "rows",
+        "screen",
+        "settings",
+      ].sort()
+    );
+    expect(json).not.toContain("otro-operador");
+    expect(json).not.toContain('"u2"');
+    expect(json).not.toContain("operatorIds");
+    expect(json).not.toContain("clubId");
+    expect(json).not.toContain("/operadores");
+  });
+
   it.each([
     ["not assigned to them", { operatorIds: ["u9"] }],
     ["finished", { status: "finished" as const, operatorIds: ["u2"] }],

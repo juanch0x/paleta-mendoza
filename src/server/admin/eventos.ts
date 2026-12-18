@@ -377,9 +377,13 @@ export type CategoryRow = {
   detail: string;
 };
 
+/**
+ * What the evento screen draws, built field by field from the evento and
+ * never the record itself: an operator's view (issue 38) carries no
+ * operator ids, no club id and none of the admin's sections.
+ */
 export type EventoView =
   | {
-      evento: EventoAdminRecord;
       screen: EventoScreen;
       /** "Dirección", "Nombre" and "Club", by the refined button rule. */
       rows: EditableRowModel[];
@@ -473,7 +477,6 @@ export async function eventoPage(
     kind: "render",
     status: 200,
     view: {
-      evento,
       screen: eventoScreen(evento),
       settings,
       rows: !settings
