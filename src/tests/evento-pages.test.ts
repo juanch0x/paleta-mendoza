@@ -61,15 +61,15 @@ describe("evento pages", () => {
 });
 
 describe("/eventos and the menu link (issue 35)", () => {
-  it("lists the public eventos on demand, from the evento repository only", async () => {
+  it("is wired on demand to listEventosPage over the evento repository", async () => {
     const page = await source("../pages/eventos/index.astro");
     expect(page).toContain("export const prerender = false;");
-    expect(page).toContain("listPublishedTournaments(await eventoSources())");
+    expect(page).toContain("listEventosPage(await eventoSources())");
     expect(page).not.toContain("tournamentSources");
     expect(page).toContain("trailingSlashRedirect(Astro.url)");
     expect(page).toContain("return failedPage();");
     expect(page).toContain("setPublicCache(Astro.response.headers)");
-    expect(page).toContain("href={`/eventos/${evento.slug}/`}");
+    expect(page).toContain("href={evento.href}");
     expect(page).toContain("Todavía no hay eventos.");
   });
 

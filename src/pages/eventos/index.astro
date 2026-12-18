@@ -4,9 +4,9 @@ import Header from "@/components/Header.astro";
 import Layout from "@/layouts/Layout.astro";
 import { setPublicCache } from "@/server/public/cache";
 import { eventoSources } from "@/server/public/evento-sources";
+import { listEventosPage } from "@/server/public/eventos";
 import { isUnavailable } from "@/server/public/pages";
 import { failedPage } from "@/server/public/responses";
-import { listPublishedTournaments } from "@/server/public/tournaments";
 import { trailingSlashRedirect } from "@/server/public/urls";
 
 // The eventos (unofficial tournaments), rendered on demand from D1 (issue
@@ -18,7 +18,7 @@ export const prerender = false;
 const slashed = trailingSlashRedirect(Astro.url);
 if (slashed) return Astro.redirect(slashed, 301);
 
-const eventos = await listPublishedTournaments(await eventoSources());
+const eventos = await listEventosPage(await eventoSources());
 if (isUnavailable(eventos)) return failedPage();
 setPublicCache(Astro.response.headers);
 ---
@@ -43,7 +43,7 @@ setPublicCache(Astro.response.headers);
             {eventos.map(evento => (
               <li>
                 <a
-                  href={`/eventos/${evento.slug}/`}
+                  href={evento.href}
                   class="border-foreground/25 bg-muted/30 hover:border-accent relative block min-h-44 overflow-hidden rounded-2xl border p-6 transition hover:shadow-md"
                 >
                   <img
@@ -52,9 +52,11 @@ setPublicCache(Astro.response.headers);
                     aria-hidden="true"
                     class="pointer-events-none absolute -right-9 -bottom-12 size-52 object-contain opacity-10 sm:-right-5 sm:-bottom-16 sm:size-60"
                   />
-                  <p class="text-accent relative text-xs font-semibold tracking-[0.18em] uppercase">
-                    {evento.inProgress ? "En curso" : evento.fecha}
-                  </p>
+                  {evento.eyebrow && (
+                    <p class="text-accent relative text-xs font-semibold tracking-[0.18em] uppercase">
+                      {evento.eyebrow}
+                    </p>
+                  )}
                   <div class="relative mt-2 flex min-h-32 flex-col justify-between gap-6 sm:flex-row sm:items-center sm:gap-8">
                     <div>
                       <h2 class="text-2xl font-bold sm:text-3xl">
@@ -63,7 +65,7 @@ setPublicCache(Astro.response.headers);
                       <p class="mt-1">{evento.hostClubName}</p>
                     </div>
                     <span class="text-accent shrink-0 font-semibold whitespace-nowrap">
-                      {evento.inProgress ? "Ver evento →" : "Ver resultados →"}
+                      {evento.action}
                     </span>
                   </div>
                 </a>
