@@ -76,6 +76,7 @@ import type {
   PublishedTournamentRepository,
   MatchAdminRepository,
   MatchGuard,
+  OperatorAssignments,
   PairAdminRepository,
   PairWrite,
   PlayerAdminRepository,
@@ -83,6 +84,7 @@ import type {
   PublicPageReads,
   PublicTournamentRepository,
   TournamentAdminRepository,
+  TournamentListEntry,
   TournamentOutline,
   TournamentSummary,
 } from "./types.js";
@@ -216,6 +218,66 @@ export function createD1ClubAdminRepository(
  * results for the scoring), so a status change or a result loaded between
  * the page's check and the write cannot slip through.
  */
+// The operators of the tournaments of one kind (issue 26 for the
+// federation, issue 38 for eventos), on D1. The same three statements for
+// both kinds, with their table names from `KIND_TABLES`: the operator's
+// list, and the guarded assignment and removal. Tests run each on both
+// kinds (operator-assignments.test.ts).
+
+/** The assignment statements of one kind. */
+export function createD1OperatorAssignments(
+  database: D1Database,
+  kind: TournamentKind
+): OperatorAssignments {
+  const db = drizzle(database);
+  const tables = KIND_TABLES[kind];
+  const notFinishedId = (slug: string) =>
+    sql`(SELECT id FROM ${tables.tournaments} WHERE slug = ${slug} AND status <> 'finished')`;
+
+  return {
+    async listAssignedTo(userId) {
+      // Through the `<operators>_user_id_idx` index, then each tournament
+      // by its primary key: only the operator's own rows are read.
+      return db.all<TournamentListEntry>(sql`
+        SELECT t.slug AS slug, t.name AS name, t.club_id AS "clubId",
+          c.name AS "clubName", t.status AS status
+        FROM ${tables.operators} AS o
+        JOIN ${tables.tournaments} AS t ON t.id = o.tournament_id
+        JOIN clubs AS c ON c.id = t.club_id
+        WHERE o.user_id = ${userId} AND t.status IN ('draft', 'in_progress')
+        ORDER BY t.id DESC`);
+    },
+    async assignOperator({ slug, userId }) {
+      // One guarded statement: the tournament must not be finished, and
+      // the primary key turns a second assignment into nothing written.
+      // (`WHERE true`: SQLite needs a WHERE before an upsert's ON CONFLICT
+      // after a SELECT.) An id that is not a user is refused by the
+      // foreign key: nothing written, said apart so the caller can tell.
+      try {
+        const rows = await db.all(sql`
+          INSERT INTO ${tables.operators} (tournament_id, user_id)
+          SELECT t.id, ${userId} FROM ${notFinishedId(slug)} AS t
+          WHERE true
+          ON CONFLICT (tournament_id, user_id) DO NOTHING
+          RETURNING tournament_id`);
+        return rows.length ? "assigned" : "not-assigned";
+      } catch (error) {
+        // The only constraint this statement can break is the user's
+        // foreign key: the tournament id comes from the SELECT itself.
+        if (isConstraintError(error)) return "unknown-operator";
+        throw error;
+      }
+    },
+    async removeOperator({ slug, userId }) {
+      const rows = await db.all(sql`
+        DELETE FROM ${tables.operators}
+        WHERE tournament_id = ${notFinishedId(slug)} AND user_id = ${userId}
+        RETURNING tournament_id`);
+      return rows.length ? "removed" : "not-removed";
+    },
+  };
+}
+
 export function createD1TournamentAdminRepository(
   database: D1Database
 ): TournamentAdminRepository {
@@ -242,34 +304,15 @@ export function createD1TournamentAdminRepository(
   const operatorIds = sql<string>`(SELECT json_group_array(${tournamentOperators.userId})
     FROM ${tournamentOperators}
     WHERE ${tournamentOperators.tournamentId} = ${tournaments.id})`;
-  const notFinishedId = (slug: string) =>
-    sql`(SELECT id FROM tournaments WHERE slug = ${slug} AND status <> 'finished')`;
 
   return {
+    // The operators (issue 26): the statements both kinds share.
+    ...createD1OperatorAssignments(database, "federation"),
     async list() {
       return db
         .select(entry)
         .from(tournaments)
         .innerJoin(clubs, eq(clubs.id, tournaments.clubId))
-        .orderBy(desc(tournaments.id));
-    },
-    async listAssignedTo(userId) {
-      // Through `tournament_operators_user_id_idx`, then each tournament
-      // by its primary key: only the operator's own rows are read.
-      return db
-        .select(entry)
-        .from(tournamentOperators)
-        .innerJoin(
-          tournaments,
-          eq(tournaments.id, tournamentOperators.tournamentId)
-        )
-        .innerJoin(clubs, eq(clubs.id, tournaments.clubId))
-        .where(
-          and(
-            eq(tournamentOperators.userId, userId),
-            inArray(tournaments.status, ["draft", "in_progress"])
-          )
-        )
         .orderBy(desc(tournaments.id));
     },
     async slugs() {
@@ -300,34 +343,6 @@ export function createD1TournamentAdminRepository(
         hasResults: Boolean(row.hasResults),
         operatorIds: parseOperatorIds(row.operatorIds),
       };
-    },
-    async assignOperator({ slug, userId }) {
-      // One guarded statement: the tournament must not be finished, and
-      // the primary key turns a second assignment into nothing written.
-      // (`WHERE true`: SQLite needs a WHERE before an upsert's ON CONFLICT
-      // after a SELECT.) An id that is not a user is refused by the
-      // foreign key: nothing written, said apart so the caller can tell.
-      try {
-        const rows = await db.all(sql`
-          INSERT INTO tournament_operators (tournament_id, user_id)
-          SELECT t.id, ${userId} FROM ${notFinishedId(slug)} AS t
-          WHERE true
-          ON CONFLICT (tournament_id, user_id) DO NOTHING
-          RETURNING tournament_id`);
-        return rows.length ? "assigned" : "not-assigned";
-      } catch (error) {
-        // The only constraint this statement can break is the user's
-        // foreign key: the tournament id comes from the SELECT itself.
-        if (isConstraintError(error)) return "unknown-operator";
-        throw error;
-      }
-    },
-    async removeOperator({ slug, userId }) {
-      const rows = await db.all(sql`
-        DELETE FROM tournament_operators
-        WHERE tournament_id = ${notFinishedId(slug)} AND user_id = ${userId}
-        RETURNING tournament_id`);
-      return rows.length ? "removed" : "not-removed";
     },
     async create(tournament) {
       // The unique slug decides, so two saves racing for it cannot both win.

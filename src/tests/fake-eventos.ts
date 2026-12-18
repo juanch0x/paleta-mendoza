@@ -8,7 +8,8 @@ import type {
 // every call, can fail like a lost connection, and keeps the real store's
 // guards (name and club while not finished; categories and their scoring
 // only in a draft; exact duplicate names refused; a category with pairs or
-// matches never removed; the scoring change only for the confirmed count).
+// matches never removed; the scoring change only for the confirmed count;
+// operators assigned and removed only while not finished).
 
 /** A category as the admin reads it: one set to 21, empty. */
 export const categoryRecord = (
@@ -77,6 +78,37 @@ export function fakeEventos(initial: EventoAdminRecord[] = []) {
           clubName,
           status,
         }));
+    },
+    async listAssignedTo(userId) {
+      guard("listAssignedTo");
+      return [...rows.values()]
+        .reverse()
+        .filter(
+          row => row.status !== "finished" && row.operatorIds.includes(userId)
+        )
+        .map(({ slug, name, clubId, clubName, status }) => ({
+          slug,
+          name,
+          clubId,
+          clubName,
+          status,
+        }));
+    },
+    async assignOperator({ slug, userId }) {
+      guard("assignOperator");
+      const row = rows.get(slug);
+      if (!row || row.status === "finished") return "not-assigned";
+      if (row.operatorIds.includes(userId)) return "not-assigned";
+      row.operatorIds = [...row.operatorIds, userId];
+      return "assigned";
+    },
+    async removeOperator({ slug, userId }) {
+      guard("removeOperator");
+      const row = rows.get(slug);
+      if (!row || row.status === "finished") return "not-removed";
+      if (!row.operatorIds.includes(userId)) return "not-removed";
+      row.operatorIds = row.operatorIds.filter(id => id !== userId);
+      return "removed";
     },
     async slugs() {
       guard("slugs");

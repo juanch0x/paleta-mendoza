@@ -314,24 +314,18 @@ export type TournamentAdminRecord = TournamentListEntry & {
 };
 
 /**
- * Federation tournaments as the admin creates and edits them, in any
- * status. Tournaments are never deleted here. The edits are guarded in the
- * store itself, so a tournament that changed status (or got a result)
- * between the page's check and the write is not changed.
+ * The operators assigned to the tournaments of one kind (issue 26 for the
+ * federation, issue 38 for eventos): `tournament_operators` or
+ * `unofficial_tournament_operators`, the same statements on both
+ * (`KIND_TABLES`). Every write is one guarded statement.
  */
-export interface TournamentAdminRepository {
-  /** Every tournament, newest first. */
-  list(): Promise<TournamentListEntry[]>;
+export interface OperatorAssignments {
   /**
    * The tournaments an operator is assigned to (`userId` is their
    * `user.id`) that are in `draft` or `in_progress`, newest first: an
-   * operator's Torneos list. Never a finished one.
+   * operator's Torneos or Eventos list. Never a finished one.
    */
   listAssignedTo(userId: string): Promise<TournamentListEntry[]>;
-  /** The slugs of every tournament, any order. */
-  slugs(): Promise<string[]>;
-  /** The tournament with this slug, or `undefined`. */
-  get(slug: string): Promise<TournamentAdminRecord | undefined>;
   /**
    * Assigns the operator `userId` to a tournament that is not finished.
    * `"assigned"` when a row was added; `"not-assigned"` when none was:
@@ -352,6 +346,21 @@ export interface TournamentAdminRepository {
     slug: string;
     userId: string;
   }): Promise<"removed" | "not-removed">;
+}
+
+/**
+ * Federation tournaments as the admin creates and edits them, in any
+ * status. Tournaments are never deleted here. The edits are guarded in the
+ * store itself, so a tournament that changed status (or got a result)
+ * between the page's check and the write is not changed.
+ */
+export interface TournamentAdminRepository extends OperatorAssignments {
+  /** Every tournament, newest first. */
+  list(): Promise<TournamentListEntry[]>;
+  /** The slugs of every tournament, any order. */
+  slugs(): Promise<string[]>;
+  /** The tournament with this slug, or `undefined`. */
+  get(slug: string): Promise<TournamentAdminRecord | undefined>;
   /** Inserts a draft; `"duplicate"` when the slug is already taken. */
   create(tournament: {
     slug: string;
@@ -434,7 +443,7 @@ export type EventoCategoryAdmin = {
 
 /** An evento as the admin's evento screen shows it. */
 export type EventoAdminRecord = TournamentListEntry & {
-  /** The assigned operators' ids (issue 38 assigns them). Any order. */
+  /** The assigned operators' ids (issue 38), read in the same query. Any order. */
   operatorIds: string[];
   /** Whether any of its matches has a result. */
   hasResults: boolean;
@@ -450,7 +459,7 @@ export type EventoAdminRecord = TournamentListEntry & {
  * finished; its categories (the set, their names, order and scoring) only
  * while it is a draft.
  */
-export interface EventoAdminRepository {
+export interface EventoAdminRepository extends OperatorAssignments {
   /** Every evento, newest first. */
   list(): Promise<TournamentListEntry[]>;
   /** The slugs of every evento, any order. */
