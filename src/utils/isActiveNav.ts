@@ -1,15 +1,18 @@
+/** A path without its trailing slash, except the home page `/`. */
+const withoutTrailingSlash = (path: string) =>
+  path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
+
+const firstSegment = (path: string) => path.split("/").find(p => p.trim());
+
 /**
  * Whether a header link is the current section: the same path, or a page
  * under the link's first segment (`/eventos` for `/eventos/<slug>/agenda/`).
- * A trailing slash on the current path is ignored.
+ * Trailing slashes are ignored. The home page `/` is active only on `/`.
  */
 export function isActiveNav(pathname: string, path: string): boolean {
-  const currentPath =
-    pathname.endsWith("/") && pathname !== "/"
-      ? pathname.slice(0, -1)
-      : pathname;
-  const currentPathArray = currentPath.split("/").filter(p => p.trim());
-  const pathArray = path.split("/").filter(p => p.trim());
-
-  return currentPath === path || currentPathArray[0] === pathArray[0];
+  const current = withoutTrailingSlash(pathname);
+  const link = withoutTrailingSlash(path);
+  if (current === link) return true;
+  const section = firstSegment(link);
+  return section !== undefined && firstSegment(current) === section;
 }
