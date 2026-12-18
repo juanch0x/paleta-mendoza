@@ -4,7 +4,7 @@
 
 **Blocked by:** 03, 04
 
-**Status:** needs-triage
+**Status:** wontfix
 
 **Suggested agent:** to be decided after the event
 
@@ -14,3 +14,7 @@
 - [ ] Statistics and player pages are unaffected
 - [ ] With `fuente.tipo === "archivo"`, the event page and agenda render with no network fetch
 - [ ] The build fails if an event is set to `archivo` and its archive is missing
+
+## Comments
+
+- 2026-12-18: Won't fix. Superseded by the D1 migration, phase 5: the event is imported into D1 as a finished evento ([33](../../d1-migration/issues/33-import-nucleo-gye.md)), and `/eventos/nucleo-gye-2026` and its agenda read it from D1 at the same URLs ([34](../../d1-migration/issues/34-event-pages-on-d1.md)), so the printed QR codes keep working with no static archive. The sheet's data is kept in `.scratch/d1-migration/research/nucleo-gye-2026-snapshot/`.

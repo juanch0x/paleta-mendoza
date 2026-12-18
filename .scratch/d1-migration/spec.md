@@ -34,8 +34,10 @@ Each phase ends with the old source and the D1 source producing the same output 
 3. **Legacy tournaments**: `stages`, `tournaments`, `pairs`, `matches`; import the archived tournaments as `finished`, move the tournament pages and stats to D1 on demand, and delete the archive JSON. Broken into issues below.
 4. **Live federation tournament**: one `/admin` panel for the admin and assigned operators, tournaments, pairs and matches in the admin, final results per set, the tournament lifecycle (`draft` → `in_progress` → `finished`, and back to draft), `tournament_operators`, delay and notice, public polling, and the header live dot derived from `in_progress`. Per-point live score is v2. Broken into issues below (20 to 29; 30 follows the phase).
    - Before it, **accounts and login** (issues 18 and 19): Better Auth, the admin login and operator accounts. Issue 26 then assigns operators to tournaments (many-to-many, from the tournament side).
-5. **Unofficial tournaments (Eventos)**: the `unofficial_*` tables, `/eventos` index page, and import of Núcleo GYE.
+5. **Unofficial tournaments (Eventos)**, in two stages. Stage 1 migrates what exists: the `unofficial_*` tables and `unofficial_tournament_operators`, the Núcleo GYE import, the evento pages on D1, the `/eventos` index and one fixed "Eventos" menu link. Stage 2 runs live eventos through the phase 4 code, made to work for both kinds: the evento and its categories, pairs, matches and results, operators, and the lifecycle with delay, notice, polling and finished edits. Broken into issues below (32 to 39).
 6. **Sheets code removal**: delete `csv.ts`, the `sheet` source and `freeze` once everything is imported and passes parity.
+
+**Cutover** (`feat/d1` into `main`, and the domain move) happens only after phase 6, when no Sheets dependency remains (owner, 2026-12-18).
 
 ## Issues for the clubs tramo
 
@@ -219,6 +221,51 @@ Owner, 2026-12-11:
 - A W.O. button or a walkover flag.
 - Caching the tournament endpoint or the live dot before issue 29 measures.
 - Unofficial tournaments (phase 5) and removing the Sheets code and `/torneo` (phase 6).
+
+## Issues for phase 5 (Eventos)
+
+Stage 1, migrate what exists:
+
+32. [32 Unofficial tournament tables](issues/32-unofficial-tournament-tables.md)
+33. [33 Import Núcleo GYE from the snapshot](issues/33-import-nucleo-gye.md)
+34. [34 `/eventos/<slug>` and its agenda read D1](issues/34-event-pages-on-d1.md)
+35. [35 `/eventos` index page and the fixed "Eventos" menu link](issues/35-eventos-index-and-menu-link.md)
+
+Stage 2, live eventos:
+
+36. [36 Create an evento and its categories in the admin](issues/36-eventos-admin.md)
+37. [37 Pairs, matches and results for eventos](issues/37-evento-pairs-matches-results.md)
+38. [38 Operators for eventos](issues/38-evento-operators.md)
+39. [39 Evento lifecycle, delay and notice, polling, and finished edits](issues/39-evento-lifecycle-and-live.md)
+
+Order: stage 1 is 32 → 33 → 34 → 35. Stage 2 is 36 (needs 32) → 37, then 38 and 39 (39 also needs 34). Production steps (the 32 migration and the 33 import) are run by the owner after a backup, never by an agent, and before 34 is merged, as in issues 13 and 14. 32 and 33 wait on one owner answer (below). Cutover waits for phase 6.
+
+## Decisions for phase 5
+
+Owner, 2026-12-18:
+
+- **Separate tables,** as the ADR and the ERD decided:
+  - `unofficial_tournaments`: like `tournaments` minus `scoring`, with `delay_minutes`, `notice` and `notice_updated_at`. No single-in-progress index: several eventos can be `in_progress` at once, and alongside a federation tournament in progress.
+  - `unofficial_categories`: `id`, `tournament_id`, `name`, `scoring` JSON, `sort_order`; `UNIQUE (tournament_id, name)` and `UNIQUE (id, tournament_id)`.
+  - `unofficial_pairs` and `unofficial_matches` mirror `pairs` and `matches`, with composite FKs to the evento's own categories and pairs, the same CHECKs and triggers, and the one-pair-per-player-per-category trigger. They share `players` and `stages`. Every FK is `ON DELETE RESTRICT`.
+  - **No fork of the phase 4 code:** the repositories, handlers and screens work for both kinds through a kind parameter wherever practical. The raw-SQL guards (the lifecycle statements, the issue 30 finished-edit stamp) need the most care.
+- **Scoring per category,** the same JSON shape as `tournaments.scoring`, locked once the evento leaves draft. Result validation reads the match's category scoring. Núcleo GYE's three categories use `{"bestOf":1,"targets":[21]}`.
+- **Players:** every evento player is a row in the shared `players` registry. One with no official category and no federation tournament gets no public profile. The import links a name to an existing player only on an exact match and creates the rest; ambiguous names (accents, spelling, a possible homonym) go to the owner as a list, decided one by one, never linked by guessing. A player may play several categories.
+- **Operators** reuse the Better Auth accounts. `unofficial_tournament_operators` (user × evento, many to many, mirroring `0009`) is assigned from the evento's Operadores screen, with the same permissions as federation operators. It replaces the ADR's email-based `unofficial_operators`.
+- **Lifecycle:** `draft` → `in_progress` → `finished`, with the federation rules. The admin corrects a finished evento with the issue 30 rules.
+- **Live dot:** federation only. An evento never lights it.
+- **URLs:** `/eventos/<slug>` and `/eventos/<slug>/agenda` are unchanged (printed on QR codes). A new `/eventos` lists the evento in progress first, then finished ones newest first. The header gets one fixed "Eventos" link, replacing `enMenu` and `nombreMenu`. Drafts are never public.
+- **Order:** two stages; cutover only after phase 6.
+- **Production steps** (migrations on the production D1, the Núcleo import) are run by the owner after a backup, never by an agent.
+
+Open (2026-12-18, blocks 32 and 33): the Núcleo GYE sheet has Sol Moran in two pairs of Núcleo B (N2A-2, N2B-3) and Lautaro Quiroga in two pairs of Goma (GB-2, GC-1), which the one-pair-per-player-per-category trigger refuses. The owner decides, per case, between a homonym (two players), a sheet typo (the right name) or a fill-in rule for eventos (no trigger on `unofficial_pairs`).
+
+## Out of scope for phase 5
+
+- Eventos in stats, player profiles, annual tables, `/torneos` or the federation sitemap.
+- A live dot for eventos.
+- Importing eventos other than Núcleo GYE.
+- Removing `csv.ts` and the `sheet` loader (phase 6).
 
 ## Out of scope for the clubs tramo
 
