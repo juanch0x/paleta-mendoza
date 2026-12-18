@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buttonState,
   can,
+  finishedNote,
   pairWritesNeedDraft,
   panelRole,
   PERMISSION_REASONS,
@@ -11,6 +12,7 @@ import {
   type PanelSection,
   type PermissionContext,
   type TournamentFacts,
+  tournamentLock,
 } from "./permissions";
 
 const admin = { id: "u1", role: "admin" };
@@ -129,9 +131,13 @@ describe("can act on tournaments", () => {
     }
   );
 
-  it("disables assigning operators to a finished tournament, with the lock", () => {
+  it("disables assigning operators to a finished tournament, with the reason", () => {
     expect(can(admin, { type: "assign-operators" }, facts("finished"))).toEqual(
-      { allowed: false, kind: "not-now", reason: PERMISSION_REASONS.finished }
+      {
+        allowed: false,
+        kind: "not-now",
+        reason: PERMISSION_REASONS.finishedSettings,
+      }
     );
   });
 
@@ -169,12 +175,10 @@ describe("can act on tournaments", () => {
   });
 
   it.each(["add-pair", "edit-pair"] as const)(
-    "disables %s in a finished tournament, with the reason",
+    "lets the admin %s in a finished tournament, to correct it (issue 30)",
     type => {
-      expect(can(admin, { type }, facts("finished"))).toEqual({
-        allowed: false,
-        kind: "not-now",
-        reason: PERMISSION_REASONS.finished,
+      expect(can(admin, { type }, facts("finished", true))).toEqual({
+        allowed: true,
       });
     }
   );
@@ -227,22 +231,77 @@ describe("can act on tournaments", () => {
     });
   });
 
-  it.each(["add-match", "edit-match", "delete-match", "enter-result"] as const)(
-    "disables %s in a finished tournament, with the reason",
-    type => {
+  describe("a finished tournament (issue 30)", () => {
+    const finished = { ...facts("finished", true) };
+
+    it.each(["edit-match", "enter-result"] as const)(
+      "lets the admin %s, to correct it",
+      type => {
+        expect(can(admin, { type }, finished)).toEqual({ allowed: true });
+      }
+    );
+
+    it("lets the admin delete a match only while it has no result", () => {
       expect(
         can(
           admin,
-          { type },
-          { ...facts("finished"), match: { hasResult: false } }
+          { type: "delete-match" },
+          { ...finished, match: { hasResult: false } }
+        )
+      ).toEqual({ allowed: true });
+      expect(
+        can(
+          admin,
+          { type: "delete-match" },
+          { ...finished, match: { hasResult: true } }
         )
       ).toEqual({
         allowed: false,
         kind: "not-now",
-        reason: PERMISSION_REASONS.finished,
+        reason: PERMISSION_REASONS.matchHasResult,
       });
-    }
-  );
+    });
+
+    it("disables adding a match: a new match has no result", () => {
+      expect(can(admin, { type: "add-match" }, finished)).toEqual({
+        allowed: false,
+        kind: "not-now",
+        reason: PERMISSION_REASONS.finishedNoNewMatch,
+      });
+    });
+
+    it("disables clearing a result, which would fail the finish checks", () => {
+      expect(can(admin, { type: "clear-result" }, finished)).toEqual({
+        allowed: false,
+        kind: "not-now",
+        reason: PERMISSION_REASONS.finishedKeepsResult,
+      });
+    });
+
+    it.each(["draft", "in_progress"] as const)(
+      "lets the admin clear a result in %s",
+      status => {
+        expect(
+          can(admin, { type: "clear-result" }, facts(status, true))
+        ).toEqual({ allowed: true });
+      }
+    );
+
+    it("keeps no lock for the admin, only the note, and the lock for anyone else", () => {
+      expect(tournamentLock({ status: "finished" }, "admin")).toBeUndefined();
+      expect(tournamentLock({ status: "finished" }, "operator")).toBe(
+        PERMISSION_REASONS.finished
+      );
+      expect(tournamentLock({ status: "finished" })).toBe(
+        PERMISSION_REASONS.finished
+      );
+      expect(finishedNote({ status: "finished" }, "admin")).toBe(
+        PERMISSION_REASONS.finishedCorrections
+      );
+      expect(finishedNote({ status: "finished" }, "operator")).toBeUndefined();
+      expect(finishedNote({ status: "in_progress" }, "admin")).toBeUndefined();
+    });
+  });
 
   it.each([false, true])(
     "lets the admin change the scoring of a draft (results: %s; the page warns that they go)",
@@ -260,7 +319,8 @@ describe("can act on tournaments", () => {
   it.each([
     ["in_progress", false, PERMISSION_REASONS.scoringNotDraft],
     ["in_progress", true, PERMISSION_REASONS.scoringNotDraft],
-    ["finished", false, PERMISSION_REASONS.finished],
+    ["finished", false, PERMISSION_REASONS.finishedSettings],
+    ["finished", true, PERMISSION_REASONS.finishedSettings],
   ] as const)(
     "disables a scoring change in %s (results: %s), with the reason",
     (status, hasResults, reason) => {
@@ -274,13 +334,13 @@ describe("can act on tournaments", () => {
     }
   );
 
-  it("disables editing a finished tournament, with the reason", () => {
+  it("disables editing a finished tournament's name and club, with the reason", () => {
     expect(
       can(admin, { type: "edit-tournament-details" }, facts("finished"))
     ).toEqual({
       allowed: false,
       kind: "not-now",
-      reason: PERMISSION_REASONS.finished,
+      reason: PERMISSION_REASONS.finishedSettings,
     });
   });
 
@@ -421,6 +481,10 @@ describe("an operator's tournament actions, by status and assignment (issue 26)"
       { draft: ALLOWED, in_progress: ALLOWED, finished: FINISHED },
     ],
     [
+      "clear-result",
+      { draft: ALLOWED, in_progress: ALLOWED, finished: FINISHED },
+    ],
+    [
       "edit-delay-and-notice",
       {
         draft: notNow(PERMISSION_REASONS.notInProgress),
@@ -478,6 +542,7 @@ describe("an operator's tournament actions, by status and assignment (issue 26)"
     "edit-match",
     "delete-match",
     "enter-result",
+    "clear-result",
     "edit-delay-and-notice",
   ] as const satisfies readonly PanelAction["type"][];
 

@@ -45,7 +45,8 @@ export type { TournamentStatus };
  * and edit a tournament's pairs (issue 22). `add-match`, `edit-match` and
  * `delete-match` create, edit and delete a tournament's matches (issue
  * 23); `delete-match` also needs `context.match`. `enter-result` loads,
- * corrects and clears a match's result (issue 24). `start-tournament`,
+ * and corrects a match's result, `clear-result` clears it (issue 24; a
+ * finished tournament keeps its results, issue 30). `start-tournament`,
  * `finish-tournament` and `return-tournament-to-draft` move a tournament
  * through its lifecycle (issue 25); starting also needs `context.fixture`.
  * Every action on one tournament needs `context.tournament`.
@@ -70,6 +71,7 @@ export type TournamentAction =
   | { type: "edit-match" }
   | { type: "delete-match" }
   | { type: "enter-result" }
+  | { type: "clear-result" }
   | LifecycleAction;
 
 /** The status changes of a tournament (issue 25): admin only, always. */
@@ -157,6 +159,14 @@ export const PERMISSION_REASONS = {
   unknownMatch: "No pudimos leer el estado del partido.",
   matchHasResult: "Ya tiene resultado: un partido con resultado no se borra.",
   pairsInProgress: "Las parejas no se cambian con el torneo en juego",
+  finishedSettings:
+    "Este torneo terminó: el nombre, el club, la puntuación y los operadores ya no se cambian.",
+  finishedCorrections:
+    "Podés corregir parejas, partidos y resultados. Antes de guardar, cada cambio se revisa de nuevo: si deja un partido sin resultado o una categoría sin final, no se guarda.",
+  finishedNoNewMatch:
+    "En un torneo terminado no se agregan partidos: un partido nuevo no tiene resultado.",
+  finishedKeepsResult:
+    "En un torneo terminado el resultado no se borra. Si está mal, cargá el correcto y guardalo.",
 } as const;
 
 const ALLOWED: Permission = { allowed: true };
@@ -232,38 +242,55 @@ export function can(
     // The admin's own actions, whatever the tournament.
     case "create-tournament":
       return tournamentAdminOnly(role);
+    // Never once finished, not even as a correction (issue 30): a new
+    // scoring would wipe the results.
     case "edit-tournament-details":
     case "assign-operators":
       return firstRefusal([
         () => tournamentAdminOnly(role),
-        () => notFinished(context.tournament),
+        () => notFinished(context.tournament, "finishedSettings"),
       ]);
     case "edit-tournament-scoring":
       return firstRefusal([
         () => tournamentAdminOnly(role),
-        () => notFinished(context.tournament),
+        () => notFinished(context.tournament, "finishedSettings"),
         () => scoringChangeable(context.tournament),
       ]);
-    // The pairs: the admin in any status but finished (issue 30 edits
-    // finished ones), an assigned operator only in draft.
+    // The pairs: the admin in any status, a finished tournament included
+    // (issue 30: a correction), an assigned operator only in draft.
     case "add-pair":
     case "edit-pair":
       return firstRefusal([
         scope,
-        () => notFinished(context.tournament),
+        () => correctable(role, context.tournament),
         () => pairsEditable(role, context.tournament),
       ]);
     // The matches (issue 23) and their results (issue 24), in draft and in
-    // progress, for the admin and the assigned operators.
-    case "add-match":
+    // progress, for the admin and the assigned operators; the admin also
+    // corrects a finished tournament's (issue 30).
     case "edit-match":
     case "enter-result":
-      return firstRefusal([scope, () => notFinished(context.tournament)]);
+      return firstRefusal([scope, () => correctable(role, context.tournament)]);
+    // A finished tournament takes no new match: it would have no result.
+    case "add-match":
+      return firstRefusal([
+        scope,
+        () => correctable(role, context.tournament),
+        () => notFinished(context.tournament, "finishedNoNewMatch"),
+      ]);
+    // A finished tournament keeps every result: clearing one would fail
+    // the finish checks.
+    case "clear-result":
+      return firstRefusal([
+        scope,
+        () => correctable(role, context.tournament),
+        () => notFinished(context.tournament, "finishedKeepsResult"),
+      ]);
     // A match with a result is never deleted, by anyone, in any status.
     case "delete-match":
       return firstRefusal([
         scope,
-        () => notFinished(context.tournament),
+        () => correctable(role, context.tournament),
         () => withoutResult(context.match),
       ]);
     // The delay and the notice (issue 27): only while in progress.
@@ -380,22 +407,61 @@ function fixtureReady(fixture: FixtureFacts | undefined): Permission {
  * A limit on the whole tournament, which no edit gets past, with its
  * reason; `undefined` when there is none. A screen shows it once, at the
  * top, instead of one disabled button per row (the button rule). Today only
- * a finished tournament (issue 30 adds editing it).
+ * a finished tournament. On the pairs, matches and results screens, the
+ * admin's `role` lifts it: they correct a finished tournament (issue 30),
+ * and see {@link finishedNote} instead. Without a role (the name, club,
+ * scoring and operators), it holds for everyone.
  */
 export function tournamentLock(
-  tournament: Pick<TournamentFacts, "status">
+  tournament: Pick<TournamentFacts, "status">,
+  role?: PanelRole
 ): string | undefined {
-  return tournament.status === "finished"
-    ? PERMISSION_REASONS.finished
+  if (tournament.status !== "finished") return undefined;
+  return role === "admin" ? undefined : PERMISSION_REASONS.finished;
+}
+
+/**
+ * The note at the top of a finished tournament's screens for the admin,
+ * who may correct it (issue 30): it is finished, and every change is
+ * checked again. `undefined` for anyone else, or before it finishes.
+ */
+export function finishedNote(
+  tournament: Pick<TournamentFacts, "status">,
+  role: PanelRole | undefined
+): string | undefined {
+  return tournament.status === "finished" && role === "admin"
+    ? PERMISSION_REASONS.finishedCorrections
     : undefined;
 }
 
-/** No edit applies to a tournament with a lock (`tournamentLock`). */
-function notFinished(tournament: TournamentFacts | undefined): Permission {
+/**
+ * What the admin corrects in a finished tournament (issue 30): its pairs,
+ * matches and results. Anyone else is held by the lock; an operator never
+ * gets this far (`inScope` refuses a finished tournament first).
+ */
+function correctable(
+  role: PanelRole,
+  tournament: TournamentFacts | undefined
+): Permission {
+  // Fail closed: an action on a tournament without its facts is refused.
+  if (!tournament) return notNow(PERMISSION_REASONS.unknownTournament);
+  const lock = tournamentLock(tournament, role);
+  return lock ? notNow(lock) : ALLOWED;
+}
+
+/**
+ * No edit applies to a tournament with a lock (`tournamentLock`), with
+ * `reason` instead of the lock's own when given.
+ */
+function notFinished(
+  tournament: TournamentFacts | undefined,
+  reason?: keyof typeof PERMISSION_REASONS
+): Permission {
   // Fail closed: an action on a tournament without its facts is refused.
   if (!tournament) return notNow(PERMISSION_REASONS.unknownTournament);
   const lock = tournamentLock(tournament);
-  return lock ? notNow(lock) : ALLOWED;
+  if (!lock) return ALLOWED;
+  return notNow(reason ? PERMISSION_REASONS[reason] : lock);
 }
 
 /**

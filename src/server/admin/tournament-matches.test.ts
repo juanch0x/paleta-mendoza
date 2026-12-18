@@ -717,14 +717,17 @@ describe("matchesPage", () => {
     expect(pairs.calls).toEqual(["categories"]);
   });
 
-  it("shows a finished tournament's lock once at the top", async () => {
+  it("shows the admin a finished tournament's note once at the top, with no lock (issue 30)", async () => {
     const { options } = setup(FIXTURE, tournament({ status: "finished" }));
 
     const result = await matchesPage(options(get("/admin/torneos/t/partidos")));
 
     if (result.kind !== "render" || "failure" in result.view)
       throw new Error("expected the list");
-    expect(result.view.lockNotice).toBe(PERMISSION_REASONS.finished);
+    expect(result.view.lockNotice).toBeUndefined();
+    expect(result.view.finishedNote).toBe(
+      PERMISSION_REASONS.finishedCorrections
+    );
   });
 
   it("answers 503 with a way to retry when the matches cannot be read", async () => {
@@ -1350,7 +1353,7 @@ describe("newMatchPage", () => {
     expect(result).toMatchObject({
       kind: "render",
       status: 409,
-      view: { refused: PERMISSION_REASONS.finished },
+      view: { refused: PERMISSION_REASONS.finishedNoNewMatch },
     });
     expect(store.calls).toEqual([]);
   });
@@ -1933,7 +1936,7 @@ describe("deleteMatchPage", () => {
     expect(MATCH_FAILURES.notDeleted).toContain("No se borró");
   });
 
-  it("refuses any match of a finished tournament", async () => {
+  it("refuses deleting a match of a finished tournament that would still fail the finish checks", async () => {
     const { store, options } = setup(
       FIXTURE,
       tournament({ status: "finished" })
@@ -1946,7 +1949,7 @@ describe("deleteMatchPage", () => {
     expect(result).toMatchObject({
       kind: "render",
       status: 409,
-      view: { refused: PERMISSION_REASONS.finished },
+      view: { finishProblems: expect.arrayContaining([expect.any(String)]) },
     });
     expect(writes(store.calls)).toEqual([]);
   });

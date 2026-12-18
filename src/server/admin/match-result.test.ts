@@ -9,7 +9,6 @@ import type {
 } from "../../data/repositories/types";
 import { fakeMatches, storedMatch } from "../../tests/fake-matches";
 import { fakePairs } from "../../tests/fake-pairs";
-import { PERMISSION_REASONS } from "../access/permissions";
 import {
   FRAGMENT_HEADER,
   FRAGMENT_VALUE,
@@ -273,15 +272,16 @@ describe("matchResultPage", () => {
       expect(writes(store.calls)).toEqual([]);
     });
 
-    it("is refused in a finished tournament, and to an operator not assigned after reading only the tournament", async () => {
-      const finished = setup(FIXTURE, tournament({ status: "finished" }));
-      expect(
-        await matchResultPage(finished.options(get(PATH), "1"))
-      ).toMatchObject({
-        kind: "render",
-        status: 409,
-        view: { refused: PERMISSION_REASONS.finished },
+    it("is refused to an assigned operator once finished, and to one not assigned, after reading only the tournament", async () => {
+      const finished = setup(
+        FIXTURE,
+        tournament({ status: "finished", operatorIds: ["u2"] }),
+        operator
+      );
+      expect(await matchResultPage(finished.options(get(PATH), "1"))).toEqual({
+        kind: "forbidden",
       });
+      expect(finished.reads).toEqual(["tournament t"]);
       expect(finished.store.calls).toEqual([]);
 
       const asOperator = setup(
@@ -1335,22 +1335,23 @@ describe("matchResultPage", () => {
         expect(writes(store.calls)).toEqual([]);
       });
 
-      it("refuses the retry when the tournament was finished in between", async () => {
-        const record = tournament();
-        const { store, options } = setup(FIXTURE, record);
+      // An operator's: the admin may still correct a finished tournament
+      // (issue 30, finished-tournament.test.ts).
+      it("refuses an operator's retry when the tournament was finished in between", async () => {
+        const record = tournament({ operatorIds: ["u2"] });
+        const { store, options } = setup(FIXTURE, record, operator);
         await matchResultPage(options(twelveEight(), "1"));
         record.status = "finished";
 
         const again = await matchResultPage(options(twelveEight(), "1"));
 
-        expect(again).toMatchObject({ kind: "render", status: 409 });
-        expect(again).toMatchObject({ view: { refused: expect.any(String) } });
+        expect(again).toEqual({ kind: "forbidden" });
         expect(writes(store.calls)).toEqual(["saveResult t 1 at 1"]);
       });
 
-      it("refuses, instead of calling it done, a save the store refused after the tournament was finished", async () => {
-        const record = tournament();
-        const { store, options } = setup(FIXTURE, record);
+      it("refuses, instead of calling it done, an operator's save the store refused after the tournament was finished", async () => {
+        const record = tournament({ operatorIds: ["u2"] });
+        const { store, options } = setup(FIXTURE, record, operator);
         const repository = store.repository;
         const save = repository.saveResult.bind(repository);
         repository.saveResult = async result => {
@@ -1362,11 +1363,7 @@ describe("matchResultPage", () => {
 
         const result = await matchResultPage(options(twelveEight(), "1"));
 
-        expect(result).toMatchObject({
-          kind: "render",
-          status: 409,
-          view: { refused: expect.any(String) },
-        });
+        expect(result).toEqual({ kind: "forbidden" });
       });
 
       it("refuses clearing an already cleared match once the tournament is finished", async () => {

@@ -528,10 +528,22 @@ function expected(action: string, who: Who, status: Status): Answer {
   }
   if (status !== "finished") return "through";
   if (action === "assign operators") return "redirect";
-  // Deleting reads the match first (whether it has a result decides the
-  // reason), so here it reaches the store; with a real store it is a 409
-  // ("refuses any match of a finished tournament", tournament-matches).
-  if (action === "delete a match") return "through";
+  // A finished tournament (issue 30): the admin corrects its pairs,
+  // matches and results, each save checked again past this point
+  // (finished-tournament.test.ts). Deleting a match and clearing a result
+  // read the match first (its result decides the answer), so they reach
+  // the store here too; a new match, the name and the club are refused.
+  if (
+    [
+      "create a pair",
+      "edit a pair",
+      "edit a match",
+      "delete a match",
+      "save a result",
+      "clear a result",
+    ].includes(action)
+  )
+    return "through";
   return "409";
 }
 

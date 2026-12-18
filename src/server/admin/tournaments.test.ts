@@ -461,7 +461,7 @@ describe("tournamentPage", () => {
     }
   );
 
-  it("shows a finished tournament with one notice at the top and no Editar", async () => {
+  it("shows the admin a finished tournament with its note at the top, and its settings locked (issue 30)", async () => {
     const { options } = setup([record("viejo", { status: "finished" })]);
 
     const result = await tournamentPage(
@@ -473,14 +473,17 @@ describe("tournamentPage", () => {
     expect(result.view.screen).toMatchObject({
       statusLabel: "Terminado",
       draft: false,
-      lockNotice: "Este torneo terminó. Por ahora no se puede editar.",
+      finishedNote:
+        "Podés corregir parejas, partidos y resultados. Antes de guardar, cada cambio se revisa de nuevo: si deja un partido sin resultado o una categoría sin final, no se guarda.",
     });
-    // The categories stay visible: their pages show the pairs, read only.
+    expect(result.view.screen.lockNotice).toBeUndefined();
+    // The categories lead to their pairs, to correct them.
     expect(result.view.categories).toHaveLength(4);
-    // The configuration stays open, read only: the same notice, no Editar.
+    // The configuration stays open, read only: its own lock, no Editar.
+    // The scoring never changes once finished: it would wipe the results.
     const settings = await settingsOf(options, "viejo");
     expect(settings.lockNotice).toBe(
-      "Este torneo terminó. Por ahora no se puede editar."
+      "Este torneo terminó: el nombre, el club, la puntuación y los operadores ya no se cambian."
     );
     expect(settings.rows.map(row => row.edit)).toEqual([
       { kind: "none" },
@@ -624,7 +627,7 @@ describe("editTournamentDetailsPage", () => {
       expect(result).toMatchObject({
         kind: "render",
         status: 409,
-        view: { refused: PERMISSION_REASONS.finished },
+        view: { refused: PERMISSION_REASONS.finishedSettings },
       });
       expect(writesIn(db.calls)).toEqual([]);
     }
@@ -713,7 +716,12 @@ describe("editTournamentScoringPage", () => {
       { status: "in_progress" },
       PERMISSION_REASONS.scoringNotDraft,
     ],
-    ["finished", { status: "finished" }, PERMISSION_REASONS.finished],
+    ["finished", { status: "finished" }, PERMISSION_REASONS.finishedSettings],
+    [
+      "finished with results",
+      { status: "finished", hasResults: true },
+      PERMISSION_REASONS.finishedSettings,
+    ],
   ] as const)(
     "refuses a direct POST for a tournament %s, writing nothing",
     async (_, overrides, reason) => {

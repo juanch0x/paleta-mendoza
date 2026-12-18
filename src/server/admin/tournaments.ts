@@ -35,6 +35,8 @@ import {
   type PanelAction,
   type PanelRole,
   type Permission,
+  finishedNote,
+  PERMISSION_REASONS,
   tournamentLock,
 } from "../access/permissions";
 import type { SignedInUser } from "../auth/session";
@@ -433,6 +435,11 @@ export type TournamentScreen = {
   draft: boolean;
   /** A limit on the whole tournament, shown once at the top. */
   lockNotice?: string;
+  /**
+   * For the admin, once it finished (issue 30): it is finished, and every
+   * correction is checked again. Shown once at the top, instead of a lock.
+   */
+  finishedNote?: string;
 };
 
 export type TournamentView =
@@ -535,11 +542,16 @@ function actionsFor(
   };
 }
 
-/** The tournament screen's header. Pure. */
+/**
+ * The tournament screen's header, for a user of panel role `role` (the
+ * admin sees a finished tournament's note, anyone else its lock). Pure.
+ */
 export function tournamentScreen(
-  tournament: TournamentAdminRecord
+  tournament: TournamentAdminRecord,
+  role?: PanelRole
 ): TournamentScreen {
-  const lockNotice = tournamentLock(tournament);
+  const lockNotice = tournamentLock(tournament, role);
+  const note = finishedNote(tournament, role);
   return {
     name: tournament.name,
     status: tournament.status,
@@ -547,8 +559,20 @@ export function tournamentScreen(
     publicPath: publicTournamentPath(tournament.slug),
     draft: tournament.status === "draft",
     ...(lockNotice && { lockNotice }),
+    ...(note && { finishedNote: note }),
   };
 }
+
+/**
+ * The lock of a tournament's settings (name, club, scoring, operators):
+ * once finished, for good, corrections included (issue 30).
+ */
+export const settingsLock = (
+  tournament: Pick<TournamentAdminRecord, "status">
+): string | undefined =>
+  tournament.status === "finished"
+    ? PERMISSION_REASONS.finishedSettings
+    : undefined;
 
 /**
  * The editable rows of the configuration screen, by the refined button
@@ -705,7 +729,7 @@ export async function tournamentPage(
     status: 200,
     view: {
       tournament,
-      screen: tournamentScreen(tournament),
+      screen: tournamentScreen(tournament, panel?.role),
       categories: categoriesSummary(tournament.slug, categories, counts),
       matches: matchesSummary(tournament.slug, matchCounts),
       ...(live && { liveStatus: live }),

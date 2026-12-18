@@ -22,10 +22,13 @@ import type {
 } from "../../data/repositories/types";
 import {
   buttonState,
+  finishedNote,
   pairWritesNeedDraft,
   tournamentLock,
   type ButtonState,
+  type PanelRole,
 } from "../access/permissions";
+import { checkFinishedChange } from "./finished-edit";
 import { RESERVED_TOURNAMENT_SECTIONS } from "../../domain/tournament-validation";
 import { rowEdit, type EditableRowModel, type RowEdit } from "./editable-row";
 import {
@@ -47,9 +50,10 @@ import {
 // is a pure function of src/domain/pair-validation.ts, shared with a future
 // bulk loader; the store repeats the rules as its last guard, and a store
 // refusal is shown as the same plain message, never as a raw error. Pairs
-// are never deleted here. The admin edits pairs in any status but
-// finished; an assigned operator only in a draft (issue 26), which the
-// store checks again in the write (`onlyInDraft`).
+// are never deleted here. The admin edits pairs in any status, a finished
+// tournament as a correction that must keep passing the finish checks
+// (issue 30, ./finished-edit.ts); an assigned operator only in a draft
+// (issue 26), which the store checks again in the write (`onlyInDraft`).
 
 /** Whether this user's pair write must still find the tournament in draft. */
 const onlyInDraft = (options: TournamentPageOptions) =>
@@ -145,15 +149,17 @@ const byZone = (a: string | null, b: string | null) =>
 
 /**
  * A category's pairs, by zone (zones in order, no zone last) and by name
- * within a zone, each a row with its registry names. Pure.
+ * within a zone, each a row with its registry names, for a user of panel
+ * role `role` (a finished tournament is locked but for the admin). Pure.
  */
 export function categoryPairs(
   tournament: Pick<TournamentAdminRecord, "slug" | "status">,
   categoryId: string,
   pairs: readonly PairAdminEntry[],
-  actions: PairActions
+  actions: PairActions,
+  role?: PanelRole
 ): CategoryPairs {
-  const finished = tournamentLock(tournament) !== undefined;
+  const finished = tournamentLock(tournament, role) !== undefined;
   // A limit on every pair at once (the tournament finished, or an
   // operator's pairs while it is in progress) is one notice on the page,
   // never a disabled "Editar" on each row (the button rule).
@@ -203,6 +209,8 @@ export type TournamentCategoryView =
       category: { id: string; name: string };
       /** A limit on the whole tournament, shown once at the top. */
       lockNotice?: string;
+      /** For the admin, once it finished: corrections are checked again. */
+      finishedNote?: string;
       /**
        * A limit on every pair but not on the tournament: an operator's
        * pairs while it is in progress (issue 26), shown once at the top.
@@ -255,12 +263,19 @@ export async function tournamentCategoryPage(
   const category = categories.find(c => c.id === categoryId)!;
 
   const actions = pairActionsFor(panel, tournament);
-  const section = categoryPairs(tournament, category.id, pairs, actions);
+  const section = categoryPairs(
+    tournament,
+    category.id,
+    pairs,
+    actions,
+    panel?.role
+  );
   const notice =
     CATEGORY_NOTICES[
       new URL(options.request.url).searchParams.get("pareja") ?? ""
     ];
-  const lockNotice = tournamentLock(tournament);
+  const lockNotice = tournamentLock(tournament, panel?.role);
+  const note = finishedNote(tournament, panel?.role);
   const pairsLock =
     !lockNotice && actions.edit.state === "disabled"
       ? actions.edit.reason
@@ -272,6 +287,7 @@ export async function tournamentCategoryPage(
       tournament,
       category: { id: category.id, name: category.name },
       ...(lockNotice && { lockNotice }),
+      ...(note && { finishedNote: note }),
       ...(pairsLock && { pairsLock }),
       pairs: section,
       ...(notice && { notice }),
@@ -343,6 +359,11 @@ export type PairPageView =
        * page shows `warning` and asks to confirm `count` before writing.
        */
       confirmResults?: { count: number; warning: string };
+      /**
+       * A correction to a finished tournament that would fail the finish
+       * checks (issue 30): nothing was written; what would be wrong.
+       */
+      finishProblems?: string[];
     }
   | { tournament: TournamentAdminRecord; refused: string }
   | { failure: "load" };
@@ -530,7 +551,8 @@ export async function newPairPage(
   const render = (
     status: number,
     errors: PairFieldError[],
-    failure?: keyof typeof PAIR_FAILURES
+    failure?: keyof typeof PAIR_FAILURES,
+    finishProblems?: string[]
   ): PageResult<PairPageView> => ({
     kind: "render",
     status,
@@ -545,6 +567,7 @@ export async function newPairPage(
       values,
       errors,
       failure,
+      ...(finishProblems && { finishProblems }),
     },
   });
   if (!post) return render(200, []);
@@ -552,12 +575,22 @@ export async function newPairPage(
   const check = checkPair(values, stateOf(data));
   if (!check.ok) return render(422, check.errors);
 
+  const finished = await checkFinishedChange(options, tournament, {
+    kind: "add-pair",
+    categoryId: check.value.categoryId,
+  });
+  if (!finished.ok)
+    return "failure" in finished
+      ? render(503, [], "save")
+      : render(409, [], undefined, finished.problems);
+
   let outcome: "created" | "conflict" | "not-editable";
   try {
     outcome = await options.pairs.create({
       tournamentSlug: tournament.slug,
       ...check.value,
       ...(onlyInDraft(options) && { onlyInDraft: true }),
+      ...finished.write,
     });
   } catch (error) {
     logFailure(log, "add pair", error);
@@ -611,13 +644,15 @@ export async function editPairPage(
     status: number,
     errors: PairFieldError[],
     failure?: keyof typeof PAIR_FAILURES,
-    confirmCount?: number
+    confirmCount?: number,
+    finishProblems?: string[]
   ): PageResult<PairPageView> => ({
     kind: "render",
     status,
     view: {
       step: "form",
       mode: "edit",
+      ...(finishProblems && { finishProblems }),
       ...(confirmCount !== undefined && {
         confirmResults: {
           count: confirmCount,
@@ -658,6 +693,16 @@ export async function editPairPage(
   if (toConfirm !== undefined) return render(409, [], undefined, toConfirm);
   const changesPlayers = playersChange(current, check.value);
 
+  const finished = await checkFinishedChange(options, tournament, {
+    kind: "edit-pair",
+    id: pair.id,
+    categoryId: check.value.categoryId,
+  });
+  if (!finished.ok)
+    return "failure" in finished
+      ? render(503, [], "save")
+      : render(409, [], undefined, undefined, finished.problems);
+
   let outcome: "updated" | "conflict" | "not-editable";
   try {
     outcome = await options.pairs.update({
@@ -667,6 +712,7 @@ export async function editPairPage(
       // The write holds while the count the user saw (or 0) still holds.
       ...(changesPlayers && { expectedResults: pair.resultCount }),
       ...(onlyInDraft(options) && { onlyInDraft: true }),
+      ...finished.write,
     });
   } catch (error) {
     logFailure(log, "edit pair", error);

@@ -1,10 +1,10 @@
-import { tournamentLock } from "../access/permissions";
 import type { EditableRowModel } from "./editable-row";
 import { backwardActions, type LifecycleButton } from "./tournament-lifecycle";
 import {
   loadTournament,
   operatorsRow,
   permissionFor,
+  settingsLock,
   tournamentPath,
   tournamentSettingsRows,
   type OperatorsRow,
@@ -58,7 +58,7 @@ export async function tournamentSettingsPage(
   const loaded = await loadTournament(options, "configuration (loading)");
   if (!loaded.found) return loaded.answer;
   const tournament = loaded.found;
-  const lockNotice = tournamentLock(tournament);
+  const lockNotice = settingsLock(tournament);
   const operators = operatorsRow(panel, tournament);
 
   return {
