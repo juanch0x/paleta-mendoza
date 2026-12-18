@@ -84,6 +84,14 @@ export const TOURNAMENT_MESSAGES = {
  */
 export const RESERVED_EVENTO_SLUGS: readonly string[] = ["nuevo"];
 
+/**
+ * Whether `slug` is the segment of a fixed admin page under
+ * /admin/eventos/, which no evento may take: checked by the admin form
+ * ({@link validateNewEvento}) and by the evento import (issue 33).
+ */
+export const isReservedEventoSlug = (slug: string): boolean =>
+  RESERVED_EVENTO_SLUGS.includes(slug);
+
 /** The messages of an evento's typed address (its slug). */
 export const EVENTO_SLUG_MESSAGES = {
   slugWithoutLetters:
@@ -207,8 +215,7 @@ export function validateNewEvento(
     // Without a name nor an address, the name's error says it all.
     if (!typed && nameMessages.length) return [];
     if (!slug) return [EVENTO_SLUG_MESSAGES.slugWithoutLetters];
-    if (RESERVED_EVENTO_SLUGS.includes(slug))
-      return [EVENTO_SLUG_MESSAGES.slugReserved];
+    if (isReservedEventoSlug(slug)) return [EVENTO_SLUG_MESSAGES.slugReserved];
     if (context.existingSlugs.includes(slug))
       return [EVENTO_SLUG_MESSAGES.slugTaken];
     return [];
