@@ -218,6 +218,15 @@ export type OperatorDirectory = {
 };
 
 /**
+ * What {@link permissionFor} reads of a tournament (either kind): its
+ * status, results and operators, and its kind for the wording.
+ */
+export type TournamentFactsRecord = Pick<
+  TournamentAdminRecord,
+  "status" | "hasResults" | "operatorIds" | "kind"
+>;
+
+/**
  * Whether the panel user may do `action`; no user is never allowed. An
  * action on one match passes the match's facts too. The one place the
  * tournament's facts are built for `can`: a new fact is added here only.
@@ -225,7 +234,7 @@ export type OperatorDirectory = {
 export function permissionFor(
   panel: Panel | undefined,
   action: PanelAction,
-  tournament?: TournamentAdminRecord,
+  tournament?: TournamentFactsRecord,
   match?: MatchFacts,
   fixture?: FixtureFacts
 ): Permission {
@@ -643,7 +652,7 @@ export function operatorsCountLabel(count: number): string {
 /** The "Operadores" row for the panel user, or `undefined` for an operator. */
 export function operatorsRow(
   panel: Panel | undefined,
-  tournament: TournamentAdminRecord
+  tournament: TournamentFactsRecord & { slug: string }
 ): OperatorsRow | undefined {
   const permission = permissionFor(
     panel,
@@ -654,7 +663,7 @@ export function operatorsRow(
   return {
     countLabel: operatorsCountLabel(new Set(tournament.operatorIds).size),
     ...(permission.allowed && {
-      href: tournamentOperatorsPath(tournament.slug),
+      href: tournamentOperatorsPath(tournament),
     }),
   };
 }
@@ -666,7 +675,7 @@ export function operatorsRow(
  * query) or could not be read (503, with a way to retry).
  */
 export async function loadTournament(
-  options: PlayPageOptions,
+  options: Pick<PlayPageOptions, "panel" | "slug" | "tournaments" | "log">,
   action: string
 ): Promise<
   | { found: TournamentAdminRecord }

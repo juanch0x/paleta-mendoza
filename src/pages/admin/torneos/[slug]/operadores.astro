@@ -1,35 +1,17 @@
 ---
-import AdminLayout from "@/components/admin/AdminLayout.astro";
-import Alert from "@/components/admin/Alert.astro";
-import Button from "@/components/admin/Button.astro";
-import ListSection from "@/components/admin/ListSection.astro";
-import SelectField from "@/components/admin/SelectField.astro";
-import { OPERATORS_PATH } from "@/server/admin/operators";
-import {
-  OPERATOR_ACTIONS,
-  OPERATOR_FIELDS,
-  OPERATOR_NOTICES,
-  OPERATORS_FAILURE,
-  tournamentOperatorsPage,
-  tournamentOperatorsPath,
-} from "@/server/admin/tournament-operators";
+import OperatorsScreen from "@/components/admin/tournaments/OperatorsScreen.astro";
+import { tournamentOperatorsPage } from "@/server/admin/tournament-operators";
 import { tournamentRoute } from "@/server/admin/tournament-route";
 import { tournamentSettingsPath } from "@/server/admin/tournament-settings";
-import {
-  TOURNAMENT_FAILURES,
-  TOURNAMENTS_PATH,
-} from "@/server/admin/tournaments";
+import { TOURNAMENTS_PATH } from "@/server/admin/tournaments";
 
 // A tournament's operators (issue 26), on their own screen: the
 // configuration screen's "Operadores" row links here, and the back link
-// goes there. "Asignados": each one by name with
-// "Quitar"; "Asignar otro": the active operators not yet assigned, in a
-// select; then where to create or reactivate an account. Plain forms that
-// post here (no JavaScript); the handler asks the permission helper first
-// (only the admin, never an operator: 403), writes on POST and comes back
-// here with a notice. Rendered on demand behind src/middleware.ts. The
-// heading says "Operadores"; the tab says "Operadores del torneo", apart
-// from the accounts list (/admin/operadores).
+// goes there. The screen itself is shared with the eventos (issue 38):
+// src/components/admin/tournaments/OperatorsScreen.astro. The handler asks
+// the permission helper first (only the admin, never an operator: 403),
+// writes on POST and comes back here with a notice. Rendered on demand
+// behind src/middleware.ts.
 export const prerender = false;
 
 const slug = Astro.params.slug ?? "";
@@ -37,162 +19,14 @@ const outcome = await tournamentRoute(Astro, tournamentOperatorsPage);
 if (outcome.response) return outcome.response;
 const result = outcome.result;
 Astro.response.status = result.kind === "not-found" ? 404 : result.status;
-
-const view =
-  result.kind === "render" && !("failure" in result.view)
-    ? result.view
-    : undefined;
-const notice = view?.notice && OPERATOR_NOTICES[view.notice];
-const lists =
-  view && !("failure" in view.operators) ? view.operators : undefined;
 ---
 
-<AdminLayout
-  title="Operadores del torneo"
-  backHref={result.kind === "not-found"
-    ? TOURNAMENTS_PATH
-    : tournamentSettingsPath(slug)}
-  backLabel={result.kind === "not-found" ? "Torneos" : "Configuración"}
->
-  <h1 slot="heading" class="text-3xl font-semibold">Operadores</h1>
-  {
-    result.kind === "not-found" ? (
-      <p class="mt-6">
-        No encontramos ese torneo. Volvé a la lista y elegilo desde ahí.
-      </p>
-    ) : !view ? (
-      <Alert
-        tone="danger"
-        id="load-failure"
-        title="No se pudo cargar"
-        autofocus
-        class="mt-6"
-      >
-        <p>{TOURNAMENT_FAILURES.load}</p>
-        <Button href={tournamentOperatorsPath(slug)} class="mt-3">
-          Volver a intentar
-        </Button>
-      </Alert>
-    ) : (
-      <>
-        <p class="text-foreground/75 mt-1 text-base">
-          Pueden cargar parejas, partidos y resultados de este torneo.
-        </p>
-
-        {notice && (
-          <Alert
-            tone={notice.tone}
-            title={notice.title}
-            autofocus={notice.tone !== "success"}
-            id="aviso"
-            class="mt-6"
-          />
-        )}
-
-        {!lists ? (
-          <Alert
-            tone="danger"
-            id="operators-failure"
-            class="mt-6"
-            title="No se pudo cargar"
-          >
-            <p>{OPERATORS_FAILURE}</p>
-            <Button href={tournamentOperatorsPath(slug)} class="mt-3">
-              Volver a intentar
-            </Button>
-          </Alert>
-        ) : (
-          <>
-            {lists.assigned.length === 0 ? (
-              <ListSection id="asignados" title="Asignados" list={false}>
-                <Fragment slot="after">
-                  <p class="text-foreground/75 mt-3 text-base">
-                    Todavía no hay operadores asignados a este torneo.
-                  </p>
-                </Fragment>
-              </ListSection>
-            ) : (
-              <ListSection id="asignados" title="Asignados">
-                {lists.assigned.map(operator => (
-                  <li class="flex flex-wrap items-center gap-3 py-2 pr-2 pl-4">
-                    <span class="min-w-0 flex-1 text-xl font-semibold break-words">
-                      {operator.name}
-                      {!operator.active && (
-                        <span class="text-foreground/75 block text-base font-normal">
-                          Desactivado: no puede ingresar.
-                        </span>
-                      )}
-                    </span>
-                    <form method="post" action={lists.action}>
-                      <input
-                        type="hidden"
-                        name={OPERATOR_FIELDS.action}
-                        value={OPERATOR_ACTIONS.remove}
-                      />
-                      <input
-                        type="hidden"
-                        name={OPERATOR_FIELDS.operator}
-                        value={operator.id}
-                      />
-                      <button
-                        type="submit"
-                        aria-label={`Quitar a ${operator.name}`}
-                        class="border-foreground/40 hover:bg-muted inline-flex min-h-11 items-center rounded-lg border-2 px-4 text-lg"
-                      >
-                        Quitar
-                      </button>
-                    </form>
-                  </li>
-                ))}
-              </ListSection>
-            )}
-
-            {lists.choices.length === 0 ? (
-              <div class="bg-muted mt-8 rounded-lg px-4 py-3">
-                <p class="text-base font-semibold">
-                  No hay más operadores para asignar.
-                </p>
-                <a
-                  href={OPERATORS_PATH}
-                  class="text-accent inline-flex min-h-11 items-center text-lg font-semibold underline underline-offset-4"
-                >
-                  Crear o activar una cuenta de operador
-                </a>
-              </div>
-            ) : (
-              <>
-                <ListSection id="asignar" title="Asignar otro" list={false}>
-                  <form slot="after" method="post" action={lists.action}>
-                    <input
-                      type="hidden"
-                      name={OPERATOR_FIELDS.action}
-                      value={OPERATOR_ACTIONS.assign}
-                    />
-                    <SelectField
-                      id="operador"
-                      name={OPERATOR_FIELDS.operator}
-                      label="Operador"
-                      placeholder="Elegí un operador"
-                      options={lists.choices}
-                    />
-                    <Button class="mt-4 w-full sm:w-auto">Asignar</Button>
-                  </form>
-                </ListSection>
-
-                <div class="bg-muted mt-8 rounded-lg px-4 py-3">
-                  <p class="text-base font-semibold">¿No está en la lista?</p>
-                  <a
-                    href={OPERATORS_PATH}
-                    class="text-accent inline-flex min-h-11 items-center text-lg font-semibold underline underline-offset-4"
-                  >
-                    Crear o activar una cuenta de operador
-                  </a>
-                </div>
-              </>
-            )}
-          </>
-        )}
-      </>
-    )
-  }
-</AdminLayout>
+<OperatorsScreen
+  kind="federation"
+  slug={slug}
+  result={result}
+  backHref={tournamentSettingsPath(slug)}
+  backLabel="Configuración"
+  listHref={TOURNAMENTS_PATH}
+  listLabel="Torneos"
+/>
