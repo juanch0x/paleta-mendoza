@@ -13,6 +13,7 @@ import {
 import type { TournamentStatus } from "@/data/csv";
 import { loadTournamentStatus } from "@/data/tournament-status";
 import type { Participante, PartidoResuelto } from "@/domain/types";
+import type { LiveStatus } from "@/domain/live-status";
 import { FEDERATION_SCORING_RULE, type ScoringRule } from "@/domain/parse-sets";
 import { estimateTournamentTime } from "@/utils/tournament-time";
 import TournamentStatusNotice from "./TournamentStatusNotice";
@@ -28,6 +29,10 @@ type Props = {
   scoringRule?: ScoringRule;
   /** Header identity and links; defaults to the federation tournament. */
   identity?: TournamentViewIdentity;
+  /** Already loaded (an evento from D1, issue 34): no Sheets fetch. */
+  initialTournament?: ActiveTournament;
+  /** The delay and notice of a D1 tournament in progress. */
+  live?: LiveStatus;
 };
 
 type TournamentState =
@@ -174,11 +179,19 @@ export default function TournamentAgenda({
   statusUrl,
   scoringRule = FEDERATION_SCORING_RULE,
   identity,
+  initialTournament,
+  live,
 }: Props) {
   const today = useMemo(() => localDate(new Date()), []);
   const [selectedDate, setSelectedDate] = useState(today);
   const [tournamentStatus, setTournamentStatus] = useState<TournamentStatus>();
   const [state, setState] = useState<TournamentState>(() => {
+    if (initialTournament)
+      return {
+        status: "ready",
+        tournament: initialTournament,
+        updatedAt: new Date(),
+      };
     if (parejasUrl && partidosUrl) {
       const cached = getCachedActiveTournament({ parejasUrl, partidosUrl });
       if (cached)
@@ -193,7 +206,7 @@ export default function TournamentAgenda({
   });
 
   useEffect(() => {
-    if (!parejasUrl || !partidosUrl) return;
+    if (initialTournament || !parejasUrl || !partidosUrl) return;
     const source = { parejasUrl, partidosUrl };
     const cached = getCachedActiveTournament(source);
     if (cached?.isFresh && !wasPageReloaded()) return;
@@ -213,7 +226,7 @@ export default function TournamentAgenda({
     return () => {
       cancelled = true;
     };
-  }, [parejasUrl, partidosUrl, scoringRule]);
+  }, [initialTournament, parejasUrl, partidosUrl, scoringRule]);
 
   useEffect(() => {
     if (!statusUrl) return;
@@ -245,6 +258,8 @@ export default function TournamentAgenda({
     [selectedDate, state]
   );
   const visibleTournamentStatus = tournamentStatus;
+  const delayMinutes =
+    live?.delayMinutes ?? visibleTournamentStatus?.delayMinutes;
 
   if (state.status === "missing-source")
     return (
@@ -266,7 +281,7 @@ export default function TournamentAgenda({
   return (
     <>
       <TournamentViewHeader activeView="agenda" identity={identity} />
-      <TournamentStatusNotice status={visibleTournamentStatus} />
+      <TournamentStatusNotice status={visibleTournamentStatus} live={live} />
       <section
         className="border-border bg-muted/25 mt-8 rounded-2xl border p-5 sm:p-6"
         aria-labelledby="agenda-title"
@@ -335,7 +350,7 @@ export default function TournamentAgenda({
                 <AgendaMatchCard
                   key={partido.id}
                   partido={partido}
-                  delayMinutes={visibleTournamentStatus?.delayMinutes}
+                  delayMinutes={delayMinutes}
                 />
               ))}
             </div>

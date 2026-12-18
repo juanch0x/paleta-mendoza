@@ -13,6 +13,7 @@ import {
 import type { TournamentStatus } from "@/data/csv";
 import { loadTournamentStatus } from "@/data/tournament-status";
 import { buildStandings, type StandingRow } from "@/domain/standings";
+import type { LiveStatus } from "@/domain/live-status";
 import { FEDERATION_SCORING_RULE, type ScoringRule } from "@/domain/parse-sets";
 import type { Pareja, Participante, PartidoResuelto } from "@/domain/types";
 import { estimateTournamentTime } from "@/utils/tournament-time";
@@ -32,6 +33,11 @@ type Props = {
   /** Header identity and links; defaults to the federation tournament. */
   identity?: TournamentViewIdentity;
   initialTournament?: ActiveTournament;
+  /**
+   * The delay and notice of a D1 tournament in progress, shown under the
+   * header (an evento page, issue 34).
+   */
+  live?: LiveStatus;
   showHeader?: boolean;
   showSearch?: boolean;
 };
@@ -387,6 +393,7 @@ export default function ActiveTournament({
   categoryOrder,
   identity,
   initialTournament,
+  live,
   showHeader = true,
   showSearch = true,
 }: Props) {
@@ -471,6 +478,8 @@ export default function ActiveTournament({
 
   const tournament = state.status === "ready" ? state.tournament : undefined;
   const visibleTournamentStatus = tournamentStatus;
+  const delayMinutes =
+    live?.delayMinutes ?? visibleTournamentStatus?.delayMinutes;
   const matchesForSearch = useMemo(() => {
     const query = normalizeSearch(searchQuery.trim());
     if (!tournament || !query) return [];
@@ -531,7 +540,7 @@ export default function ActiveTournament({
         </>
       )}
 
-      <TournamentStatusNotice status={visibleTournamentStatus} />
+      <TournamentStatusNotice status={visibleTournamentStatus} live={live} />
 
       {showSearch && (
         <section
@@ -573,7 +582,7 @@ export default function ActiveTournament({
                     <MatchCard
                       key={partido.id}
                       partido={partido}
-                      delayMinutes={visibleTournamentStatus?.delayMinutes}
+                      delayMinutes={delayMinutes}
                     />
                   ))}
                 </div>
@@ -596,7 +605,7 @@ export default function ActiveTournament({
           partidos={state.tournament.partidos.filter(
             partido => partido.categoria === categoria
           )}
-          delayMinutes={visibleTournamentStatus?.delayMinutes}
+          delayMinutes={delayMinutes}
         />
       ))}
     </>

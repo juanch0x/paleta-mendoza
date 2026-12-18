@@ -1,46 +1,53 @@
 ---
-import type { GetStaticPaths } from "astro";
-
 import Footer from "@/components/Footer.astro";
 import Header from "@/components/Header.astro";
-import TournamentAgenda from "@/components/tournament/TournamentAgenda";
-import { clubs } from "@/data/clubs";
-import { events, type EventConfig } from "@/data/events";
+import TournamentFromEndpoint from "@/components/tournament/TournamentFromEndpoint";
 import Layout from "@/layouts/Layout.astro";
+import { eventoDataPath } from "@/data/tournament-data";
+import { setPublicCache } from "@/server/public/cache";
+import { eventoSources } from "@/server/public/evento-sources";
+import { failedPage, notFoundPage } from "@/server/public/responses";
+import { resolveTournamentShell } from "@/server/public/tournaments";
+import { trailingSlashRedirect } from "@/server/public/urls";
 
-export const getStaticPaths = (() =>
-  events.map(event => ({
-    params: { slug: event.slug },
-    props: { event },
-  }))) satisfies GetStaticPaths;
+// The agenda of an evento, rendered on demand from D1 (issue 34) as a light
+// shell, like /eventos/<slug>: its island fetches /api/eventos/<slug>.json.
+// A draft or an unknown slug answers 404.
+export const prerender = false;
 
-const { event } = Astro.props as { event: EventConfig };
-const sheet = event.fuente.tipo === "sheet" ? event.fuente : undefined;
+const slashed = trailingSlashRedirect(Astro.url);
+if (slashed) return Astro.redirect(slashed, 301);
+
+const page = await resolveTournamentShell(
+  await eventoSources(),
+  Astro.params.slug
+);
+if (page.kind === "not-found") return notFoundPage();
+if (page.kind === "unavailable") return failedPage();
+const { summary } = page;
+setPublicCache(Astro.response.headers, summary.inProgress);
 const identity = {
   eyebrow: "Torneo",
-  name: event.nombre,
-  hostClubName: clubs[event.club].name,
-  clubId: event.club,
-  generalHref: `/eventos/${event.slug}/`,
-  agendaHref: `/eventos/${event.slug}/agenda/`,
+  name: summary.nombre,
+  hostClubName: summary.hostClubName,
+  clubId: summary.clubId,
+  generalHref: `/eventos/${summary.slug}/`,
+  agendaHref: `/eventos/${summary.slug}/agenda/`,
 };
 ---
 
 <Layout
-  title={`Agenda · ${event.nombre}`}
-  description={`Partidos de ${event.nombre} organizados por día.`}
+  title={`Agenda · ${summary.nombre}`}
+  description={`Partidos de ${summary.nombre} organizados por día.`}
 >
   <Header />
   <main id="main-content">
     <section class="pt-8 pb-12 sm:pt-12 sm:pb-16">
-      <h1 class="sr-only">Agenda de {event.nombre}</h1>
-      <TournamentAgenda
-        client:only="react"
-        parejasUrl={sheet?.parejasUrl}
-        partidosUrl={sheet?.partidosUrl}
-        statusUrl={sheet?.estadoUrl}
-        scoringRule={event.puntuacion}
-        identity={identity}
+      <h1 class="sr-only">Agenda de {summary.nombre}</h1>
+      <TournamentFromEndpoint
+        client:load
+        src={eventoDataPath(summary.slug)}
+        evento={{ view: "agenda", identity }}
       />
     </section>
   </main>

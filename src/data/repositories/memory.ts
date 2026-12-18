@@ -1,15 +1,33 @@
+import type { ClubId } from "../clubs.js";
 import { annualTableEntries } from "../../domain/annual-table.js";
-import { tournamentDate } from "../../domain/archived-tournament.js";
+import {
+  editionOf,
+  tournamentDate,
+  tournamentDisplayDate,
+  tournamentScope,
+  type ArchivedPareja,
+} from "../../domain/archived-tournament.js";
 import { categorySlug } from "../../domain/categories.js";
 import { buildPeriodViews } from "../../domain/period-filters.js";
 import type { Player } from "../../domain/player.js";
 import { playerPairRecords } from "../../domain/player-record.js";
 import { publicPlayersAmong } from "../../domain/public-profile.js";
+import { NO_LIVE_STATUS, type LiveStatus } from "../../domain/live-status.js";
+import { resultUnderScoring } from "../../domain/resolver.js";
+import type { TournamentStatus } from "../../domain/tournament-admin.js";
+import {
+  scoringRuleOf,
+  type TournamentScoring,
+} from "../../domain/tournament-scoring.js";
+import type { PartidoResuelto } from "../../domain/types.js";
 import type {
   ArchiveRecord,
   Category,
+  EventoRecord,
   PublicPageReads,
+  PublishedEventoRepository,
   TournamentOutline,
+  TournamentSummary,
 } from "./types.js";
 
 /** The outline of `record`: its name, edition and first match date. */
@@ -99,6 +117,109 @@ export function createInMemoryPublicReads({
         played,
         categories: [...categories],
       };
+    },
+  };
+}
+
+/**
+ * An evento as stored, in memory: its club, status, categories in display
+ * order with their scoring, pairs, and matches with their stored results.
+ */
+export type StoredEvento = {
+  slug: string;
+  nombre: string;
+  club: { id: ClubId; name: string; logoPath: string };
+  status: TournamentStatus;
+  liveStatus?: LiveStatus;
+  categorias: readonly { nombre: string; scoring: TournamentScoring }[];
+  parejas: readonly ArchivedPareja[];
+  partidos: readonly PartidoResuelto[];
+};
+
+/**
+ * The public eventos over data held in memory: the reference the D1 adapter
+ * is tested against (contract tests). Drafts are never returned; each
+ * match's stored result is read under its category's scoring.
+ */
+export function createInMemoryEventoRepository(
+  eventos: readonly StoredEvento[]
+): PublishedEventoRepository {
+  // The same statuses as the D1 query: never a draft.
+  const published = () =>
+    eventos.filter(
+      evento => evento.status === "finished" || evento.status === "in_progress"
+    );
+  const summaryOf = (evento: StoredEvento): TournamentSummary => ({
+    slug: evento.slug,
+    nombre: evento.nombre,
+    fecha: tournamentDisplayDate(evento),
+    edition: editionOf(evento.nombre),
+    hostClubName: evento.club.name,
+    clubId: evento.club.id,
+    clubLogo: evento.club.logoPath,
+    inProgress: evento.status === "in_progress",
+  });
+  const recordOf = (evento: StoredEvento): EventoRecord => {
+    const ruleOf = new Map(
+      evento.categorias.map(c => [c.nombre, scoringRuleOf(c.scoring)])
+    );
+    const partidos = evento.partidos.map(partido => {
+      const rule = ruleOf.get(partido.categoria);
+      if (!rule) return { ...partido };
+      const { sets, resultadoInvalido } = resultUnderScoring(
+        partido.sets,
+        rule
+      );
+      return {
+        ...partido,
+        sets,
+        ...(resultadoInvalido && { resultadoInvalido }),
+      };
+    });
+    return {
+      slug: evento.slug,
+      nombre: evento.nombre,
+      fecha: tournamentDisplayDate({ partidos }),
+      edition: editionOf(evento.nombre),
+      hostClubName: evento.club.name,
+      clubId: evento.club.id,
+      clubLogo: evento.club.logoPath,
+      alcance: tournamentScope({ partidos }),
+      parejas: evento.parejas.map(pareja => ({ ...pareja })),
+      partidos,
+      categorias: evento.categorias.map(c => ({
+        nombre: c.nombre,
+        puntuacion: scoringRuleOf(c.scoring),
+      })),
+      ...(evento.status === "in_progress" && {
+        inProgress: true,
+        liveStatus: evento.liveStatus ?? { ...NO_LIVE_STATUS },
+      }),
+    };
+  };
+
+  return {
+    async summaries() {
+      return published()
+        .map(evento => ({
+          summary: summaryOf(evento),
+          date: tournamentDate(evento),
+        }))
+        .sort(
+          (a, b) =>
+            Number(b.summary.inProgress) - Number(a.summary.inProgress) ||
+            (b.date ?? "").localeCompare(a.date ?? "") ||
+            a.summary.slug.localeCompare(b.summary.slug)
+        )
+        .map(({ summary }) => summary);
+    },
+    async summary(slug) {
+      const evento = published().find(e => e.slug === slug);
+      return evento && summaryOf(evento);
+    },
+    async get(slug) {
+      const evento = published().find(e => e.slug === slug);
+      return evento && recordOf(evento);
     },
   };
 }
