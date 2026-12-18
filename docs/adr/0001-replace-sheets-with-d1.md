@@ -65,10 +65,11 @@ Federation:
 
 Unofficial:
 
-- `unofficial_tournaments`: same as `tournaments`, without `scoring`.
-- `unofficial_categories`: `id`, `tournament_id`, `name`, `scoring` JSON, `sort_order`. Each event defines its own categories (Núcleo A, Goma B, Mujeres), each with its own scoring.
-- `unofficial_pairs` and `unofficial_matches` mirror the federation tables. A composite FK (`category_id`, `tournament_id`) points to `unofficial_categories`.
-- `unofficial_operators`: `email` PK, with no expiry. They cover any unofficial tournament in progress.
+- `unofficial_tournaments`: same as `tournaments`, without `scoring`. It has no single-in-progress index: several eventos can be `in_progress` at once, and alongside a federation tournament in progress (owner, 2026-12-18).
+- `unofficial_categories`: `id`, `tournament_id`, `name`, `scoring` JSON, `sort_order`, with `UNIQUE (tournament_id, name)` and `UNIQUE (id, tournament_id)`. Each event defines its own categories (Núcleo A, Goma B, Mujeres), each with its own scoring, in the same shape as `tournaments.scoring` and locked once the event leaves `draft`. Result validation reads the match's category scoring. (Confirmed unchanged, owner, 2026-12-18.)
+- `unofficial_pairs` and `unofficial_matches` mirror the federation tables, with the same CHECKs and triggers. A composite FK (`category_id`, `tournament_id`) points to `unofficial_categories`, and the match sides point to `unofficial_pairs` of the same event and category.
+- `unofficial_tournament_operators`: `tournament_id`, `user_id`, composite PK, many to many between events and Better Auth users, mirroring `tournament_operators`. The admin assigns operators per event, and they have the same permissions as federation operators.
+  - Amended 2026-12-18 (owner, phase 5): it replaces `unofficial_operators` (`email` PK, no expiry, covering any unofficial tournament in progress). That design predates Better Auth accounts (issues 18 and 19) and per-tournament assignment (issue 26). Operators now have user accounts, and a fixed email list would let any listed operator load every event in progress, with no way to give a club's operator only its own event.
 
 Cross-cutting rules:
 
