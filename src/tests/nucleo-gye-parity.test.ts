@@ -25,10 +25,10 @@ import { createMigratedLocalD1 } from "./local-d1";
 // issue 33 import. Pair ids differ (sheet ids against D1 ids), so pairs are
 // compared by name.
 
-const SNAPSHOT_DIR = new URL(
-  "../../.scratch/d1-migration/research/nucleo-gye-2026-snapshot/",
-  import.meta.url
-);
+// A copy of the issue 33 snapshot
+// (.scratch/d1-migration/research/nucleo-gye-2026-snapshot/), kept under
+// src/ so the test does not depend on the scratch folder.
+const SNAPSHOT_DIR = new URL("./fixtures/nucleo-gye-2026/", import.meta.url);
 const read = (file: string) =>
   readFileSync(new URL(file, SNAPSHOT_DIR), "utf8");
 const EVENT = JSON.parse(read("evento.json")) as EventoDetails;

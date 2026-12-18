@@ -204,7 +204,10 @@ export const STORED_EVENTOS: StoredEvento[] = EVENTOS.map(evento => {
       .map(c => ({ nombre: c.nombre, scoring: c.scoring })),
     parejas: evento.pairs.map(p => ({
       ...pareja(p.id),
-      jugadores: [player(p.players[0]).slug, player(p.players[1]).slug],
+      jugadores: [
+        player(p.players[0]).slug,
+        player(p.players[1]).slug,
+      ] as const,
     })),
     partidos: evento.matches.map(m => {
       const [fecha, hora] = m.scheduledAt?.split("T") ?? [];
