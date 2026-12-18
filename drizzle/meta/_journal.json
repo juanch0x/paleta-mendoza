@@ -71,6 +71,20 @@
       "when": 1797364704983,
       "tag": "0009_tournament_operators",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797619815617,
+      "tag": "0010_create_unofficial_tournaments",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1797619824827,
+      "tag": "0011_unofficial_pairs_unordered_players",
+      "breakpoints": true
     }
   ]
 }
