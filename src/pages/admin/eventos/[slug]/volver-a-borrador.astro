@@ -1,0 +1,24 @@
+---
+import LifecycleScreen from "@/components/admin/tournaments/LifecycleScreen.astro";
+import { eventoLifecycleRoute } from "@/server/admin/evento-route";
+import { returnToDraftPage } from "@/server/admin/tournament-lifecycle";
+
+// Back to draft (issue 39, as issue 25): the evento stops being public,
+// keeps its results and operators, and loses its delay and notice. The federation's screen and handler over the evento's table.
+// Rendered on demand behind src/middleware.ts (session, role, and the
+// same-origin rule for POST); only the admin, never an operator; only POST
+// writes, then goes back to the evento's screen.
+export const prerender = false;
+
+const outcome = await eventoLifecycleRoute(Astro, returnToDraftPage);
+if (outcome.response) return outcome.response;
+const result = outcome.result;
+Astro.response.status = result.kind === "not-found" ? 404 : result.status;
+---
+
+<LifecycleScreen
+  result={result}
+  transition="return-to-draft"
+  slug={Astro.params.slug ?? ""}
+  kind="evento"
+/>

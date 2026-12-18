@@ -444,9 +444,10 @@ function fixtureReady(fixture: FixtureFacts | undefined): Permission {
  * reason; `undefined` when there is none. A screen shows it once, at the
  * top, instead of one disabled button per row (the button rule). Today only
  * a finished tournament. On the pairs, matches and results screens, the
- * admin's `role` lifts it: they correct a finished tournament (issue 30),
- * and see {@link finishedNote} instead. Without a role (the name, club,
- * scoring and operators), it holds for everyone.
+ * admin's `role` lifts it: they correct a finished tournament of either
+ * kind (issue 30, and issue 39 for eventos), and see {@link finishedNote}
+ * instead. Without a role (the name, club, scoring, categories and
+ * operators), it holds for everyone.
  */
 export function tournamentLock(
   tournament: Pick<TournamentFacts, "status">,
@@ -454,34 +455,24 @@ export function tournamentLock(
   role?: PanelRole
 ): string | undefined {
   if (tournament.status !== "finished") return undefined;
-  return role === "admin" && correctsFinished(kind)
+  return role === "admin"
     ? undefined
     : forKind(PERMISSION_REASONS.finished, kind);
 }
 
 /**
- * Whether the admin corrects a finished tournament of this kind (issue 30).
- * Not yet an evento's: its finished edits come with issue 39, so until then
- * a finished evento is locked for everyone.
- */
-function correctsFinished(kind: TournamentKind): boolean {
-  return kind !== "evento";
-}
-
-/**
  * The note at the top of a finished tournament's screens for the admin,
- * who may correct it (issue 30): it is finished, and every change is
- * checked again. `undefined` for anyone else, or before it finishes.
+ * who may correct it (issue 30; issue 39 for an evento): it is finished,
+ * and every change is checked again. `undefined` for anyone else, or
+ * before it finishes.
  */
 export function finishedNote(
   tournament: Pick<TournamentFacts, "status">,
   kind: TournamentKind,
   role: PanelRole | undefined
 ): string | undefined {
-  return tournament.status === "finished" &&
-    role === "admin" &&
-    correctsFinished(kind)
-    ? PERMISSION_REASONS.finishedCorrections
+  return tournament.status === "finished" && role === "admin"
+    ? forKind(PERMISSION_REASONS.finishedCorrections, kind)
     : undefined;
 }
 

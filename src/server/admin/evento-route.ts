@@ -1,13 +1,16 @@
 import type {
   ClubRepository,
-  EventoAdminRecord,
   EventoAdminRepository,
   MatchAdminRepository,
   PairAdminRepository,
-  TournamentAdminRecord,
+  TournamentLifecycle,
 } from "../../data/repositories/types";
 import type { EventoPageOptions } from "./eventos";
-import { eventosAllowed, eventoSettingsAllowed } from "./eventos";
+import {
+  eventoAsTournament,
+  eventosAllowed,
+  eventoSettingsAllowed,
+} from "./eventos";
 import {
   panelRoute,
   type RouteContext,
@@ -35,6 +38,16 @@ import {
   newPairPage,
   tournamentCategoryPage,
 } from "./tournament-pairs";
+import {
+  finishTournamentPage,
+  returnToDraftPage,
+  startTournamentPage,
+  type LifecyclePageOptions,
+} from "./tournament-lifecycle";
+import {
+  tournamentLiveStatusPage,
+  type LiveStatusPageOptions,
+} from "./tournament-live-status";
 
 // The one way an evento page (src/pages/admin/eventos/**) runs its handler:
 // the tournament pages' run (`panelRoute`), with its gate checked before
@@ -50,6 +63,10 @@ import {
 //   the federation's handlers over the evento's own tables, for both roles.
 // - `eventoOperatorsRoute`: the evento's operators (issue 38), the
 //   federation's handler over the evento's assignments; admin only.
+// - `eventoLifecycleRoute`: start, finish and back to draft (issue 39),
+//   the federation's handlers over the evento's table; admin only.
+// - `eventoLiveStatusRoute`: the delay and the notice (issue 39), the
+//   federation's handler over the evento's table, for both roles.
 //
 // A test holds every evento route to these helpers.
 
@@ -66,6 +83,19 @@ export type EventoPlayRepositories = {
   matches: () => Promise<MatchAdminRepository>;
 };
 
+/**
+ * The repositories of an evento's lifecycle and "Demora y aviso" pages: its
+ * status changes and delay and notice writes, and its pairs and matches
+ * for the counts and the finish checks.
+ */
+export type EventoStatusRepositories = {
+  eventos: () => Promise<
+    Pick<EventoAdminRepository, "get"> & TournamentLifecycle
+  >;
+  pairs: () => Promise<PairAdminRepository>;
+  matches: () => Promise<MatchAdminRepository>;
+};
+
 /** The repositories of an evento's operators page. */
 export type EventoOperatorsRepositories = {
   eventos: () => Promise<
@@ -78,6 +108,7 @@ export type EventoOperatorsRepositories = {
 /** The Worker's repositories, loaded only for a user who passed the gate. */
 const workerRepositories: EventoRouteRepositories &
   EventoPlayRepositories &
+  EventoStatusRepositories &
   EventoOperatorsRepositories = {
   async eventos() {
     const { eventoAdminRepository } = await import("./database");
@@ -146,34 +177,6 @@ export function eventoViewRoute<View>(
 }
 
 /**
- * An evento as the shared pairs, matches and results handlers read it
- * (issue 37): a tournament record of kind `"evento"`, with no tournament
- * scoring and its categories' scorings by their text ids. It has no delay
- * or notice yet (issue 39).
- */
-export function eventoAsTournament(
-  evento: EventoAdminRecord
-): TournamentAdminRecord {
-  return {
-    slug: evento.slug,
-    name: evento.name,
-    clubId: evento.clubId,
-    clubName: evento.clubName,
-    status: evento.status,
-    scoring: undefined,
-    hasResults: evento.hasResults,
-    operatorIds: evento.operatorIds,
-    delayMinutes: null,
-    notice: null,
-    noticeUpdatedAt: null,
-    kind: "evento",
-    categoryScorings: Object.fromEntries(
-      evento.categories.map(category => [String(category.id), category.scoring])
-    ),
-  };
-}
-
-/**
  * Runs an evento's pairs, matches or results page (issue 37): the
  * federation's handler (issues 22 to 24), with the Eventos section's gate
  * first, then the evento read as a tournament record of kind `"evento"`
@@ -206,6 +209,75 @@ export function eventoPlayRoute<View>(
         matches: await repositories.matches(),
       };
     },
+    handler,
+    "not-your-evento"
+  );
+}
+
+/**
+ * The options of an evento's lifecycle and "Demora y aviso" pages: the
+ * evento read as a tournament record of kind `"evento"`, and its status
+ * changes and delay and notice writes on the evento's table.
+ */
+async function eventoStatusOptions(
+  context: RouteContext,
+  panel: Panel,
+  repositories: EventoStatusRepositories
+): Promise<LifecyclePageOptions & LiveStatusPageOptions> {
+  const eventos = await repositories.eventos();
+  return {
+    panel,
+    request: context.request,
+    slug: context.params.slug,
+    tournaments: {
+      async get(slug: string) {
+        const evento = await eventos.get(slug);
+        return evento && eventoAsTournament(evento);
+      },
+      start: slug => eventos.start(slug),
+      finish: slug => eventos.finish(slug),
+      returnToDraft: slug => eventos.returnToDraft(slug),
+      updateLiveStatus: evento => eventos.updateLiveStatus(evento),
+      clearNotice: slug => eventos.clearNotice(slug),
+    },
+    pairs: await repositories.pairs(),
+    matches: await repositories.matches(),
+  };
+}
+
+/**
+ * Runs an evento's start, finish or back-to-draft page (issue 39): the
+ * federation's handler (issue 25), with the admin's gate first. Never
+ * refused because another evento or a torneo is in progress.
+ */
+export function eventoLifecycleRoute<View>(
+  context: RouteContext,
+  handler: (options: LifecyclePageOptions) => Promise<PageResult<View>>,
+  repositories: EventoStatusRepositories = workerRepositories
+): Promise<RouteOutcome<View>> {
+  return panelRoute(
+    context,
+    eventoSettingsAllowed,
+    panel => eventoStatusOptions(context, panel, repositories),
+    handler,
+    "not-your-evento"
+  );
+}
+
+/**
+ * Runs an evento's "Demora y aviso" page (issue 39): the federation's
+ * handler (issue 27), for the admin and the assigned operators, only while
+ * the evento is in progress (the handler checks).
+ */
+export function eventoLiveStatusRoute<View>(
+  context: RouteContext,
+  handler: (options: LiveStatusPageOptions) => Promise<PageResult<View>>,
+  repositories: EventoStatusRepositories = workerRepositories
+): Promise<RouteOutcome<View>> {
+  return panelRoute(
+    context,
+    eventosAllowed,
+    panel => eventoStatusOptions(context, panel, repositories),
     handler,
     "not-your-evento"
   );
@@ -272,4 +344,22 @@ export const EVENTO_OPERATORS_ROUTE_HANDLERS = {
 } as const satisfies Record<
   string,
   (options: OperatorsPageOptions) => Promise<PageResult<unknown>>
+>;
+
+/** The handlers of the evento lifecycle pages (issue 39): the federation's. */
+export const EVENTO_LIFECYCLE_ROUTE_HANDLERS = {
+  "/admin/eventos/[slug]/empezar": startTournamentPage,
+  "/admin/eventos/[slug]/terminar": finishTournamentPage,
+  "/admin/eventos/[slug]/volver-a-borrador": returnToDraftPage,
+} as const satisfies Record<
+  string,
+  (options: LifecyclePageOptions) => Promise<PageResult<unknown>>
+>;
+
+/** The handler of the evento "Demora y aviso" page (issue 39): the federation's. */
+export const EVENTO_LIVE_STATUS_ROUTE_HANDLERS = {
+  "/admin/eventos/[slug]/demora": tournamentLiveStatusPage,
+} as const satisfies Record<
+  string,
+  (options: LiveStatusPageOptions) => Promise<PageResult<unknown>>
 >;

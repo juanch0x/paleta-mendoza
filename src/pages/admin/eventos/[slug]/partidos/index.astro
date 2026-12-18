@@ -1,4 +1,5 @@
 ---
+import FinishedNote from "@/components/admin/tournaments/FinishedNote.astro";
 import AdminLayout from "@/components/admin/AdminLayout.astro";
 import Alert from "@/components/admin/Alert.astro";
 import Button from "@/components/admin/Button.astro";
@@ -30,7 +31,7 @@ import { EVENTOS_PATH } from "@/server/admin/eventos";
 // (issue 37): the same handler and components, run by `eventoPlayRoute`
 // over the evento's tables, with its links and words for an evento.
 // Copied rather than shared because the federation page's markup is
-// pinned by its own tests. Admin only until issue 38.
+// pinned by its own tests.
 export const prerender = false;
 
 const slug = Astro.params.slug ?? "";
@@ -111,6 +112,9 @@ Astro.response.status = result.kind === "not-found" ? 404 : result.status;
           </Alert>
         )}
       </div>
+      {result.view.finishedNote && (
+        <FinishedNote note={result.view.finishedNote} kind="evento" />
+      )}
 
       {result.view.lockNotice && (
         <Alert tone="warning" title={result.view.lockNotice} class="mt-6" />

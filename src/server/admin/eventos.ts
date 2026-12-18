@@ -29,13 +29,17 @@ import type {
   EventoAdminRecord,
   EventoAdminRepository,
   EventoCategoryAdmin,
+  TournamentAdminRecord,
   TournamentListEntry,
 } from "../../data/repositories/types";
 import {
   buttonState,
   can,
+  finishedNote,
+  PERMISSION_REASONS,
   tournamentLock,
   type ButtonState,
+  type PanelRole,
   type Permission,
   type TournamentAction,
 } from "../access/permissions";
@@ -46,6 +50,12 @@ import {
   type CategorySummaryRow,
 } from "./tournament-pairs";
 import { matchesSummary, type MatchesSummaryRow } from "./tournament-matches";
+import {
+  backwardActions,
+  forwardAction,
+  type LifecycleButton,
+} from "./tournament-lifecycle";
+import { liveStatusRow, type LiveStatusRow } from "./tournament-live-status";
 import type { EditableRowModel } from "./editable-row";
 import { kindPermission, settingsRows } from "./settings-rows";
 import { readScoring, resultsWarning, submitScoring } from "./scoring-change";
@@ -65,6 +75,7 @@ import {
   operatorsRow,
   type OperatorsRow,
   type ResultsWarning,
+  TOURNAMENT_NOTICE_KEYS,
 } from "./tournaments";
 
 // Request handling for the eventos pages of the panel (issue 36,
@@ -166,6 +177,33 @@ export const eventoPermission = (
   action: TournamentAction,
   evento?: Pick<EventoAdminRecord, "status" | "hasResults" | "operatorIds">
 ): Permission => kindPermission("evento", panel, action, evento);
+
+/**
+ * An evento as the shared handlers read it (issues 37 and 39): a
+ * tournament record of kind `"evento"`, with no tournament scoring, its
+ * categories' scorings by their text ids, and its own delay and notice.
+ */
+export function eventoAsTournament(
+  evento: EventoAdminRecord
+): TournamentAdminRecord {
+  return {
+    slug: evento.slug,
+    name: evento.name,
+    clubId: evento.clubId,
+    clubName: evento.clubName,
+    status: evento.status,
+    scoring: undefined,
+    hasResults: evento.hasResults,
+    operatorIds: evento.operatorIds,
+    delayMinutes: evento.delayMinutes,
+    notice: evento.notice,
+    noticeUpdatedAt: evento.noticeUpdatedAt,
+    kind: "evento",
+    categoryScorings: Object.fromEntries(
+      evento.categories.map(category => [String(category.id), category.scoring])
+    ),
+  };
+}
 
 /** The "Categorías" card of an evento without categories. */
 export const NO_CATEGORIES = "Todavía no tiene categorías.";
@@ -332,14 +370,30 @@ export type EventoNotice =
   | "created"
   | "details"
   | "category-added"
-  | "category-removed";
+  | "category-removed"
+  | "started"
+  | "finished"
+  | "returned"
+  | "live-status-saved"
+  | "live-status-cleared"
+  | "notice-cleared";
 
-/** The evento screen's fixed query keys, each the notice it asks for. */
+/**
+ * The evento screen's fixed query keys, each the notice it asks for. The
+ * lifecycle and the delay and notice (issue 39) land here through the
+ * federation's handlers, with the tournament screen's own keys.
+ */
 const EVENTO_NOTICES = {
   creado: "created",
   guardado: "details",
   "categoria-agregada": "category-added",
   "categoria-quitada": "category-removed",
+  empezado: TOURNAMENT_NOTICE_KEYS.empezado,
+  terminado: TOURNAMENT_NOTICE_KEYS.terminado,
+  borrador: TOURNAMENT_NOTICE_KEYS.borrador,
+  "demora-guardada": TOURNAMENT_NOTICE_KEYS["demora-guardada"],
+  "demora-sin-aviso": TOURNAMENT_NOTICE_KEYS["demora-sin-aviso"],
+  "aviso-borrado": TOURNAMENT_NOTICE_KEYS["aviso-borrado"],
 } as const satisfies Record<string, EventoNotice>;
 
 export const eventoNoticePath = (slug: string, notice: EventoNotice) =>
@@ -354,10 +408,23 @@ export type EventoScreen = {
   draft: boolean;
   /** A limit on the whole evento (it finished), shown once at the top. */
   lockNotice?: string;
+  /**
+   * For the admin, once it finished (issue 39, as issue 30): it is
+   * finished, and every correction is checked again. Instead of a lock.
+   */
+  finishedNote?: string;
 };
 
-export function eventoScreen(evento: EventoAdminRecord): EventoScreen {
-  const lock = tournamentLock(evento, "evento");
+/**
+ * The header of an evento's screens for a user of panel role `role`: the
+ * admin sees a finished evento's note, anyone else its lock.
+ */
+export function eventoScreen(
+  evento: EventoAdminRecord,
+  role?: PanelRole
+): EventoScreen {
+  const lock = tournamentLock(evento, "evento", role);
+  const note = finishedNote(evento, "evento", role);
   return {
     name: evento.name,
     status: evento.status,
@@ -365,6 +432,7 @@ export function eventoScreen(evento: EventoAdminRecord): EventoScreen {
     publicPath: publicEventoPath(evento.slug),
     draft: evento.status === "draft",
     ...(lock && { lockNotice: forKind(lock, "evento") }),
+    ...(note && { finishedNote: note }),
   };
 }
 
@@ -407,6 +475,25 @@ export type EventoView =
       settings: boolean;
       /** The "Operadores" row with the count (the admin's only). */
       operators?: OperatorsRow;
+      /**
+       * The "Demora y aviso" row (issue 39): their state, a link to their
+       * screen, for the admin and the assigned operators, in progress.
+       */
+      liveStatus?: LiveStatusRow;
+      /**
+       * The step forward (start, finish), enabled or disabled with the
+       * reason: the bar at the bottom, the admin's only. None once
+       * finished.
+       */
+      bar?: LifecycleButton;
+      /** The step back ("Pasar a borrador"), a quiet row: the admin's only. */
+      backward?: LifecycleButton[];
+      /**
+       * Once finished, for the admin, under "Datos": the name, the club,
+       * the categories and the operators no longer change (issue 39, as the
+       * torneo's configuration screen).
+       */
+      settingsLock?: string;
       notice?: EventoNotice;
     }
   | { failure: "load" };
@@ -473,12 +560,30 @@ export async function eventoPage(
   // The admin's sections are not even built for an operator.
   const settings = eventoSettingsAllowed(panel);
 
+  // The evento as the shared lifecycle and delay handlers read it; its
+  // counts come with it, so the bar costs no read of its own.
+  const asTournament = eventoAsTournament(evento);
+  const fixture = {
+    pairs: sum(evento.categories.map(c => c.pairs)),
+    matches: sum(evento.categories.map(c => c.matches)),
+  };
+  const bar = forwardAction(panel, asTournament, fixture);
+  const liveStatus = liveStatusRow(panel, asTournament);
+  const backward = backwardActions(panel, asTournament);
+
   return {
     kind: "render",
     status: 200,
     view: {
-      screen: eventoScreen(evento),
+      screen: eventoScreen(evento, panel?.role),
       settings,
+      ...(liveStatus && { liveStatus }),
+      ...(bar && { bar }),
+      ...(backward.length > 0 && { backward }),
+      ...(settings &&
+        evento.status === "finished" && {
+          settingsLock: forKind(PERMISSION_REASONS.finishedSettings, "evento"),
+        }),
       rows: !settings
         ? []
         : settingsRows("evento", panel, evento, [

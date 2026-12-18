@@ -12,8 +12,7 @@
  * no problem.
  */
 
-import type { ScoringRule } from "./parse-sets.js";
-import { finishProblems } from "./tournament-finish.js";
+import { finishProblems, type FinishScoring } from "./tournament-finish.js";
 
 export type StoredSets = readonly (readonly [number, number])[];
 
@@ -284,7 +283,7 @@ export function changeRefusals(
 export function finishedChangeProblems(
   state: FinishedState,
   change: FinishedChange,
-  scoringRule: ScoringRule
+  scoringRule: FinishScoring
 ): FinishedProblem[] {
   const after = applyFinishedChange(state, change);
   const problems = finishProblems(

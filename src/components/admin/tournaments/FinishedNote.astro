@@ -1,22 +1,37 @@
 ---
 import Alert from "@/components/admin/Alert.astro";
+import type { TournamentKind } from "@/domain/tournament-kind";
 
 // The admin's note at the top of a finished tournament's screens (issue
 // 30): it finished, it can still be corrected, and every change is
-// checked again before it is saved.
+// checked again before it is saved. Issue 39: an evento's too (`kind`).
 
 export interface Props {
   note: string;
+  kind?: TournamentKind;
 }
 
-const { note } = Astro.props;
+const { note, kind = "federation" } = Astro.props;
 ---
 
-<Alert
-  tone="warning"
-  id="torneo-terminado"
-  title="Este torneo terminó."
-  class="mt-6"
->
-  <p>{note}</p>
-</Alert>
+{
+  kind === "evento" ? (
+    <Alert
+      tone="warning"
+      id="evento-terminado"
+      title="Este evento terminó."
+      class="mt-6"
+    >
+      <p>{note}</p>
+    </Alert>
+  ) : (
+    <Alert
+      tone="warning"
+      id="torneo-terminado"
+      title="Este torneo terminó."
+      class="mt-6"
+    >
+      <p>{note}</p>
+    </Alert>
+  )
+}
