@@ -374,6 +374,26 @@ export async function matchResultPage(
       },
     };
   }
+  /**
+   * The stored scoring cannot be read: nothing can be checked against it.
+   * A federation tournament has one scoring, checked before any match read;
+   * an evento's is its match's category's (issue 37), so it can only be
+   * checked once the match is read.
+   */
+  const unreadableScoring = (): PageResult<ResultPageView> => ({
+    kind: "render",
+    status: 409,
+    view: {
+      tournament,
+      refused:
+        tournament.kind === "evento"
+          ? CATEGORY_SCORING_UNREADABLE
+          : TOURNAMENT_FAILURES.scoringUnreadable,
+      back: matchesPath(at, filters),
+    },
+  });
+  if (tournament.kind !== "evento" && !tournament.scoring)
+    return unreadableScoring();
   // A finished tournament keeps its results (issue 30).
   const clearing = permissionFor(panel, { type: "clear-result" }, tournament);
 
@@ -400,20 +420,7 @@ export async function matchResultPage(
   // The scoring the result is checked against: the tournament's, or the
   // match's category's in an evento (issue 37).
   const scoring = scoringOfMatch(tournament, match.categoryId);
-  if (!scoring) {
-    return {
-      kind: "render",
-      status: 409,
-      view: {
-        tournament,
-        refused:
-          tournament.kind === "evento"
-            ? CATEGORY_SCORING_UNREADABLE
-            : TOURNAMENT_FAILURES.scoringUnreadable,
-        back: matchesPath(at, filters),
-      },
-    };
-  }
+  if (!scoring) return unreadableScoring();
   const rule = scoringRuleOf(scoring);
 
   const fragment = request.headers.get(FRAGMENT_HEADER) === FRAGMENT_VALUE;
