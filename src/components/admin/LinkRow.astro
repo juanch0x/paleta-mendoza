@@ -46,7 +46,15 @@ const Tag = href ? "a" : "div";
       >
       {sub && <span class="text-foreground/75 block text-base">{sub}</span>}
     </span>
-    {detail && <span class="text-foreground/75 text-base">{detail}</span>}
+    {
+      // At most 45% of the row, wrapping inside it: a long count ("4 · 2
+      // sin resultado") must not squeeze the value to one letter a line.
+      detail && (
+        <span class="text-foreground/75 max-w-[45%] text-right text-base">
+          {detail}
+        </span>
+      )
+    }
     {
       href && (
         <span aria-hidden="true" class="text-foreground/75 text-2xl">

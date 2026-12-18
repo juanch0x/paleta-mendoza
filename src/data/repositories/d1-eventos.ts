@@ -6,7 +6,11 @@ import {
   parseStoredScoring,
   serializeScoring,
 } from "../../domain/tournament-scoring.js";
-import { isConstraintError, parseOperatorIds } from "./d1.js";
+import {
+  createD1OperatorAssignments,
+  isConstraintError,
+  parseOperatorIds,
+} from "./d1.js";
 import {
   KIND_TABLES,
   runBatch,
@@ -59,6 +63,9 @@ export function createD1EventoAdminRepository(
   }
 
   return {
+    // The operators (issue 38): the federation's statements, on the
+    // evento's table.
+    ...createD1OperatorAssignments(database, "evento"),
     async list() {
       return db.all<TournamentListEntry>(sql`SELECT ${ENTRY}
         FROM ${EVENTOS.tournaments} AS e JOIN clubs AS c ON c.id = e.club_id

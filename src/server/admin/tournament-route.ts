@@ -79,6 +79,13 @@ export type RouteOutcome<View> =
     };
 
 /**
+ * What a panel route of one kind tells an operator it refuses: that the
+ * tournament (`not-your-tournament`) or the evento (`not-your-evento`) is
+ * not theirs, or the action is the admin's, with a way back to their list.
+ */
+export type OperatorRefusal = "not-your-tournament" | "not-your-evento";
+
+/**
  * The 403. An operator is told the tournament is not theirs (or the action
  * is the admin's), with a way back to their list; anyone else, that the
  * section is the admin's.
@@ -86,16 +93,11 @@ export type RouteOutcome<View> =
 function forbidden(
   request: Request,
   panel: Panel | undefined,
-  adminOnlySection = false
+  operatorRefusal: OperatorRefusal
 ): Response {
   const isApi = adminRouteKind(new URL(request.url).pathname) === "api";
   return refuseAdminRequest(
-    {
-      status:
-        panel?.role === "operator" && !adminOnlySection
-          ? "not-your-tournament"
-          : "admin-only",
-    },
+    { status: panel?.role === "operator" ? operatorRefusal : "admin-only" },
     isApi
   );
 }
@@ -105,18 +107,18 @@ function forbidden(
  * `allowed` refuses a user who may not use the section at all, before
  * `options` builds any repository; then the handler, and its `forbidden`
  * (403) and `redirect` (303) as the response the route returns as is.
- * `adminOnlySection`: the section is the admin's alone, so its 403 says so
- * to anyone (an operator is not told about "their" tournament).
+ * `operatorRefusal`: what the 403 tells an operator (their tournaments,
+ * or their eventos).
  */
 export async function panelRoute<Options, View>(
   context: RouteContext,
   allowed: (panel: Panel) => boolean,
   options: (panel: Panel) => Promise<Options>,
   handler: (options: Options) => Promise<PageResult<View>>,
-  adminOnlySection = false
+  operatorRefusal: OperatorRefusal = "not-your-tournament"
 ): Promise<RouteOutcome<View>> {
   const { panel } = context.locals;
-  const refuse = () => forbidden(context.request, panel, adminOnlySection);
+  const refuse = () => forbidden(context.request, panel, operatorRefusal);
   if (!panel || !allowed(panel)) return { response: refuse() };
   const result = await handler(await options(panel));
   if (result.kind === "forbidden") return { response: refuse() };

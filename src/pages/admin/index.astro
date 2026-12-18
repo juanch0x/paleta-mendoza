@@ -18,7 +18,9 @@ if (!panel) {
 }
 
 const { user, role } = panel;
-// An operator's menu is only "Torneos": their assigned tournaments (issue 26).
+// An operator's menu is "Torneos" and "Eventos": their assigned ones (issues
+// 26 and 38). Every entry is an outline button: none is the screen's one
+// main action, so none is filled.
 const { menu } = panelHome(user);
 ---
 
@@ -44,7 +46,11 @@ const { menu } = panelHome(user);
         <ul class="mt-4 space-y-3">
           {menu.map(item => (
             <li>
-              <Button href={item.href} class="w-full sm:w-auto">
+              <Button
+                variant="secondary"
+                href={item.href}
+                class="w-full sm:w-auto"
+              >
                 {item.label}
               </Button>
             </li>
