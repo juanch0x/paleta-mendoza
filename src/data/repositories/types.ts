@@ -407,6 +407,103 @@ export interface TournamentAdminRepository {
   returnToDraft(slug: string): Promise<"returned" | "not-in-progress">;
 }
 
+/** A category of an evento as the admin's evento screen shows it. */
+export type EventoCategoryAdmin = {
+  id: number;
+  name: string;
+  sortOrder: number;
+  /** The stored scoring, or `undefined` when it is not a valid one. */
+  scoring: TournamentScoring | undefined;
+  /** How many pairs and matches it has, and how many of those have a result. */
+  pairs: number;
+  matches: number;
+  results: number;
+};
+
+/** An evento as the admin's evento screen shows it. */
+export type EventoAdminRecord = TournamentListEntry & {
+  /** The assigned operators' ids (issue 38 assigns them). Any order. */
+  operatorIds: string[];
+  /** Whether any of its matches has a result. */
+  hasResults: boolean;
+  /** Its categories in their order (`sort_order`, then id). */
+  categories: EventoCategoryAdmin[];
+};
+
+/**
+ * Eventos (unofficial tournaments) as the admin creates and edits them
+ * (issue 36), in any status. Never deleted here. Like
+ * {@link TournamentAdminRepository}, each write puts its rule in the
+ * statement itself: the name and club change while the evento is not
+ * finished; its categories (the set, their names, order and scoring) only
+ * while it is a draft.
+ */
+export interface EventoAdminRepository {
+  /** Every evento, newest first. */
+  list(): Promise<TournamentListEntry[]>;
+  /** The slugs of every evento, any order. */
+  slugs(): Promise<string[]>;
+  /** The evento with this slug, with its categories, or `undefined`. */
+  get(slug: string): Promise<EventoAdminRecord | undefined>;
+  /** Inserts a draft; `"duplicate"` when the slug is already taken. */
+  create(evento: {
+    slug: string;
+    name: string;
+    clubId: string;
+  }): Promise<"created" | "duplicate">;
+  /** As {@link TournamentAdminRepository.updateDetails}. */
+  updateDetails(evento: {
+    slug: string;
+    name: string;
+    clubId: string;
+  }): Promise<"updated" | "not-editable">;
+  /**
+   * Adds a category last, to a draft. `"duplicate"`: another category of
+   * the evento has that exact name; `"not-editable"`: not a draft.
+   */
+  addCategory(category: {
+    slug: string;
+    name: string;
+    scoring: TournamentScoring;
+  }): Promise<"added" | "duplicate" | "not-editable">;
+  /** Renames a category of a draft; answers as `addCategory`. */
+  renameCategory(category: {
+    slug: string;
+    categoryId: number;
+    name: string;
+  }): Promise<"renamed" | "duplicate" | "not-editable">;
+  /**
+   * Puts the categories of a draft in `order` (their ids), numbering them
+   * from 1, only while they still are exactly `expected` (each id with its
+   * `sortOrder`, as read): `"not-editable"` otherwise.
+   */
+  reorderCategories(categories: {
+    slug: string;
+    expected: { id: number; sortOrder: number }[];
+    order: number[];
+  }): Promise<"reordered" | "not-editable">;
+  /**
+   * Removes a category of a draft that has no pair and no match;
+   * `"not-removable"` otherwise.
+   */
+  removeCategory(category: {
+    slug: string;
+    categoryId: number;
+  }): Promise<"removed" | "not-removable">;
+  /**
+   * The issue 25 scoring change for one category of a draft: as
+   * {@link TournamentAdminRepository.updateScoring}, with the results of
+   * that category only.
+   */
+  updateCategoryScoring(category: {
+    slug: string;
+    categoryId: number;
+    scoring: TournamentScoring;
+    expectedResults: number;
+    updatedBy: string;
+  }): Promise<{ deleted: number } | "not-editable">;
+}
+
 /** A player of a pair, as the admin's pairs list shows them. */
 export type PairPlayerName = { slug: string; name: string };
 
