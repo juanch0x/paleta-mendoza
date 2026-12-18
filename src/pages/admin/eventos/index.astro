@@ -3,23 +3,24 @@ import AdminLayout from "@/components/admin/AdminLayout.astro";
 import Alert from "@/components/admin/Alert.astro";
 import Button from "@/components/admin/Button.astro";
 import StatusBadge from "@/components/admin/tournaments/StatusBadge.astro";
-import { eventoRoute } from "@/server/admin/evento-route";
+import { eventoViewRoute } from "@/server/admin/evento-route";
 import {
   EVENTO_FAILURES,
   eventoListPage,
   eventoPath,
   EVENTOS_PATH,
   NEW_EVENTO_PATH,
-  NO_EVENTOS_YET,
 } from "@/server/admin/eventos";
 
 // The Eventos list (issue 36), with the Torneos list's look: the ones in
-// progress and the drafts first. Admin only until issue 38; rendered on
-// demand behind src/middleware.ts. Only reads. "Crear un evento" is the
+// progress and the drafts first. The admin sees every evento; an operator
+// only those assigned to them in draft or in progress (issue 38), or
+// "Todavía no tenés eventos asignados.". Rendered on demand behind
+// src/middleware.ts. Only reads. "Crear un evento" (the admin's) is the
 // screen's one filled button.
 export const prerender = false;
 
-const outcome = await eventoRoute(Astro, eventoListPage);
+const outcome = await eventoViewRoute(Astro, eventoListPage);
 if (outcome.response) return outcome.response;
 const result = outcome.result;
 if (result.kind !== "render") return new Response(null, { status: 404 });
@@ -56,7 +57,7 @@ const view = result.view;
 
         {view.eventos.length === 0 ? (
           <p class="mt-6 text-xl" data-testid="eventos-empty">
-            {NO_EVENTOS_YET}
+            {view.empty}
           </p>
         ) : (
           <ul class="mt-6 space-y-3" aria-label="Eventos">

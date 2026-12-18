@@ -62,6 +62,8 @@ import {
   type Logger,
   type PageResult,
   type Panel,
+  operatorsRow,
+  type OperatorsRow,
   type ResultsWarning,
 } from "./tournaments";
 
@@ -73,9 +75,13 @@ import {
 // over the evento store. What differs is an evento's own: a typed address,
 // and categories with a name, an order and a scoring each.
 //
-// Admin only until issue 38: every handler refuses anyone else before
-// reading anything (and the middleware already does, by section). Only
-// POST writes; the pages are thin templates over these.
+// Issue 38 opens the section to the operators: their list holds only the
+// eventos assigned to them, and the evento screen shows an assigned one
+// (not finished) without its settings. Every other handler here is the
+// admin's (create, name and club, categories and their scoring) and
+// refuses anyone else before reading anything (and the route does, before
+// making any repository). Only POST writes; the pages are thin templates
+// over these.
 
 export const EVENTOS_PATH = "/admin/eventos";
 export const NEW_EVENTO_PATH = `${EVENTOS_PATH}/nuevo`;
@@ -139,6 +145,19 @@ export function eventosAllowed(panel: Panel | undefined): boolean {
 }
 
 /**
+ * Whether the panel user may use the admin's own evento screens: create,
+ * name and club, categories and their scoring, operators. Never an
+ * operator (issue 38), whatever the evento: the role check of
+ * `create-tournament`, which only the admin passes.
+ */
+export function eventoSettingsAllowed(panel: Panel | undefined): boolean {
+  return (
+    eventosAllowed(panel) &&
+    eventoPermission(panel, { type: "create-tournament" }).allowed
+  );
+}
+
+/**
  * Whether the panel user may do `action` on an evento (with its facts),
  * worded for an evento.
  */
@@ -170,19 +189,35 @@ const LOAD_FAILURE = {
 export type EventoListItem = TournamentListEntry & { statusLabel: string };
 
 export type EventoListView =
-  | { eventos: EventoListItem[]; canCreate: boolean }
+  | {
+      eventos: EventoListItem[];
+      canCreate: boolean;
+      /** What the list says while it is empty, by role. */
+      empty: string;
+    }
   | { failure: "load" };
 
 export const NO_EVENTOS_YET = "Todavía no hay eventos cargados.";
 
-/** The Eventos list: the ones in progress and the drafts first. */
+/** The empty list of an operator, who sees only their assigned ones. */
+export const NO_EVENTOS_ASSIGNED = "Todavía no tenés eventos asignados.";
+
+/**
+ * The Eventos list: the ones in progress and the drafts first. The admin
+ * sees every evento; an operator only those assigned to them in draft or
+ * in progress, read by their own id (never a finished one).
+ */
 export async function eventoListPage(
   options: EventoPageOptions
 ): Promise<PageResult<EventoListView>> {
-  if (!eventosAllowed(options.panel)) return FORBIDDEN;
+  const { panel } = options;
+  if (!panel || !eventosAllowed(panel)) return FORBIDDEN;
+  const isAdmin = panel.role === "admin";
   let list: TournamentListEntry[];
   try {
-    list = await options.eventos.list();
+    list = isAdmin
+      ? await options.eventos.list()
+      : await options.eventos.listAssignedTo(panel.user.id);
   } catch (error) {
     failed(options, "list", error);
     return LOAD_FAILURE;
@@ -195,8 +230,8 @@ export async function eventoListPage(
         ...evento,
         statusLabel: TOURNAMENT_STATUS_LABELS[evento.status],
       })),
-      canCreate: eventoPermission(options.panel, { type: "create-tournament" })
-        .allowed,
+      canCreate: eventoPermission(panel, { type: "create-tournament" }).allowed,
+      empty: isAdmin ? NO_EVENTOS_YET : NO_EVENTOS_ASSIGNED,
     },
   };
 }
@@ -222,10 +257,7 @@ const EMPTY_EVENTO: NewEventoValues = { name: "", slug: "", clubId: "" };
 export async function newEventoPage(
   options: EventoPageOptions
 ): Promise<PageResult<NewEventoView>> {
-  if (
-    !eventosAllowed(options.panel) ||
-    !eventoPermission(options.panel, { type: "create-tournament" }).allowed
-  ) {
+  if (!eventoSettingsAllowed(options.panel)) {
     return FORBIDDEN;
   }
   let clubs: Club[];
@@ -363,13 +395,23 @@ export type EventoView =
       categoriesEmpty?: string;
       /** "Agregar categoría": a link, or its reason when not now. */
       addCategory: ButtonState & { href: string };
+      /**
+       * Whether the screen draws the admin's sections ("Datos",
+       * "Operadores", "Categorías"). An operator's screen (issue 38) has
+       * only the pairs and the matches; its rows and categories are empty.
+       */
+      settings: boolean;
+      /** The "Operadores" row with the count (the admin's only). */
+      operators?: OperatorsRow;
       notice?: EventoNotice;
     }
   | { failure: "load" };
 
 /**
  * Loads the evento of the URL: `found`, or the page's answer when it is not
- * there (404) or could not be read (503).
+ * there (404 for the admin, 403 for anyone else), is not the user's (403:
+ * `view-tournament`, with the assigned operators read in the same query)
+ * or could not be read (503). As `loadTournament` (./tournaments.ts).
  */
 async function loadEvento(
   options: EventoPageOptions,
@@ -378,13 +420,28 @@ async function loadEvento(
   | { found: EventoAdminRecord }
   | { found?: undefined; answer: PageResult<{ failure: "load" }> }
 > {
+  let found: EventoAdminRecord | undefined;
   try {
-    const found = await options.eventos.get(options.slug ?? "");
-    return found ? { found } : { answer: { kind: "not-found" } };
+    found = await options.eventos.get(options.slug ?? "");
   } catch (error) {
     failed(options, action, error);
     return { answer: LOAD_FAILURE };
   }
+  // Only the admin learns that a slug does not exist: an operator gets the
+  // same 403 for a missing evento as for one that is not theirs or that
+  // finished, so a draft's slug cannot be probed.
+  if (!found) {
+    return {
+      answer:
+        options.panel?.role === "admin" ? { kind: "not-found" } : FORBIDDEN,
+    };
+  }
+  if (
+    !eventoPermission(options.panel, { type: "view-tournament" }, found).allowed
+  ) {
+    return { answer: FORBIDDEN };
+  }
+  return { found };
 }
 
 const sum = (values: readonly number[]) =>
@@ -393,7 +450,12 @@ const sum = (values: readonly number[]) =>
 const categoryDetail = (category: EventoCategoryAdmin) =>
   `${category.scoring ? categoryScoringPhrase(category.scoring) : "Puntuación ilegible"} · ${pairsCountLabel(category.pairs)}`;
 
-/** An evento's screen: its data card and its "Categorías" card. */
+/**
+ * An evento's screen: its pairs and matches, then, for the admin only, its
+ * data card, its operators and its "Categorías" card. An assigned operator
+ * (issue 38) sees an evento that is not finished, without the admin's
+ * sections; anyone else gets 403.
+ */
 export async function eventoPage(
   options: EventoPageOptions
 ): Promise<PageResult<EventoView>> {
@@ -404,6 +466,8 @@ export async function eventoPage(
   const { panel } = options;
   const detailsHref = editEventoDetailsPath(evento.slug);
   const at = { slug: evento.slug, kind: "evento" } as const;
+  // The admin's sections are not even built for an operator.
+  const settings = eventoSettingsAllowed(panel);
 
   return {
     kind: "render",
@@ -411,26 +475,32 @@ export async function eventoPage(
     view: {
       evento,
       screen: eventoScreen(evento),
-      rows: settingsRows("evento", panel, evento, [
-        {
-          label: "Nombre",
-          value: evento.name,
-          editName: "nombre",
-          edit: { action: DETAILS, href: detailsHref },
-        },
-        {
-          label: "Club",
-          value: evento.clubName,
-          editName: "club",
-          edit: { action: DETAILS, href: detailsHref },
-        },
-        {
-          label: "Dirección",
-          value: publicEventoPath(evento.slug),
-          detail: "Va en los códigos QR: no cambia.",
-          editName: "dirección",
-        },
-      ]),
+      settings,
+      rows: !settings
+        ? []
+        : settingsRows("evento", panel, evento, [
+            {
+              label: "Nombre",
+              value: evento.name,
+              editName: "nombre",
+              edit: { action: DETAILS, href: detailsHref },
+            },
+            {
+              label: "Club",
+              value: evento.clubName,
+              editName: "club",
+              edit: { action: DETAILS, href: detailsHref },
+            },
+            {
+              label: "Dirección",
+              value: publicEventoPath(evento.slug),
+              detail: "Va en los códigos QR: no cambia.",
+              editName: "dirección",
+            },
+          ]),
+      ...(settings && {
+        operators: operatorsRow(panel, { ...evento, kind: "evento" }),
+      }),
       pairs: evento.categories.map(category => ({
         id: String(category.id),
         name: category.name,
@@ -441,15 +511,18 @@ export async function eventoPage(
         total: sum(evento.categories.map(c => c.matches)),
         withoutResult: sum(evento.categories.map(c => c.matches - c.results)),
       }),
-      categories: evento.categories.map(category => ({
-        id: category.id,
-        href: categoryPath(evento.slug, category.id),
-        name: category.name,
-        detail: categoryDetail(category),
-      })),
-      ...(evento.categories.length === 0 && {
-        categoriesEmpty: NO_CATEGORIES,
-      }),
+      categories: !settings
+        ? []
+        : evento.categories.map(category => ({
+            id: category.id,
+            href: categoryPath(evento.slug, category.id),
+            name: category.name,
+            detail: categoryDetail(category),
+          })),
+      ...(settings &&
+        evento.categories.length === 0 && {
+          categoriesEmpty: NO_CATEGORIES,
+        }),
       addCategory: {
         ...buttonState(
           eventoPermission(panel, { type: "edit-evento-categories" }, evento)
@@ -495,7 +568,7 @@ async function startEventoEdit(
 ): Promise<
   { done: StartDone } | { done?: undefined; evento: EventoAdminRecord }
 > {
-  if (!eventosAllowed(options.panel)) return { done: FORBIDDEN };
+  if (!eventoSettingsAllowed(options.panel)) return { done: FORBIDDEN };
   const role = eventoPermission(options.panel, action);
   if (!role.allowed && role.kind === "never") return { done: FORBIDDEN };
   const loaded = await loadEvento(options, `${what} (loading)`);
@@ -729,7 +802,7 @@ export function fixtureLabel(category: EventoCategoryAdmin): string {
 export async function eventoCategoryPage(
   options: EventoPageOptions
 ): Promise<PageResult<CategoryView>> {
-  if (!eventosAllowed(options.panel)) return FORBIDDEN;
+  if (!eventoSettingsAllowed(options.panel)) return FORBIDDEN;
   const loaded = await loadEvento(options, "category (loading)");
   if (!loaded.found) return loaded.answer;
   const evento = loaded.found;
@@ -1142,14 +1215,13 @@ export async function removeEventoCategoryPage(
 // ---------------------------------------------------------------- routes
 
 /**
- * Every evento page, by its route pattern, with the handler it must call.
- * A test finds the routes in src/pages and holds each to this list, and
- * calls every handler as an operator: each answers 403 before any read.
+ * The admin's own evento pages (run through `eventoRoute`), by route
+ * pattern, with the handler each must call. A test finds the routes in
+ * src/pages and holds each to this list, and calls every handler as an
+ * operator: each answers 403 before any read.
  */
 export const EVENTO_ROUTE_HANDLERS = {
-  "/admin/eventos": eventoListPage,
   "/admin/eventos/nuevo": newEventoPage,
-  "/admin/eventos/[slug]": eventoPage,
   "/admin/eventos/[slug]/editar": editEventoDetailsPage,
   "/admin/eventos/[slug]/categorias/nueva": newEventoCategoryPage,
   "/admin/eventos/[slug]/categorias/[category]": eventoCategoryPage,
@@ -1160,6 +1232,18 @@ export const EVENTO_ROUTE_HANDLERS = {
   "/admin/eventos/[slug]/categorias/[category]/mover": moveEventoCategoryPage,
   "/admin/eventos/[slug]/categorias/[category]/quitar":
     removeEventoCategoryPage,
+} as const satisfies Record<
+  string,
+  (options: EventoPageOptions) => Promise<PageResult<unknown>>
+>;
+
+/**
+ * The evento pages both roles open (run through `eventoViewRoute`): the
+ * Eventos list and an evento's screen (issue 38).
+ */
+export const EVENTO_VIEW_ROUTE_HANDLERS = {
+  "/admin/eventos": eventoListPage,
+  "/admin/eventos/[slug]": eventoPage,
 } as const satisfies Record<
   string,
   (options: EventoPageOptions) => Promise<PageResult<unknown>>

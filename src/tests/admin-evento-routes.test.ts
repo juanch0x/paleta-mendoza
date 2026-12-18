@@ -3,17 +3,24 @@ import { describe, expect, it } from "vitest";
 import type { EventoAdminRepository } from "../data/repositories/types";
 import { RESERVED_EVENTO_SLUGS } from "../domain/tournament-validation";
 import {
+  EVENTO_OPERATORS_ROUTE_HANDLERS,
   EVENTO_PLAY_ROUTE_HANDLERS,
+  eventoOperatorsRoute,
   eventoPlayRoute,
   eventoRoute,
+  eventoViewRoute,
+  type EventoOperatorsRepositories,
   type EventoPlayRepositories,
   type EventoRouteRepositories,
 } from "../server/admin/evento-route";
 import {
   EVENTO_ROUTE_HANDLERS,
+  EVENTO_VIEW_ROUTE_HANDLERS,
   type EventoPageOptions,
 } from "../server/admin/eventos";
+import type { OperatorsPageOptions } from "../server/admin/tournament-operators";
 import type {
+  OperatorDirectory,
   PageResult,
   Panel,
   PlayPageOptions,
@@ -22,11 +29,15 @@ import { categoryRecord, eventoRecord } from "./fake-eventos";
 
 // Every evento page (/admin/eventos/**, issue 36), found from src/pages,
 // as the tournament routes are held (admin-tournament-routes.test.ts):
-// each runs its handler through `eventoRoute`, or for its pairs, matches
-// and results (issue 37) the federation's handler through
-// `eventoPlayRoute`, and an operator gets 403 on GET and POST before any
-// repository is made or read. The .astro pages
-// cannot be rendered under Vitest, so their sources are read.
+// each runs its handler through its helper: `eventoRoute` for the admin's
+// own screens, `eventoViewRoute` for the list and an evento's screen,
+// `eventoPlayRoute` for its pairs, matches and results (issue 37, the
+// federation's handlers) and `eventoOperatorsRoute` for its operators
+// (issue 38, the federation's handler). On the admin's own screens an
+// operator, even one assigned, gets 403 on GET and POST before any
+// repository is made or read; the rest by role and status is in
+// operator-access-matrix.test.ts. The .astro pages cannot be rendered
+// under Vitest, so their sources are read.
 
 type Source = Record<string, string>;
 
@@ -87,7 +98,9 @@ function recordingRepositories() {
             },
     });
   };
-  const repositories: EventoRouteRepositories & EventoPlayRepositories = {
+  const repositories: EventoRouteRepositories &
+    EventoPlayRepositories &
+    EventoOperatorsRepositories = {
     async eventos() {
       calls.push("eventos()");
       return eventos;
@@ -102,12 +115,33 @@ function recordingRepositories() {
     async matches() {
       return store("matches()");
     },
+    async operators() {
+      return store<OperatorDirectory>("operators()");
+    },
   };
   return { repositories, calls };
 }
 
-/** Whether a route is one of the pairs, matches and results pages. */
-const isPlay = (route: string) => route in EVENTO_PLAY_ROUTE_HANDLERS;
+/** The helper each evento route runs its handler through. */
+function helperOf(route: string) {
+  if (route in EVENTO_PLAY_ROUTE_HANDLERS) return "eventoPlayRoute";
+  if (route in EVENTO_OPERATORS_ROUTE_HANDLERS) return "eventoOperatorsRoute";
+  if (route in EVENTO_VIEW_ROUTE_HANDLERS) return "eventoViewRoute";
+  return "eventoRoute";
+}
+
+/** The handler of a route, from the list of its helper. */
+const handlerOf = (route: string) =>
+  ({
+    ...EVENTO_ROUTE_HANDLERS,
+    ...EVENTO_VIEW_ROUTE_HANDLERS,
+    ...EVENTO_PLAY_ROUTE_HANDLERS,
+    ...EVENTO_OPERATORS_ROUTE_HANDLERS,
+  })[route] as (options: never) => Promise<PageResult<unknown>>;
+
+/** The admin's own screens: an operator never gets past their gate. */
+const adminOnly = (route: string) =>
+  route in EVENTO_ROUTE_HANDLERS || route in EVENTO_OPERATORS_ROUTE_HANDLERS;
 
 function run(panel: Panel, route: string, method: "GET" | "POST") {
   const { repositories, calls } = recordingRepositories();
@@ -126,33 +160,44 @@ function run(panel: Panel, route: string, method: "GET" | "POST") {
     }),
     params: { slug: "x", category: "1", pair: "1", match: "1" },
   };
-  const outcome = isPlay(route)
-    ? eventoPlayRoute(
-        context,
-        EVENTO_PLAY_ROUTE_HANDLERS[
-          route as keyof typeof EVENTO_PLAY_ROUTE_HANDLERS
-        ] as (options: PlayPageOptions) => Promise<PageResult<unknown>>,
-        repositories
-      )
-    : eventoRoute(
-        context,
-        EVENTO_ROUTE_HANDLERS[route as keyof typeof EVENTO_ROUTE_HANDLERS] as (
-          options: EventoPageOptions
-        ) => Promise<PageResult<unknown>>,
-        repositories
-      );
+  const handler = handlerOf(route);
+  const helper = helperOf(route);
+  const outcome =
+    helper === "eventoPlayRoute"
+      ? eventoPlayRoute(
+          context,
+          handler as (options: PlayPageOptions) => Promise<PageResult<unknown>>,
+          repositories
+        )
+      : helper === "eventoOperatorsRoute"
+        ? eventoOperatorsRoute(
+            context,
+            handler as (
+              options: OperatorsPageOptions
+            ) => Promise<PageResult<unknown>>,
+            repositories
+          )
+        : (helper === "eventoViewRoute" ? eventoViewRoute : eventoRoute)(
+            context,
+            handler as (
+              options: EventoPageOptions
+            ) => Promise<PageResult<unknown>>,
+            repositories
+          );
   return { outcome, calls };
 }
 
 describe("evento routes", () => {
-  it("finds the evento pages of issues 36 and 37", () => {
+  it("finds the evento pages of issues 36 to 38", () => {
     expect(routes.map(r => r.route).sort()).toEqual(
       [
         ...Object.keys(EVENTO_ROUTE_HANDLERS),
+        ...Object.keys(EVENTO_VIEW_ROUTE_HANDLERS),
         ...Object.keys(EVENTO_PLAY_ROUTE_HANDLERS),
+        ...Object.keys(EVENTO_OPERATORS_ROUTE_HANDLERS),
       ].sort()
     );
-    expect(routes.length).toBe(18);
+    expect(routes.length).toBe(19);
   });
 
   it("reserves every fixed segment under /admin/eventos/ as a slug", () => {
@@ -170,18 +215,13 @@ describe("evento routes", () => {
   });
 
   describe.each(routes)("$route", ({ route, source }) => {
-    const play = isPlay(route);
-    const handler = (
-      play
-        ? EVENTO_PLAY_ROUTE_HANDLERS[
-            route as keyof typeof EVENTO_PLAY_ROUTE_HANDLERS
-          ]
-        : EVENTO_ROUTE_HANDLERS[route as keyof typeof EVENTO_ROUTE_HANDLERS]
-    ) as { name: string };
+    const helper = helperOf(route);
+    const handler = handlerOf(route);
 
-    it(`runs its handler through ${play ? "eventoPlayRoute" : "eventoRoute"}`, () => {
-      expect(source).toContain(
-        `await ${play ? "eventoPlayRoute" : "eventoRoute"}(Astro, ${handler.name})`
+    it(`runs its handler through ${helper}`, () => {
+      expect(source).toContain(`await ${helper}(Astro, ${handler.name})`);
+      expect(source).toMatch(
+        /const outcome = await \w+\([^)]*\);\s*if \(outcome\.response\) return outcome\.response;/
       );
     });
 
@@ -205,20 +245,36 @@ describe("evento routes", () => {
       expect(source).toContain("export const prerender = false");
     });
 
-    it.each(["GET", "POST"] as const)(
-      "answers 403 on %s to an operator, even one assigned, before making any repository",
-      async method => {
-        const { outcome, calls } = run(operator, route, method);
-        const { response, result } = await outcome;
+    if (adminOnly(route)) {
+      it.each(["GET", "POST"] as const)(
+        "answers 403 on %s to an operator, even one assigned, before making any repository",
+        async method => {
+          const { outcome, calls } = run(operator, route, method);
+          const { response, result } = await outcome;
 
-        expect(response?.status).toBe(403);
-        expect(result).toBeUndefined();
-        expect(calls).toEqual([]);
-        await expect(response?.text()).resolves.toContain(
-          "Esta sección es solo para el administrador."
-        );
-      }
-    );
+          expect(response?.status).toBe(403);
+          expect(result).toBeUndefined();
+          expect(calls).toEqual([]);
+          const text = await response?.text();
+          expect(text).toContain(
+            "Este evento no está asignado a vos, ya terminó, o esto lo hace solo el administrador."
+          );
+          expect(text).toContain('href="/admin/eventos"');
+        }
+      );
+    } else {
+      it("lets an assigned operator through to the handler", async () => {
+        const { outcome, calls } = run(operator, route, "GET");
+        const { response, result } = await outcome.catch(() => ({
+          response: undefined,
+          result: undefined,
+        }));
+
+        expect(response?.status === 403).toBe(false);
+        expect(result ?? response ?? calls).toBeDefined();
+        expect(calls).toContain("eventos()");
+      });
+    }
 
     it("lets the admin through to the handler", async () => {
       const { outcome, calls } = run(admin, route, "GET");

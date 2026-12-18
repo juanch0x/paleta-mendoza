@@ -19,6 +19,8 @@ import {
   eventoPage,
   moveEventoCategoryPage,
   NO_CATEGORIES,
+  NO_EVENTOS_ASSIGNED,
+  NO_EVENTOS_YET,
   newEventoCategoryPage,
   newEventoPage,
   removeEventoCategoryPage,
@@ -794,10 +796,9 @@ describe.each(["in_progress", "finished"] as const)(
 );
 
 describe("an operator (issue 38 opens eventos to them)", () => {
-  const HANDLERS = [
-    eventoListPage,
+  /** The admin's own handlers: never an operator's, whatever the evento. */
+  const ADMIN_HANDLERS = [
     newEventoPage,
-    eventoPage,
     editEventoDetailsPage,
     newEventoCategoryPage,
     eventoCategoryPage,
@@ -808,7 +809,7 @@ describe("an operator (issue 38 opens eventos to them)", () => {
   ];
 
   it.each(
-    HANDLERS.flatMap(
+    ADMIN_HANDLERS.flatMap(
       handler =>
         [
           [handler.name, "GET", handler],
@@ -837,4 +838,143 @@ describe("an operator (issue 38 opens eventos to them)", () => {
       expect(db.calls).toEqual([]);
     }
   );
+
+  it("lists only the eventos assigned to them in draft or in progress, by their own id", async () => {
+    const { db, options } = setup([
+      eventoRecord("viejo", { status: "finished", operatorIds: ["u2"] }),
+      eventoRecord("ajeno", { operatorIds: ["u9"] }),
+      eventoRecord("borrador", { operatorIds: ["u2"] }),
+      eventoRecord("en-juego", { status: "in_progress", operatorIds: ["u2"] }),
+    ]);
+
+    const result = await eventoListPage(
+      options({ panel: operator, request: get("/admin/eventos") })
+    );
+
+    expect(result).toMatchObject({
+      kind: "render",
+      status: 200,
+      view: {
+        canCreate: false,
+        eventos: [{ slug: "en-juego" }, { slug: "borrador" }],
+      },
+    });
+    expect(db.calls).toEqual(["listAssignedTo"]);
+  });
+
+  it("says they have no eventos yet when none is assigned", async () => {
+    const { options } = setup([eventoRecord("ajeno", { operatorIds: ["u9"] })]);
+
+    const result = await eventoListPage(
+      options({ panel: operator, request: get("/admin/eventos") })
+    );
+
+    expect(result).toMatchObject({
+      view: { eventos: [], empty: NO_EVENTOS_ASSIGNED },
+    });
+  });
+
+  it("keeps the admin's empty list text", async () => {
+    const { options } = setup();
+
+    const result = await eventoListPage(
+      options({ request: get("/admin/eventos") })
+    );
+
+    expect(result).toMatchObject({ view: { empty: NO_EVENTOS_YET } });
+  });
+
+  it.each(["draft", "in_progress"] as const)(
+    "shows an assigned evento in %s with its pairs and matches only",
+    async status => {
+      const { options } = setup([
+        eventoRecord("nucleo", {
+          status,
+          operatorIds: ["u2"],
+          categories: [categoryRecord(1, { pairs: 2 })],
+        }),
+      ]);
+
+      const result = await eventoPage(
+        options({
+          panel: operator,
+          request: get("/admin/eventos/nucleo"),
+          slug: "nucleo",
+        })
+      );
+      if (result.kind !== "render" || "failure" in result.view) {
+        throw new Error("expected the evento screen");
+      }
+
+      expect(result.view.settings).toBe(false);
+      expect(result.view.rows).toEqual([]);
+      expect(result.view.categories).toEqual([]);
+      expect(result.view.categoriesEmpty).toBeUndefined();
+      expect(result.view.addCategory.state).toBe("hidden");
+      expect(result.view.operators).toBeUndefined();
+      expect(result.view.pairs).toEqual([
+        expect.objectContaining({
+          name: "Categoría 1",
+          href: "/admin/eventos/nucleo/1",
+        }),
+      ]);
+      expect(result.view.matches.href).toBe("/admin/eventos/nucleo/partidos");
+    }
+  );
+
+  it.each([
+    ["not assigned to them", { operatorIds: ["u9"] }],
+    ["finished", { status: "finished" as const, operatorIds: ["u2"] }],
+  ])("refuses the screen of an evento %s", async (_, overrides) => {
+    const { db, options } = setup([eventoRecord("nucleo", overrides)]);
+
+    const result = await eventoPage(
+      options({
+        panel: operator,
+        request: get("/admin/eventos/nucleo"),
+        slug: "nucleo",
+      })
+    );
+
+    expect(result).toEqual({ kind: "forbidden" });
+    expect(db.calls).toEqual(["get"]);
+  });
+
+  it("gets the same 403 for an unknown slug, which the admin gets as a 404", async () => {
+    const { options } = setup();
+    const request = get("/admin/eventos/no-existe");
+
+    await expect(
+      eventoPage(options({ panel: operator, request, slug: "no-existe" }))
+    ).resolves.toEqual({ kind: "forbidden" });
+    await expect(
+      eventoPage(options({ request, slug: "no-existe" }))
+    ).resolves.toEqual({ kind: "not-found" });
+  });
+});
+
+describe("the evento screen's Operadores row (issue 38)", () => {
+  it("shows the admin the count, linking to the evento's operators screen", async () => {
+    const { options } = setup([
+      eventoRecord("nucleo", { operatorIds: ["u2", "u3"] }),
+    ]);
+
+    const screen = await screenOf(options, "nucleo");
+
+    expect(screen.settings).toBe(true);
+    expect(screen.operators).toEqual({
+      countLabel: "2 asignados",
+      href: "/admin/eventos/nucleo/operadores",
+    });
+  });
+
+  it("keeps the count without a link once the evento finished", async () => {
+    const { options } = setup([
+      eventoRecord("nucleo", { status: "finished", operatorIds: [] }),
+    ]);
+
+    const screen = await screenOf(options, "nucleo");
+
+    expect(screen.operators).toEqual({ countLabel: "Ninguno asignado" });
+  });
 });

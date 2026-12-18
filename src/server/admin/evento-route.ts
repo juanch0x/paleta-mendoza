@@ -7,13 +7,22 @@ import type {
   TournamentAdminRecord,
 } from "../../data/repositories/types";
 import type { EventoPageOptions } from "./eventos";
-import { eventosAllowed } from "./eventos";
+import { eventosAllowed, eventoSettingsAllowed } from "./eventos";
 import {
   panelRoute,
   type RouteContext,
   type RouteOutcome,
 } from "./tournament-route";
-import type { PageResult, PlayPageOptions } from "./tournaments";
+import type {
+  OperatorDirectory,
+  PageResult,
+  Panel,
+  PlayPageOptions,
+} from "./tournaments";
+import {
+  tournamentOperatorsPage,
+  type OperatorsPageOptions,
+} from "./tournament-operators";
 import { matchResultPage } from "./match-result";
 import {
   deleteMatchPage,
@@ -28,11 +37,21 @@ import {
 } from "./tournament-pairs";
 
 // The one way an evento page (src/pages/admin/eventos/**) runs its handler:
-// the tournament pages' run (`panelRoute`), with the Eventos section's gate
-// (admin only until issue 38) checked before any repository is made. A
-// test holds every evento route to this helper. The pairs, matches and
-// results pages (issue 37) run the federation's handlers through
-// `eventoPlayRoute`, over the evento's own tables.
+// the tournament pages' run (`panelRoute`), with its gate checked before
+// any repository is made, and a 403 that sends an operator back to their
+// eventos. Issue 38 opens the section to the assigned operators, so each
+// route says which gate it takes:
+//
+// - `eventoRoute`: the admin's own screens (create, name and club,
+//   categories and their scoring). An operator never gets past the gate.
+// - `eventoViewRoute`: the Eventos list and an evento's screen, for both
+//   roles; the handler decides what an operator sees.
+// - `eventoPlayRoute`: the pairs, matches and results pages (issue 37),
+//   the federation's handlers over the evento's own tables, for both roles.
+// - `eventoOperatorsRoute`: the evento's operators (issue 38), the
+//   federation's handler over the evento's assignments; admin only.
+//
+// A test holds every evento route to these helpers.
 
 /** How the repositories are made; tests pass their own. */
 export type EventoRouteRepositories = {
@@ -47,8 +66,19 @@ export type EventoPlayRepositories = {
   matches: () => Promise<MatchAdminRepository>;
 };
 
+/** The repositories of an evento's operators page. */
+export type EventoOperatorsRepositories = {
+  eventos: () => Promise<
+    Pick<EventoAdminRepository, "get" | "assignOperator" | "removeOperator">
+  >;
+  /** The operator accounts as the user who sent `request` may read them. */
+  operators: (request: Request) => Promise<OperatorDirectory | undefined>;
+};
+
 /** The Worker's repositories, loaded only for a user who passed the gate. */
-const workerRepositories: EventoRouteRepositories & EventoPlayRepositories = {
+const workerRepositories: EventoRouteRepositories &
+  EventoPlayRepositories &
+  EventoOperatorsRepositories = {
   async eventos() {
     const { eventoAdminRepository } = await import("./database");
     return eventoAdminRepository();
@@ -65,17 +95,22 @@ const workerRepositories: EventoRouteRepositories & EventoPlayRepositories = {
     const { eventoMatchAdminRepository } = await import("./database");
     return eventoMatchAdminRepository();
   },
+  async operators(request) {
+    const { operatorAccountsFor } = await import("./database");
+    return operatorAccountsFor(request);
+  },
 };
 
-/** Runs an evento route's handler for the signed-in panel user. */
-export function eventoRoute<View>(
+/** An evento route's handler run behind `allowed`. */
+function eventoPageRoute<View>(
   context: RouteContext,
+  allowed: (panel: Panel) => boolean,
   handler: (options: EventoPageOptions) => Promise<PageResult<View>>,
-  repositories: EventoRouteRepositories = workerRepositories
+  repositories: EventoRouteRepositories
 ): Promise<RouteOutcome<View>> {
   return panelRoute(
     context,
-    eventosAllowed,
+    allowed,
     async panel => ({
       panel,
       request: context.request,
@@ -85,8 +120,29 @@ export function eventoRoute<View>(
       clubs: await repositories.clubs(),
     }),
     handler,
-    true
+    "not-your-evento"
   );
+}
+
+/** Runs one of the admin's own evento screens: never an operator's. */
+export function eventoRoute<View>(
+  context: RouteContext,
+  handler: (options: EventoPageOptions) => Promise<PageResult<View>>,
+  repositories: EventoRouteRepositories = workerRepositories
+): Promise<RouteOutcome<View>> {
+  return eventoPageRoute(context, eventoSettingsAllowed, handler, repositories);
+}
+
+/**
+ * Runs the Eventos list or an evento's screen, for the admin and the
+ * operators: the handler shows an operator only what is theirs.
+ */
+export function eventoViewRoute<View>(
+  context: RouteContext,
+  handler: (options: EventoPageOptions) => Promise<PageResult<View>>,
+  repositories: EventoRouteRepositories = workerRepositories
+): Promise<RouteOutcome<View>> {
+  return eventoPageRoute(context, eventosAllowed, handler, repositories);
 }
 
 /**
@@ -151,7 +207,44 @@ export function eventoPlayRoute<View>(
       };
     },
     handler,
-    true
+    "not-your-evento"
+  );
+}
+
+/**
+ * Runs an evento's operators page (issue 38): the federation's handler
+ * (issue 26), with the admin's gate first, then the evento read as a
+ * tournament record of kind `"evento"` and its assignments in
+ * `unofficial_tournament_operators`.
+ */
+export function eventoOperatorsRoute<View>(
+  context: RouteContext,
+  handler: (options: OperatorsPageOptions) => Promise<PageResult<View>>,
+  repositories: EventoOperatorsRepositories = workerRepositories
+): Promise<RouteOutcome<View>> {
+  return panelRoute(
+    context,
+    eventoSettingsAllowed,
+    async panel => {
+      const eventos = await repositories.eventos();
+      return {
+        panel,
+        request: context.request,
+        slug: context.params.slug,
+        tournaments: {
+          async get(slug: string) {
+            const evento = await eventos.get(slug);
+            return evento && eventoAsTournament(evento);
+          },
+          assignOperator: assignment => eventos.assignOperator(assignment),
+          removeOperator: assignment => eventos.removeOperator(assignment),
+        },
+        // Lazily: only a GET and an assignment read the accounts.
+        operators: () => repositories.operators(context.request),
+      };
+    },
+    handler,
+    "not-your-evento"
   );
 }
 
@@ -171,4 +264,12 @@ export const EVENTO_PLAY_ROUTE_HANDLERS = {
 } as const satisfies Record<
   string,
   (options: PlayPageOptions) => Promise<PageResult<unknown>>
+>;
+
+/** The handler of the evento operators page (issue 38): the federation's. */
+export const EVENTO_OPERATORS_ROUTE_HANDLERS = {
+  "/admin/eventos/[slug]/operadores": tournamentOperatorsPage,
+} as const satisfies Record<
+  string,
+  (options: OperatorsPageOptions) => Promise<PageResult<unknown>>
 >;

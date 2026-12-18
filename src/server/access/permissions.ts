@@ -201,8 +201,9 @@ const SECTION_ROLES: Record<PanelSection, readonly PanelRole[]> = {
   clubs: ["admin"],
   players: ["admin"],
   operators: ["admin"],
-  // Admin only until issue 38 assigns operators to eventos.
-  eventos: ["admin"],
+  // Both roles since issue 38: an operator's Eventos list holds only the
+  // eventos assigned to them, and each evento route checks its own action.
+  eventos: ["admin", "operator"],
 };
 
 /**

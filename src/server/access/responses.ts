@@ -13,6 +13,7 @@ export type Refusal =
   | Exclude<AdminAccess, { status: "admin" } | { status: "operator" }>
   | { status: "admin-only" }
   | { status: "not-your-tournament" }
+  | { status: "not-your-evento" }
   | { status: "cross-site" }
   | { status: "error" };
 
@@ -49,6 +50,11 @@ const MESSAGES: Record<Refusal["status"], { title: string; body: string }> = {
     title: "No tenés acceso a esto",
     body: "Este torneo no está asignado a vos, ya terminó, o esto lo hace solo el administrador.",
   },
+  // The same refusal on an evento (issue 38).
+  "not-your-evento": {
+    title: "No tenés acceso a esto",
+    body: "Este evento no está asignado a vos, ya terminó, o esto lo hace solo el administrador.",
+  },
   misconfigured: {
     title: "El panel no está disponible",
     body: "El inicio de sesión del panel todavía no está configurado.",
@@ -77,6 +83,7 @@ const STATUS: Record<Refusal["status"], number> = {
   forbidden: 403,
   "admin-only": 403,
   "not-your-tournament": 403,
+  "not-your-evento": 403,
   "cross-site": 403,
   // Fail closed: the login is not set up, or checking it failed.
   misconfigured: 503,
@@ -89,6 +96,7 @@ const BACK_LINKS: Partial<Record<Refusal["status"], string>> = {
   // An operator is signed in and may still use the rest of the panel.
   "admin-only": '<a href="/admin">Volver al panel</a>',
   "not-your-tournament": '<a href="/admin/torneos">Volver a tus torneos</a>',
+  "not-your-evento": '<a href="/admin/eventos">Volver a tus eventos</a>',
 };
 
 /** The refusal for an admin page or API route. */

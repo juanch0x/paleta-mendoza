@@ -6,7 +6,7 @@ import EditableRow from "@/components/admin/EditableRow.astro";
 import LinkRow from "@/components/admin/LinkRow.astro";
 import ListSection from "@/components/admin/ListSection.astro";
 import StatusBadge from "@/components/admin/tournaments/StatusBadge.astro";
-import { eventoRoute } from "@/server/admin/evento-route";
+import { eventoViewRoute } from "@/server/admin/evento-route";
 import {
   EVENTO_FAILURES,
   eventoPage,
@@ -24,12 +24,15 @@ import {
 // one row per category in its order ("Núcleo A", "al mejor de 1 a 21 · 6
 // parejas", "›"), each a link to the category's screen, and under the card
 // "Agregar categoría" (outline) while the evento is a draft, or the reason.
-// No filled button: the lifecycle bar comes with issue 39. Admin only;
-// rendered on demand behind src/middleware.ts. No JavaScript.
+// "Operadores": the count, a link to the evento's operators screen (issue
+// 38). No filled button: the lifecycle bar comes with issue 39. An assigned
+// operator sees only "Parejas" and "Partidos" (the handler builds nothing
+// else for them); anyone else gets 403. Rendered on demand behind
+// src/middleware.ts. No JavaScript.
 export const prerender = false;
 
 const slug = Astro.params.slug ?? "";
-const outcome = await eventoRoute(Astro, eventoPage);
+const outcome = await eventoViewRoute(Astro, eventoPage);
 if (outcome.response) return outcome.response;
 const result = outcome.result;
 Astro.response.status = result.kind === "not-found" ? 404 : result.status;
@@ -128,45 +131,58 @@ const NOTICES: Record<EventoNotice, string> = {
         />
       </ListSection>
 
-      <ListSection id="datos" title="Datos">
-        {result.view.rows.map(row => (
-          <EditableRow row={row} />
-        ))}
-      </ListSection>
+      {result.view.settings && (
+        <>
+          <ListSection id="datos" title="Datos">
+            {result.view.rows.map(row => (
+              <EditableRow row={row} />
+            ))}
+          </ListSection>
 
-      <ListSection
-        id="categorias"
-        title="Categorías"
-        list={result.view.categories.length > 0}
-      >
-        {result.view.categories.map(category => (
-          <LinkRow
-            href={category.href}
-            value={category.name}
-            sub={category.detail}
-          />
-        ))}
-        <Fragment slot="after">
-          {result.view.categoriesEmpty && (
-            <p class="mt-3 text-xl" data-testid="categories-empty">
-              {result.view.categoriesEmpty}
-            </p>
+          {result.view.operators && (
+            <ListSection id="operadores" title="Operadores">
+              <LinkRow
+                href={result.view.operators.href}
+                value={result.view.operators.countLabel}
+              />
+            </ListSection>
           )}
-          {result.view.addCategory.state === "enabled" ? (
-            <Button
-              variant="secondary"
-              href={result.view.addCategory.href}
-              class="mt-4 w-full sm:w-auto"
-            >
-              <span aria-hidden="true">+</span> Agregar categoría
-            </Button>
-          ) : result.view.addCategory.state === "disabled" ? (
-            <p class="text-foreground/75 mt-3 text-base">
-              {result.view.addCategory.reason}
-            </p>
-          ) : null}
-        </Fragment>
-      </ListSection>
+
+          <ListSection
+            id="categorias"
+            title="Categorías"
+            list={result.view.categories.length > 0}
+          >
+            {result.view.categories.map(category => (
+              <LinkRow
+                href={category.href}
+                value={category.name}
+                sub={category.detail}
+              />
+            ))}
+            <Fragment slot="after">
+              {result.view.categoriesEmpty && (
+                <p class="mt-3 text-xl" data-testid="categories-empty">
+                  {result.view.categoriesEmpty}
+                </p>
+              )}
+              {result.view.addCategory.state === "enabled" ? (
+                <Button
+                  variant="secondary"
+                  href={result.view.addCategory.href}
+                  class="mt-4 w-full sm:w-auto"
+                >
+                  <span aria-hidden="true">+</span> Agregar categoría
+                </Button>
+              ) : result.view.addCategory.state === "disabled" ? (
+                <p class="text-foreground/75 mt-3 text-base">
+                  {result.view.addCategory.reason}
+                </p>
+              ) : null}
+            </Fragment>
+          </ListSection>
+        </>
+      )}
     </AdminLayout>
   )
 }

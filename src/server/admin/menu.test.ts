@@ -13,9 +13,10 @@ describe("panelMenu", () => {
     ]);
   });
 
-  it("gives an operator only Torneos (their assigned tournaments), no Eventos until issue 38", () => {
+  it("gives an operator Torneos and Eventos (their assigned ones, issue 38)", () => {
     expect(panelMenu({ id: "u2", role: "user" })).toEqual([
       { section: "tournaments", label: "Torneos", href: "/admin/torneos" },
+      { section: "eventos", label: "Eventos", href: "/admin/eventos" },
     ]);
   });
 
@@ -25,10 +26,10 @@ describe("panelMenu", () => {
 });
 
 describe("panelHome (what /admin shows)", () => {
-  it("shows an operator the Torneos entry only", () => {
+  it("shows an operator the Torneos and Eventos entries only", () => {
     expect(
       panelHome({ id: "u2", role: "user" }).menu.map(i => i.label)
-    ).toEqual(["Torneos"]);
+    ).toEqual(["Torneos", "Eventos"]);
   });
 
   it("shows the admin the whole menu", () => {
