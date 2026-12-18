@@ -38,3 +38,9 @@
   - **Race:** the tournaments table has no `version`, so the store computes a stamp in SQL (match count, version sum, latest `updated_at`, each pair's category). The write carries the stamp read in the same request and lands only while the tournament is finished and the stamp is unchanged. No migration.
   - A match with a result in a finished tournament may get other sides and a past date. Its result stays as stored.
   - Checked with curl on `astro dev` against local D1 (no browser): a corrected result landed and the player profiles showed it; clearing a result and moving the only final were refused with their problems; scoring and a new match answered 409. Not checked by hand: the phone layout, the annual tables (the seeded players did not show there) and an operator's 403 (covered by tests).
+- 2026-12-18 (agent, review fixes on PR #65):
+  - **Sides of a match with a result** (owner decision, 2026-12-18). The same two pairs on the other sides write the stored sets inverted in the same update, so the winner stays, and the list says so. Another pair first shows "Con este cambio, el partido lo gana <pareja>." and writes only with the posted `confirmarParejas` matching the new sides.
+  - **A result stays where it was played.** A match with a result keeps its category, stage and zone. A pair keeps its category while it plays matches, and its zone while one of its group matches has a result. The pair zone rule is checked in the domain, in the form (`zoneUsedByResults`) and in the SQL update, in any status. A store refusal names the real reason.
+  - `finishProblems` now also refuses a category with more than one final (`two-finals`).
+  - Stored sets that cannot be read are named as their own problem ("No se puede leer el resultado guardado…"). They still block a correction until that match gets a result again.
+  - `matches.create` never writes to a finished tournament, even with a stamp.
