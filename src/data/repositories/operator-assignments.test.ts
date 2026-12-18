@@ -11,8 +11,12 @@ import type { OperatorAssignments, TournamentListEntry } from "./types";
 // issue 38 for eventos), run on a local D1: the same statements on
 // `tournament_operators` and on `unofficial_tournament_operators`. Each kind
 // has the same three tournaments with the same slugs: "borrador" (draft),
-// "en-juego" (in progress) and "viejo" (finished). Nobody is assigned to
-// anything at the start, so every assignment below is the test's own.
+// "en-juego" (in progress) and "viejo" (finished). "borrador" is the newer
+// of the two open ones (id 2 against 1) and sorts first by slug, so the
+// list in id order, newest first, can't pass by sorting slugs backwards
+// (with "en-juego" as the newer one, it could).
+// Nobody is assigned to anything at the start, so every assignment below
+// is the test's own.
 
 const RESET = [
   "DELETE FROM tournament_operators",
@@ -31,12 +35,12 @@ const RESET = [
     "('op-1', 'Operadora Uno', 'op1@example.com', 'user'), " +
     "('op-2', 'Operador Dos', 'op2@example.com', 'user')",
   "INSERT INTO tournaments (id, slug, name, club_id, status, scoring) VALUES " +
-    "(1, 'borrador', 'Borrador', 'regatas', 'draft', '{\"bestOf\":1,\"targets\":[21]}'), " +
-    "(2, 'en-juego', 'En juego', 'regatas', 'in_progress', '{\"bestOf\":1,\"targets\":[21]}'), " +
+    "(1, 'en-juego', 'En juego', 'regatas', 'in_progress', '{\"bestOf\":1,\"targets\":[21]}'), " +
+    "(2, 'borrador', 'Borrador', 'regatas', 'draft', '{\"bestOf\":1,\"targets\":[21]}'), " +
     "(3, 'viejo', 'Viejo', 'regatas', 'finished', '{\"bestOf\":1,\"targets\":[21]}')",
   "INSERT INTO unofficial_tournaments (id, slug, name, club_id, status) VALUES " +
-    "(1, 'borrador', 'Borrador', 'regatas', 'draft'), " +
-    "(2, 'en-juego', 'En juego', 'regatas', 'in_progress'), " +
+    "(1, 'en-juego', 'En juego', 'regatas', 'in_progress'), " +
+    "(2, 'borrador', 'Borrador', 'regatas', 'draft'), " +
     "(3, 'viejo', 'Viejo', 'regatas', 'finished')",
 ];
 
@@ -153,18 +157,18 @@ describe("D1 operator assignments, on both kinds", () => {
 
       expect(await repository.listAssignedTo("op-1")).toEqual([
         {
-          slug: "en-juego",
-          name: "En juego",
-          clubId: "regatas",
-          clubName: "Regatas",
-          status: "in_progress",
-        },
-        {
           slug: "borrador",
           name: "Borrador",
           clubId: "regatas",
           clubName: "Regatas",
           status: "draft",
+        },
+        {
+          slug: "en-juego",
+          name: "En juego",
+          clubId: "regatas",
+          clubName: "Regatas",
+          status: "in_progress",
         },
       ]);
       expect(await repository.listAssignedTo("op-2")).toEqual([]);
