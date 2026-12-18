@@ -16,13 +16,13 @@ Generate with `pnpm db:generate` and review by hand. The expression index (and a
 
 **Blocked by:** None. Open question below.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Drizzle schema for the five tables as above; a generated, hand-reviewed migration plus a custom one for the expression index; a test pins that one player can be in two pairs of the same evento category
-- [ ] Migrations apply cleanly to local D1; `migrations list` shows nothing pending
-- [ ] Constraint tests on a migrated local D1 (like the issue 13 tests), each an insert or delete the database refuses: a category of another evento on a pair or match; a match side that is a pair of another evento or category; the same player twice in a pair; (B, A) after (A, B); a player in two pairs of the same evento and category (insert and update); equal sides; sets with a NULL side; sets that are not a JSON array; scoring that is not a JSON object; a bad `scheduled_at`; a `grupo` match without zone; a two-character zone; two categories with the same name in one evento; a duplicate match number; an unknown stage; an operator row for an unknown user or evento; deleting an evento, category, pair, player or user that is referenced
-- [ ] Tests that the allowed cases pass: two eventos `in_progress` at once, and one alongside a federation tournament `in_progress`; a player in two categories of one evento (Gemma Moiso, Benjamín Yornet); the same category name in two eventos; a knockout match with NULL sides
-- [ ] No existing table changes; federation tests still pass
+- [x] Drizzle schema for the five tables as above; a generated, hand-reviewed migration plus a custom one for the expression index; a test pins that one player can be in two pairs of the same evento category
+- [x] Migrations apply cleanly to local D1; `migrations list` shows nothing pending
+- [x] Constraint tests on a migrated local D1 (like the issue 13 tests), each an insert or delete the database refuses: a category of another evento on a pair or match; a match side that is a pair of another evento or category; the same player twice in a pair; (B, A) after (A, B); equal sides; sets with a NULL side; sets that are not a JSON array; scoring that is not a JSON object; a bad `scheduled_at`; a `grupo` match without zone; a two-character zone; two categories with the same name in one evento; a duplicate match number; an unknown stage; an operator row for an unknown user or evento; deleting an evento, category, pair, player or user that is referenced
+- [x] Tests that the allowed cases pass: two eventos `in_progress` at once, and one alongside a federation tournament `in_progress`; a player in two categories of one evento (Gemma Moiso, Benjamín Yornet); the same category name in two eventos; a knockout match with NULL sides
+- [x] No existing table changes; federation tests still pass
 - [ ] Owner commands for preview and production (backup, Time Travel bookmark, `migrations list`, `migrations apply`, a `sqlite_master` check of the five tables) are written in a comment here, not run by the agent
 
 **Out of scope:**
@@ -68,3 +68,4 @@ Generate with `pnpm db:generate` and review by hand. The expression index (and a
     The five tables: `unofficial_categories`, `unofficial_matches`, `unofficial_pairs`, `unofficial_tournament_operators`, `unofficial_tournaments`.
 
     Rollback: a code revert with the tables left in place. The migrations only add tables and indexes, and no code reads them yet. Do not `DROP` them by hand: their rows in `d1_migrations` would stay, so a later apply would skip 0010 and 0011. To undo data, restore to the Time Travel bookmark noted above.
+- 2026-12-18 (resolved, PR #66, merge 45af2d9): migrations 0010 (five new tables) and 0011 (the unordered-players index on `unofficial_pairs`) are additive only. A risk review found no issues. **Still for the owner:** apply 0010 and 0011 on the preview database and then on production with the commands in the PR #66 body, before issue 34 is merged.
