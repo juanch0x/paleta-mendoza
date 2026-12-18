@@ -14,8 +14,8 @@ import { tournamentPath } from "@/server/admin/tournaments";
 // One match of a tournament: its category, stage, zone, date and
 // time, sides and note. Rendered on demand behind src/middleware.ts
 // (session, role, and the same-origin rule for POST). The handler asks the
-// permission helper first (only the admin until issue 26, never in a
-// finished tournament). The form carries the version it was opened on, so a
+// permission helper first (the admin and the assigned operators; only the
+// admin in a finished tournament, issue 30, each save checked again). The form carries the version it was opened on, so a
 // save after someone else changed the match writes nothing. Only POST
 // writes, then goes back to the same filtered list at this match. "Borrar
 // partido" sits at the bottom, disabled with its reason when the match has a

@@ -1,0 +1,22 @@
+---
+import Alert from "@/components/admin/Alert.astro";
+
+// The admin's note at the top of a finished tournament's screens (issue
+// 30): it finished, it can still be corrected, and every change is
+// checked again before it is saved.
+
+export interface Props {
+  note: string;
+}
+
+const { note } = Astro.props;
+---
+
+<Alert
+  tone="warning"
+  id="torneo-terminado"
+  title="Este torneo terminó."
+  class="mt-6"
+>
+  <p>{note}</p>
+</Alert>

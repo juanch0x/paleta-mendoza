@@ -1,4 +1,5 @@
 ---
+import FinishProblems from "@/components/admin/tournaments/FinishProblems.astro";
 import Alert from "@/components/admin/Alert.astro";
 import Button from "@/components/admin/Button.astro";
 import ErrorSummary from "@/components/admin/ErrorSummary.astro";
@@ -38,7 +39,8 @@ import {
 // writing nothing.
 // A match with a result keeps its category and sides: they are shown fixed
 // with the reason under them (the button rule for a limit on part of the
-// record). A repeated pairing comes back with a warning at the top and a
+// record), except in a finished tournament, where the admin may correct
+// them (issue 30) and a line says the result stays as it is. A repeated pairing comes back with a warning at the top and a
 // confirm button that resubmits the same form. The server checks
 // everything again and keeps what was typed.
 
@@ -77,6 +79,8 @@ const saveLabel = view.confirmRepeat
     </Alert>
   )
 }
+
+{view.finishProblems && <FinishProblems problems={view.finishProblems} />}
 
 {
   view.confirmRepeat && (
@@ -284,6 +288,13 @@ const saveLabel = view.confirmRepeat
         disabled={!view.showSides}
         class="min-w-0"
       >
+        {view.result && (
+          <p class="text-foreground/75 mt-4 text-base">
+            Este partido tiene resultado ({view.result}). Si cambiás las
+            parejas, el resultado queda igual: los primeros games de cada set
+            son de la Pareja 1.
+          </p>
+        )}
         <SelectField
           id={MATCH_FIELD_IDS.sideA}
           name="sideA"

@@ -1,4 +1,5 @@
 ---
+import FinishProblems from "@/components/admin/tournaments/FinishProblems.astro";
 import Alert from "@/components/admin/Alert.astro";
 import Button from "@/components/admin/Button.astro";
 import ErrorSummary from "@/components/admin/ErrorSummary.astro";
@@ -50,6 +51,8 @@ const listId = "players-list";
     </Alert>
   )
 }
+
+{view.finishProblems && <FinishProblems problems={view.finishProblems} />}
 
 {
   view.confirmResults && (

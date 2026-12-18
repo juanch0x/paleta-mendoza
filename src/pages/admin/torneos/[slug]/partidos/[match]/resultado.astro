@@ -11,7 +11,8 @@ import { tournamentRoute } from "@/server/admin/tournament-route";
 // A match's result screen (issue 24), where its card on the matches page
 // leads. Rendered on demand behind src/middleware.ts (session, role, and
 // the same-origin rule for POST). The handler asks the permission helper
-// first (only the admin until issue 26, never in a finished tournament).
+// first (the admin and the assigned operators; only the admin in a finished
+// tournament, issue 30, where a result is corrected but never cleared).
 // The form carries what it saw of the match, so a save after someone else
 // changed it writes nothing and shows what is stored now. A plain POST goes
 // back to the same filtered list, at the next match to load; the matches
