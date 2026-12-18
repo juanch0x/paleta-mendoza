@@ -455,3 +455,257 @@ export const tournamentOperators = sqliteTable(
     index("tournament_operators_user_id_idx").on(table.userId),
   ]
 );
+
+// Unofficial tournaments (eventos), phase 5: docs/adr/0001-replace-sheets-with-d1.md
+// ("Unofficial", amended 2026-12-18) and issue 32. They mirror the federation
+// tables and share `clubs`, `players`, `stages` and Better Auth's `user`.
+
+/**
+ * An unofficial tournament (evento). Like `tournaments`, without `scoring`:
+ * each evento category has its own. There is no single-in-progress index:
+ * several eventos can be `in_progress` at once, and alongside a federation
+ * tournament in progress.
+ */
+export const unofficialTournaments = sqliteTable(
+  "unofficial_tournaments",
+  {
+    id: integer("id").primaryKey(),
+    slug: text("slug").notNull().unique(),
+    name: text("name").notNull(),
+    clubId: text("club_id")
+      .notNull()
+      .references(() => clubs.id, { onDelete: "restrict" }),
+    status: text("status", { enum: TOURNAMENT_STATUSES })
+      .notNull()
+      .default("draft"),
+    delayMinutes: integer("delay_minutes"),
+    notice: text("notice"),
+    noticeUpdatedAt: text("notice_updated_at"),
+  },
+  table => [
+    check(
+      "unofficial_tournaments_status",
+      sql`${table.status} IN ('draft', 'in_progress', 'finished')`
+    ),
+    check(
+      "unofficial_tournaments_delay_minutes",
+      sql`${table.delayMinutes} IS NULL OR (typeof(${table.delayMinutes}) = 'integer' AND ${table.delayMinutes} >= 0)`
+    ),
+    index("unofficial_tournaments_club_id_idx").on(table.clubId),
+  ]
+);
+
+export type UnofficialTournamentRow = typeof unofficialTournaments.$inferSelect;
+
+/**
+ * A category of one evento ("Núcleo A", "Goma B"). Names are free and repeat
+ * across eventos, so the id is an integer. `scoring` has the shape of
+ * `tournaments.scoring` (`{"bestOf":1,"targets":[21]}`). `UNIQUE (id,
+ * tournament_id)` is the target of the composite foreign keys from
+ * `unofficial_pairs` and `unofficial_matches`.
+ */
+export const unofficialCategories = sqliteTable(
+  "unofficial_categories",
+  {
+    id: integer("id").primaryKey(),
+    tournamentId: integer("tournament_id")
+      .notNull()
+      .references(() => unofficialTournaments.id, { onDelete: "restrict" }),
+    name: text("name").notNull(),
+    scoring: text("scoring").notNull(),
+    sortOrder: integer("sort_order").notNull(),
+  },
+  table => [
+    check(
+      "unofficial_categories_scoring_json",
+      sql`CASE WHEN json_valid(${table.scoring}) THEN json_type(${table.scoring}) = 'object' ELSE 0 END`
+    ),
+    uniqueIndex("unofficial_categories_tournament_name_unique").on(
+      table.tournamentId,
+      table.name
+    ),
+    uniqueIndex("unofficial_categories_id_tournament_unique").on(
+      table.id,
+      table.tournamentId
+    ),
+  ]
+);
+
+export type UnofficialCategoryRow = typeof unofficialCategories.$inferSelect;
+
+/**
+ * A pair in one category of an evento. Mirrors `pairs`, with one exception:
+ * there is no one-pair-per-player-per-category trigger, because in an evento
+ * a player may be in several pairs of one category (owner, 2026-12-18). The
+ * unordered (A, B) / (B, A) uniqueness is an expression index in
+ * `drizzle/0011_unofficial_pairs_unordered_players.sql`. The category must
+ * belong to the same evento (composite foreign key).
+ */
+export const unofficialPairs = sqliteTable(
+  "unofficial_pairs",
+  {
+    id: integer("id").primaryKey(),
+    tournamentId: integer("tournament_id")
+      .notNull()
+      .references(() => unofficialTournaments.id, { onDelete: "restrict" }),
+    categoryId: integer("category_id").notNull(),
+    zone: text("zone"),
+    player1Id: integer("player_1_id")
+      .notNull()
+      .references(() => players.id, { onDelete: "restrict" }),
+    player2Id: integer("player_2_id")
+      .notNull()
+      .references(() => players.id, { onDelete: "restrict" }),
+  },
+  table => [
+    foreignKey({
+      name: "unofficial_pairs_category_fk",
+      columns: [table.categoryId, table.tournamentId],
+      foreignColumns: [
+        unofficialCategories.id,
+        unofficialCategories.tournamentId,
+      ],
+    }).onDelete("restrict"),
+    check(
+      "unofficial_pairs_distinct_players",
+      sql`${table.player1Id} <> ${table.player2Id}`
+    ),
+    check(
+      "unofficial_pairs_zone",
+      sql`${table.zone} IS NULL OR (length(${table.zone}) = 1 AND ${table.zone} GLOB '[A-Z0-9]')`
+    ),
+    uniqueIndex("unofficial_pairs_id_tournament_category_unique").on(
+      table.id,
+      table.tournamentId,
+      table.categoryId
+    ),
+    index("unofficial_pairs_tournament_category_zone_idx").on(
+      table.tournamentId,
+      table.categoryId,
+      table.zone
+    ),
+    index("unofficial_pairs_player_1_id_idx").on(table.player1Id),
+    index("unofficial_pairs_player_2_id_idx").on(table.player2Id),
+  ]
+);
+
+export type UnofficialPairRow = typeof unofficialPairs.$inferSelect;
+
+/**
+ * A match of an evento. Mirrors `matches` (same CHECKs, see its comment): the
+ * category belongs to the same evento, and a side is a pair of the same
+ * evento and category or NULL.
+ */
+export const unofficialMatches = sqliteTable(
+  "unofficial_matches",
+  {
+    id: integer("id").primaryKey(),
+    tournamentId: integer("tournament_id")
+      .notNull()
+      .references(() => unofficialTournaments.id, { onDelete: "restrict" }),
+    categoryId: integer("category_id").notNull(),
+    stageId: text("stage_id")
+      .notNull()
+      .references(() => stages.id, { onDelete: "restrict" }),
+    number: integer("number").notNull(),
+    zone: text("zone"),
+    scheduledAt: text("scheduled_at"),
+    note: text("note"),
+    sets: text("sets"),
+    sideAPairId: integer("side_a_pair_id"),
+    sideBPairId: integer("side_b_pair_id"),
+    version: integer("version").notNull().default(0),
+    updatedBy: text("updated_by"),
+    updatedAt: text("updated_at"),
+  },
+  table => [
+    foreignKey({
+      name: "unofficial_matches_category_fk",
+      columns: [table.categoryId, table.tournamentId],
+      foreignColumns: [
+        unofficialCategories.id,
+        unofficialCategories.tournamentId,
+      ],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "unofficial_matches_side_a_pair_fk",
+      columns: [table.sideAPairId, table.tournamentId, table.categoryId],
+      foreignColumns: [
+        unofficialPairs.id,
+        unofficialPairs.tournamentId,
+        unofficialPairs.categoryId,
+      ],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "unofficial_matches_side_b_pair_fk",
+      columns: [table.sideBPairId, table.tournamentId, table.categoryId],
+      foreignColumns: [
+        unofficialPairs.id,
+        unofficialPairs.tournamentId,
+        unofficialPairs.categoryId,
+      ],
+    }).onDelete("restrict"),
+    uniqueIndex("unofficial_matches_tournament_number_unique").on(
+      table.tournamentId,
+      table.number
+    ),
+    check(
+      "unofficial_matches_distinct_sides",
+      sql`${table.sideAPairId} <> ${table.sideBPairId}`
+    ),
+    check(
+      "unofficial_matches_sets_need_sides",
+      sql`${table.sets} IS NULL OR (${table.sideAPairId} IS NOT NULL AND ${table.sideBPairId} IS NOT NULL)`
+    ),
+    check(
+      "unofficial_matches_sets_json_array",
+      sql`${table.sets} IS NULL OR (CASE WHEN json_valid(${table.sets}) THEN json_type(${table.sets}) = 'array' ELSE 0 END)`
+    ),
+    check(
+      "unofficial_matches_scheduled_at",
+      sql`${table.scheduledAt} IS NULL OR strftime('%Y-%m-%dT%H:%M', ${table.scheduledAt}) IS ${table.scheduledAt}`
+    ),
+    check(
+      "unofficial_matches_zone",
+      sql`${table.zone} IS NULL OR (length(${table.zone}) = 1 AND ${table.zone} GLOB '[A-Z0-9]')`
+    ),
+    check(
+      "unofficial_matches_grupo_has_zone",
+      sql`${table.stageId} <> 'grupo' OR ${table.zone} IS NOT NULL`
+    ),
+    index("unofficial_matches_tournament_scheduled_at_idx").on(
+      table.tournamentId,
+      table.scheduledAt
+    ),
+    index("unofficial_matches_tournament_category_stage_idx").on(
+      table.tournamentId,
+      table.categoryId,
+      table.stageId
+    ),
+    index("unofficial_matches_side_a_pair_id_idx").on(table.sideAPairId),
+    index("unofficial_matches_side_b_pair_id_idx").on(table.sideBPairId),
+  ]
+);
+
+export type UnofficialMatchRow = typeof unofficialMatches.$inferSelect;
+
+/**
+ * Which operators may run which evento. Mirrors `tournament_operators`
+ * (`drizzle/0009_tournament_operators.sql`); it replaces the ADR's
+ * email-based `unofficial_operators`.
+ */
+export const unofficialTournamentOperators = sqliteTable(
+  "unofficial_tournament_operators",
+  {
+    tournamentId: integer("tournament_id")
+      .notNull()
+      .references(() => unofficialTournaments.id, { onDelete: "restrict" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "restrict" }),
+  },
+  table => [
+    primaryKey({ columns: [table.tournamentId, table.userId] }),
+    index("unofficial_tournament_operators_user_id_idx").on(table.userId),
+  ]
+);
