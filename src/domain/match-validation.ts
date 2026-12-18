@@ -93,6 +93,13 @@ export type MatchState = {
     sideB: number | null;
     scheduledAt: string | null;
   };
+  /**
+   * A correction to a finished tournament (issue 30): any past date may be
+   * chosen, and a match with a result may get other sides (the result
+   * stays as stored), though never "a definir". The finish checks run on
+   * top, in the handler.
+   */
+  finished?: boolean;
 };
 
 /** The stage that needs a zone. */
@@ -125,6 +132,8 @@ export const MATCH_MESSAGES = {
   sameSides: "Elegí dos parejas distintas.",
   sidesLocked:
     "Este partido ya tiene resultado, así que las parejas no se cambian. Borrá el resultado primero.",
+  sidesRequiredWithResult:
+    "Este partido tiene resultado: elegí las dos parejas que lo jugaron.",
   noteTooLong: `La nota puede tener hasta ${MATCH_NOTE_MAX_LENGTH} letras.`,
 } as const;
 
@@ -241,7 +250,7 @@ export function checkMatch(
   if (!scheduledAt) fail("scheduledAt", MATCH_MESSAGES.scheduledAtRequired);
   else if (!parts || !isRealDay(parts[1]) || !isRealTime(parts[2]))
     fail("scheduledAt", MATCH_MESSAGES.scheduledAtInvalid);
-  else if (parts[1] < state.today && parts[1] !== storedDay)
+  else if (!state.finished && parts[1] < state.today && parts[1] !== storedDay)
     fail("scheduledAt", MATCH_MESSAGES.scheduledAtPast);
   else if (scheduledAt !== state.editing?.scheduledAt) {
     // As the past-day rule: only on create or when the time changes, so a
@@ -256,7 +265,11 @@ export function checkMatch(
 
   const sides = { sideA: readSide(form.sideA), sideB: readSide(form.sideB) };
   const { editing } = state;
-  if (editing?.hasResult) {
+  if (editing?.hasResult && state.finished) {
+    for (const field of ["sideA", "sideB"] as const)
+      if (sides[field] === null)
+        fail(field, MATCH_MESSAGES.sidesRequiredWithResult);
+  } else if (editing?.hasResult) {
     if (categoryId !== editing.categoryId)
       fail("categoryId", MATCH_MESSAGES.sidesLocked);
     for (const field of ["sideA", "sideB"] as const)
