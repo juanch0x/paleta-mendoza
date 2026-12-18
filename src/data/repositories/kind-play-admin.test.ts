@@ -309,6 +309,91 @@ describe.each(KINDS)("D1 pairs and matches of a $kind", k => {
     ]);
     expect(state?.stamp).toEqual(expect.any(String));
   });
+
+  it("refuses every write to a finished tournament without its stamp", async () => {
+    // Match 30 of the finished "viejo", pair 20 against a definir.
+    await proxy.env.DB.prepare(
+      `INSERT INTO ${k.matches} (id, tournament_id, category_id, stage_id, number, zone, scheduled_at, side_a_pair_id, side_b_pair_id, sets, version) VALUES (30, 2, ${k.kind === "evento" ? "200" : "'tercera'"}, 'final', 1, NULL, '2027-01-10T18:00', 20, NULL, NULL, 1)`
+    ).run();
+    const finishedSeen = {
+      expectedVersion: 1,
+      expectedUpdatedAt: null,
+      expectedNumber: 1,
+    };
+    const theirs = k.kind === "evento" ? "200" : "tercera";
+    await expect(
+      pairs().create(pair({ tournamentSlug: "viejo", categoryId: theirs }))
+    ).resolves.toBe("not-editable");
+    await expect(
+      pairs().update({
+        ...pair({
+          tournamentSlug: "viejo",
+          categoryId: theirs,
+          player1: "ana",
+          player2: "eva",
+        }),
+        id: 20,
+      })
+    ).resolves.toBe("not-editable");
+    await expect(
+      matches().create(
+        match({
+          tournamentSlug: "viejo",
+          categoryId: theirs,
+          sideA: 20,
+          sideB: null,
+          scheduledAt: "2027-01-11T18:00",
+        })
+      )
+    ).resolves.toBe("not-editable");
+    await expect(
+      matches().update({
+        ...match({
+          tournamentSlug: "viejo",
+          categoryId: theirs,
+          stageId: "final",
+          sideA: 20,
+          sideB: null,
+          scheduledAt: "2027-01-10T19:00",
+        }),
+        id: 30,
+        ...finishedSeen,
+      })
+    ).resolves.toBe("not-editable");
+    await expect(
+      matches().delete({ tournamentSlug: "viejo", id: 30, ...finishedSeen })
+    ).resolves.not.toBe("deleted");
+    expect(
+      await count(
+        `SELECT count(*) AS n FROM ${k.matches} WHERE tournament_id = 2`
+      )
+    ).toBe(1);
+    expect(
+      await count(
+        `SELECT count(*) AS n FROM ${k.pairs} WHERE tournament_id = 2`
+      )
+    ).toBe(1);
+    expect(
+      await count(
+        `SELECT count(*) AS n FROM ${k.matches} WHERE id = 30 AND scheduled_at = '2027-01-10T18:00'`
+      )
+    ).toBe(1);
+  });
+
+  it("refuses a match side that is a pair of another tournament", async () => {
+    // Pair 20 is the finished "viejo"'s.
+    await expect(matches().create(match({ sideB: 20 }))).resolves.toBe(
+      "conflict"
+    );
+    await expect(
+      matches().update({ ...match({ sideB: 20 }), id: 11, ...seen })
+    ).resolves.not.toBe("updated");
+    expect(
+      await count(
+        `SELECT count(*) AS n FROM ${k.matches} WHERE side_a_pair_id = 20 OR side_b_pair_id = 20`
+      )
+    ).toBe(0);
+  });
 });
 
 describe("D1 categories of each kind", () => {

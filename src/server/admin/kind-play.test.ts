@@ -18,12 +18,16 @@ import {
   RESULT_ACTIONS,
   SEEN_SIDE_FIELDS,
   setFieldName,
+  CATEGORY_SCORING_UNREADABLE,
 } from "./match-result";
 import {
   CONFIRM_REPEAT_FIELD,
   deleteMatchPage,
+  editMatchPage,
   matchesPage,
   newMatchPage,
+  REFRESH_FIELD,
+  REFRESH_VALUE,
   SEEN_FIELDS,
 } from "./tournament-matches";
 import {
@@ -32,7 +36,12 @@ import {
   newPairPage,
   tournamentCategoryPage,
 } from "./tournament-pairs";
-import type { PageResult, Panel, PlayPageOptions } from "./tournaments";
+import {
+  TOURNAMENT_FAILURES,
+  type PageResult,
+  type Panel,
+  type PlayPageOptions,
+} from "./tournaments";
 
 // The pairs, matches and results handlers of issues 22 to 24, run on both
 // kinds of tournament (issue 37): a federation tournament and an evento,
@@ -113,6 +122,10 @@ function setup(
     record?: TournamentAdminRecord;
     pairs?: PairAdminEntry[];
     matches?: MatchAdminEntry[];
+    /** The pairs the match form offers. */
+    matchPairs?: MatchPairOption[];
+    /** The tournament's categories (by default A and B). */
+    categories?: Category[];
   } = {}
 ) {
   const record = data.record ?? k.record();
@@ -128,7 +141,7 @@ function setup(
       }),
     ]
   );
-  const options: MatchPairOption[] = [
+  const options: MatchPairOption[] = data.matchPairs ?? [
     { id: 10, categoryId: k.a.id, name: ANA_BETO.name, zone: "A" },
     { id: 11, categoryId: k.a.id, name: CARO_DANI.name, zone: "A" },
     { id: 20, categoryId: k.b.id, name: "Eva Ruiz / Ana Díaz", zone: null },
@@ -173,7 +186,7 @@ function setup(
     pairs: {
       ...pairs.repository,
       // Each kind's own categories: the official ones, or the evento's.
-      categories: async () => [k.a, k.b],
+      categories: async () => data.categories ?? [k.a, k.b],
     },
     matches: matches.repository,
     today: "2027-02-10",
@@ -750,5 +763,277 @@ describe("an evento's results, per category scoring", () => {
       refused: "Este evento terminó. Por ahora no se puede editar.",
     });
     expect(writes(matches.calls)).toEqual([]);
+  });
+});
+
+describe("a finished evento, for the admin too (until issue 39)", () => {
+  const k = KINDS[1];
+  const LOCKED = "Este evento terminó. Por ahora no se puede editar.";
+  const finished = () => setup(k, { record: k.record({ status: "finished" }) });
+  const seen = {
+    [SEEN_FIELDS.version]: "1",
+    [SEEN_FIELDS.updatedAt]: "",
+    [SEEN_FIELDS.number]: "1",
+  };
+  const pairFields = {
+    categoryId: k.a.id,
+    player1: "Eva Ruiz",
+    player2: "Ana Díaz",
+    zone: "",
+  };
+  const matchFields = {
+    categoryId: k.a.id,
+    stageId: "semifinal",
+    zone: "",
+    scheduledAt: "2027-02-14T10:00",
+    sideA: "10",
+    sideB: "11",
+    note: "",
+  };
+
+  it.each([
+    [
+      "a new pair",
+      (play: ReturnType<typeof setup>["play"]) =>
+        newPairPage(play(post(`${k.base}/parejas/nueva`, pairFields))),
+    ],
+    [
+      "a pair's edit",
+      (play: ReturnType<typeof setup>["play"]) =>
+        editPairPage(
+          play(post(`${k.base}/parejas/10`, pairFields), { pair: "10" })
+        ),
+    ],
+    [
+      "a new match",
+      (play: ReturnType<typeof setup>["play"]) =>
+        newMatchPage(play(post(`${k.base}/partidos/nuevo`, matchFields))),
+    ],
+    [
+      "a match's edit",
+      (play: ReturnType<typeof setup>["play"]) =>
+        editMatchPage(
+          play(post(`${k.base}/partidos/2`, { ...matchFields, ...seen }), {
+            match: "2",
+          })
+        ),
+    ],
+    [
+      "a match's delete",
+      (play: ReturnType<typeof setup>["play"]) =>
+        deleteMatchPage(
+          play(post(`${k.base}/partidos/2/borrar`, seen), { match: "2" })
+        ),
+    ],
+  ])("refuses %s, saying why and writing nothing", async (_name, submit) => {
+    const { play, pairs, matches } = finished();
+    const result = await submit(play);
+    expect(result.kind).toBe("render");
+    expect(JSON.stringify(result)).toContain(LOCKED);
+    expect(writes(pairs.calls)).toEqual([]);
+    expect(writes(matches.calls)).toEqual([]);
+  });
+});
+
+describe.each(KINDS)(
+  "the result screen with no readable scoring, of a $kind",
+  k => {
+    const broken = (k: Kind) =>
+      k.kind === "evento"
+        ? k.record({ categoryScorings: {} })
+        : k.record({ scoring: undefined });
+
+    it(
+      k.kind === "evento"
+        ? "reads the match first: the scoring is its category's"
+        : "refuses before reading any match: the scoring is the tournament's",
+      async () => {
+        const { play, matches } = setup(k, { record: broken(k) });
+        const view = viewOf(
+          await matchResultPage(
+            play(get(`${k.base}/partidos/1/resultado`), { match: "1" })
+          )
+        );
+        expect(view).toMatchObject({
+          refused:
+            k.kind === "evento"
+              ? CATEGORY_SCORING_UNREADABLE
+              : TOURNAMENT_FAILURES.scoringUnreadable,
+          back: `${k.base}/partidos`,
+        });
+        expect(matches.calls.filter(c => c.startsWith("get"))).toEqual(
+          k.kind === "evento" ? ["get t 1"] : []
+        );
+      }
+    );
+
+    it(
+      k.kind === "evento"
+        ? "answers 404 for an unknown match"
+        : "answers 409 even for an unknown match",
+      async () => {
+        const { play } = setup(k, { record: broken(k) });
+        const result = await matchResultPage(
+          play(get(`${k.base}/partidos/99/resultado`), { match: "99" })
+        );
+        expect(result).toMatchObject(
+          k.kind === "evento"
+            ? { kind: "not-found" }
+            : { kind: "render", status: 409 }
+        );
+      }
+    );
+  }
+);
+
+describe("an evento with nothing loaded yet", () => {
+  const k = KINDS[1];
+
+  it("shows a category with no pairs, offering to add the first", async () => {
+    const { play } = setup(k, { pairs: [] });
+    const view = viewOf(
+      await tournamentCategoryPage(
+        play(get(`${k.base}/${k.a.id}`), { category: k.a.id })
+      )
+    );
+    if ("failure" in view) throw new Error("failure");
+    expect(view.category).toEqual({ id: k.a.id, name: k.a.name });
+    expect(view.pairs.zones.flatMap(z => z.rows)).toEqual([]);
+    expect(view.pairs.add).toEqual({
+      kind: "link",
+      href: `${k.base}/parejas/nueva?categoria=${k.a.id}`,
+    });
+  });
+
+  it("offers no category to choose when the evento has none", async () => {
+    const { play } = setup(k, { categories: [] });
+    const view = viewOf(
+      await newPairPage(play(get(`${k.base}/parejas/nueva`)))
+    );
+    expect(view).toMatchObject({ step: "choose-category", categories: [] });
+  });
+
+  it("writes no pair and no match to an evento with no categories", async () => {
+    const { play, pairs, matches } = setup(k, {
+      categories: [],
+      pairs: [],
+      matches: [],
+      matchPairs: [],
+    });
+    const pair = await newPairPage(
+      play(
+        post(`${k.base}/parejas/nueva`, {
+          categoryId: k.a.id,
+          player1: "Eva Ruiz",
+          player2: "Ana Díaz",
+          zone: "",
+        })
+      )
+    );
+    expect(pair).toMatchObject({ kind: "render", status: 422 });
+    const match = await newMatchPage(
+      play(
+        post(`${k.base}/partidos/nuevo`, {
+          categoryId: k.a.id,
+          stageId: "semifinal",
+          zone: "",
+          scheduledAt: "2027-02-14T10:00",
+          sideA: "",
+          sideB: "",
+          note: "",
+        })
+      )
+    );
+    expect(match).toMatchObject({ kind: "render", status: 422 });
+    expect(writes(pairs.calls)).toEqual([]);
+    expect(writes(matches.calls)).toEqual([]);
+  });
+});
+
+describe("an evento player in two pairs of one category, in the match form", () => {
+  const k = KINDS[1];
+
+  it("offers both pairs, each told apart by its partner", async () => {
+    const { play } = setup(k, {
+      matches: [],
+      matchPairs: [
+        {
+          id: 1,
+          categoryId: k.a.id,
+          name: "Enrique Ricci / Sol Moran",
+          zone: null,
+        },
+        {
+          id: 2,
+          categoryId: k.a.id,
+          name: "Matias Sibecas / Sol Moran",
+          zone: null,
+        },
+        {
+          id: 3,
+          categoryId: k.a.id,
+          name: "Uriel Tobares / Lautaro Quiroga",
+          zone: null,
+        },
+      ],
+    });
+    const view = viewOf(
+      await newMatchPage(
+        play(
+          post(`${k.base}/partidos/nuevo`, {
+            categoryId: k.a.id,
+            stageId: "semifinal",
+            zone: "",
+            scheduledAt: "2027-02-14T10:00",
+            sideA: "1",
+            sideB: "2",
+            note: "",
+            [REFRESH_FIELD]: REFRESH_VALUE,
+          })
+        )
+      )
+    );
+    if (!("sides" in view)) throw new Error("no form");
+    const sol = view.sides.filter(o => o.label.includes("Sol Moran"));
+    expect(sol).toEqual([
+      { value: "1", label: "Enrique Ricci / Sol Moran" },
+      { value: "2", label: "Matias Sibecas / Sol Moran" },
+    ]);
+  });
+
+  it("plays them against each other", async () => {
+    const { play, matches } = setup(k, {
+      matches: [],
+      matchPairs: [
+        {
+          id: 1,
+          categoryId: k.a.id,
+          name: "Enrique Ricci / Sol Moran",
+          zone: null,
+        },
+        {
+          id: 2,
+          categoryId: k.a.id,
+          name: "Matias Sibecas / Sol Moran",
+          zone: null,
+        },
+      ],
+    });
+    await expect(
+      newMatchPage(
+        play(
+          post(`${k.base}/partidos/nuevo`, {
+            categoryId: k.a.id,
+            stageId: "semifinal",
+            zone: "",
+            scheduledAt: "2027-02-14T10:00",
+            sideA: "1",
+            sideB: "2",
+            note: "",
+          })
+        )
+      )
+    ).resolves.toMatchObject({ kind: "redirect" });
+    expect(writes(matches.calls)).toEqual(["create t"]);
   });
 });
