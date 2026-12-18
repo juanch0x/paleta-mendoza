@@ -148,6 +148,17 @@ type KindSetup = {
   list: string;
   /** The routes of the admin's own actions: never an operator's. */
   adminOnly: readonly string[];
+  /** The list and the one-tournament screen: both roles open them. */
+  operatorView: readonly string[];
+  /** Pairs, matches, results (and the delay): an assigned operator's work. */
+  play: readonly string[];
+  /**
+   * The store method each route reaches once past the permission checks,
+   * by `"<METHOD> <route>"` or by route for both methods; `null` for a
+   * route that answers from the tournament read alone. The list reads
+   * `list` for the admin and `listAssignedTo` for an operator.
+   */
+  reads: Readonly<Record<string, string | null>>;
   /** The routes that create or edit a pair. */
   pairEdits: readonly string[];
   /** Routes only for a tournament in progress (the delay and notice). */
@@ -203,6 +214,40 @@ const federation: KindSetup = {
     "/admin/torneos/[slug]/parejas/[pair]",
   ],
   inProgressOnly: ["/admin/torneos/[slug]/demora"],
+  operatorView: ["/admin/torneos", "/admin/torneos/[slug]"],
+  play: [
+    "/admin/torneos/[slug]/[category]",
+    "/admin/torneos/[slug]/parejas/nueva",
+    "/admin/torneos/[slug]/parejas/[pair]",
+    "/admin/torneos/[slug]/partidos",
+    "/admin/torneos/[slug]/partidos/nuevo",
+    "/admin/torneos/[slug]/partidos/[match]",
+    "/admin/torneos/[slug]/partidos/[match]/borrar",
+    "/admin/torneos/[slug]/partidos/[match]/resultado",
+    "/admin/torneos/[slug]/demora",
+  ],
+  reads: {
+    "/admin/torneos/nuevo": "clubs.list",
+    "/admin/torneos/[slug]": "pairs.categoryCounts",
+    "/admin/torneos/[slug]/editar": "clubs.list",
+    "/admin/torneos/[slug]/puntuacion": null,
+    "/admin/torneos/[slug]/empezar": "tournaments.inProgress",
+    "/admin/torneos/[slug]/terminar": "pairs.categoryCounts",
+    "GET /admin/torneos/[slug]/volver-a-borrador": null,
+    "POST /admin/torneos/[slug]/volver-a-borrador": "tournaments.returnToDraft",
+    "/admin/torneos/[slug]/operadores": "operators.list",
+    "/admin/torneos/[slug]/configuracion": null,
+    "GET /admin/torneos/[slug]/demora": null,
+    "POST /admin/torneos/[slug]/demora": "tournaments.updateLiveStatus",
+    "/admin/torneos/[slug]/[category]": "pairs.categories",
+    "/admin/torneos/[slug]/parejas/nueva": "pairs.list",
+    "/admin/torneos/[slug]/parejas/[pair]": "pairs.list",
+    "/admin/torneos/[slug]/partidos": "matches.list",
+    "/admin/torneos/[slug]/partidos/nuevo": "matches.pairOptions",
+    "/admin/torneos/[slug]/partidos/[match]": "matches.pairOptions",
+    "/admin/torneos/[slug]/partidos/[match]/borrar": "matches.pairOptions",
+    "/admin/torneos/[slug]/partidos/[match]/resultado": "matches.get",
+  },
   run(panel, route, method, status, assigned) {
     const calls: string[] = [];
     const stored =
@@ -263,6 +308,41 @@ const evento: KindSetup = {
     "/admin/eventos/[slug]/parejas/[pair]",
   ],
   inProgressOnly: [],
+  operatorView: ["/admin/eventos", "/admin/eventos/[slug]"],
+  play: [
+    "/admin/eventos/[slug]/[category]",
+    "/admin/eventos/[slug]/parejas/nueva",
+    "/admin/eventos/[slug]/parejas/[pair]",
+    "/admin/eventos/[slug]/partidos",
+    "/admin/eventos/[slug]/partidos/nuevo",
+    "/admin/eventos/[slug]/partidos/[match]",
+    "/admin/eventos/[slug]/partidos/[match]/borrar",
+    "/admin/eventos/[slug]/partidos/[match]/resultado",
+  ],
+  reads: {
+    "/admin/eventos/nuevo": "clubs.list",
+    "/admin/eventos/[slug]": null,
+    "/admin/eventos/[slug]/editar": "clubs.list",
+    "/admin/eventos/[slug]/operadores": "operators.list",
+    "/admin/eventos/[slug]/categorias/nueva": null,
+    "/admin/eventos/[slug]/categorias/[category]": null,
+    "GET /admin/eventos/[slug]/categorias/[category]/nombre": null,
+    "POST /admin/eventos/[slug]/categorias/[category]/nombre":
+      "eventos.renameCategory",
+    "/admin/eventos/[slug]/categorias/[category]/puntuacion": null,
+    "/admin/eventos/[slug]/categorias/[category]/mover": null,
+    "GET /admin/eventos/[slug]/categorias/[category]/quitar": null,
+    "POST /admin/eventos/[slug]/categorias/[category]/quitar":
+      "eventos.removeCategory",
+    "/admin/eventos/[slug]/[category]": "pairs.categories",
+    "/admin/eventos/[slug]/parejas/nueva": "pairs.list",
+    "/admin/eventos/[slug]/parejas/[pair]": "pairs.list",
+    "/admin/eventos/[slug]/partidos": "matches.list",
+    "/admin/eventos/[slug]/partidos/nuevo": "matches.pairOptions",
+    "/admin/eventos/[slug]/partidos/[match]": "matches.pairOptions",
+    "/admin/eventos/[slug]/partidos/[match]/borrar": "matches.pairOptions",
+    "/admin/eventos/[slug]/partidos/[match]/resultado": "matches.get",
+  },
   run(panel, route, method, status, assigned) {
     const calls: string[] = [];
     const stored: EventoAdminRecord | undefined =
@@ -359,6 +439,57 @@ async function answerOf(
   return settled.result.status;
 }
 
+/** What `route` reads past the checks on `method` (see `KindSetup.reads`). */
+function readOf(
+  setup: KindSetup,
+  route: string,
+  method: string
+): string | null | undefined {
+  const byMethod = setup.reads[`${method} ${route}`];
+  return byMethod === undefined ? setup.reads[route] : byMethod;
+}
+
+/**
+ * An allowed case got past every permission check: it reached the store
+ * method its route reads (which throws here, so the handler answers 503,
+ * or the operators screen shows its failure notice),
+ * or, on a route that answers from the tournament read alone, read only
+ * the tournament. The admin may also get a "not now" (409) or a redirect
+ * for a move already made (303) by status, again reading only the
+ * tournament.
+ */
+function expectAllowed(
+  setup: KindSetup,
+  route: string,
+  method: string,
+  who: Who,
+  answer: Status,
+  calls: readonly string[]
+) {
+  const store = setup.kind === "federation" ? "tournaments" : "eventos";
+  if (route === setup.list) {
+    expect(calls).toEqual([
+      `${store}.${who === "admin" ? "list" : "listAssignedTo"}`,
+    ]);
+    expect(answer).toBe(503);
+    return;
+  }
+  const read = readOf(setup, route, method);
+  const onlyTheRecord = calls.every(call => call === `${store}.get`);
+  if (who === "admin" && onlyTheRecord && (answer === 409 || answer === 303)) {
+    return;
+  }
+  if (read === null) {
+    expect(onlyTheRecord).toBe(true);
+    expect([200, 303, 422]).toContain(answer);
+    return;
+  }
+  expect(calls).toContain(read);
+  // The handler catches the failed read: a 503, or the operators screen's
+  // own notice (200 with the failure, 303 back to it after a post).
+  expect(read === "operators.list" ? [200, 303] : [503]).toContain(answer);
+}
+
 const panelOf = (who: Who): Panel | undefined =>
   who === "admin"
     ? admin
@@ -377,29 +508,30 @@ describe.each([federation, evento])(
       )
     );
 
+    it("puts every route in exactly one of admin only, operator view or play", () => {
+      const listed = [...setup.adminOnly, ...setup.operatorView, ...setup.play];
+      expect(new Set(listed).size).toBe(listed.length);
+      expect([...listed].sort()).toEqual([...setup.routes].sort());
+    });
+
+    it("says what every route reads once past the checks", () => {
+      for (const route of setup.routes) {
+        if (route === setup.list) continue;
+        for (const method of ["GET", "POST"]) {
+          expect(
+            readOf(setup, route, method),
+            `${method} ${route}`
+          ).not.toBeUndefined();
+        }
+      }
+    });
+
     it("covers every route of the kind", () => {
       expect(new Set(setup.routes).size).toBe(setup.routes.length);
       expect(setup.routes).toContain(setup.list);
       for (const route of [...setup.adminOnly, ...setup.pairEdits]) {
         expect(setup.routes).toContain(route);
       }
-    });
-
-    it("pins the exact status of every case", async () => {
-      const table: string[] = [];
-      for (const [route, method, who, status] of MATRIX) {
-        const { outcome } = setup.run(
-          panelOf(who),
-          route,
-          method,
-          status,
-          who === "assigned operator" || who === "deactivated operator"
-        );
-        table.push(
-          `${method} ${route} · ${who} · ${status} → ${await answerOf(outcome)}`
-        );
-      }
-      expect(table).toMatchSnapshot();
     });
 
     it.each(MATRIX)(
@@ -417,8 +549,7 @@ describe.each([federation, evento])(
 
         const want = expected(setup, route, who, status);
         if (want === "allowed") {
-          expect(answer).not.toBe(403);
-          expect(answer).not.toBe(404);
+          expectAllowed(setup, route, method, who, answer, calls);
           return;
         }
         expect(answer).toBe(want);
