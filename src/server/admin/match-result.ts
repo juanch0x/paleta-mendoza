@@ -16,6 +16,7 @@ import {
   type SetInput,
 } from "../../domain/result-entry";
 import { scoringRuleOf } from "../../domain/tournament-scoring";
+import { scoringOfMatch } from "../../domain/tournament-kind";
 import type {
   MatchAdminEntry,
   MatchListFacts,
@@ -68,7 +69,8 @@ import {
   TOURNAMENT_FAILURES,
   tournamentPath,
   type PageResult,
-  type TournamentPageOptions,
+  type PlayPageOptions,
+  type TournamentRef,
 } from "./tournaments";
 import { checkFinishedChange } from "./finished-edit";
 
@@ -116,6 +118,10 @@ export const SEEN_SIDE_FIELDS = { a: "seenSideA", b: "seenSideB" } as const;
 
 /** The id of a set's line, for the error summary and `aria-describedby`. */
 export const setLineId = (set: number) => `set-${set}`;
+
+/** An evento category's stored scoring that cannot be read. */
+export const CATEGORY_SCORING_UNREADABLE =
+  "No pudimos leer la puntuación guardada de esta categoría. Avisale a quien mantiene el sitio.";
 
 export const RESULT_FAILURES = {
   load: "No pudimos cargar el partido. Revisá tu conexión y volvé a intentar.",
@@ -258,7 +264,7 @@ export function nextToLoad(
  * at the top, with the notice that says so.
  */
 export function returnAfterResult(
-  slug: string,
+  slug: TournamentRef,
   filters: MatchFilters,
   next: number | undefined
 ): string {
@@ -341,7 +347,7 @@ const matchIdOf = (value: string | undefined) =>
  * to the filtered list; the dialog gets {@link ResultSavedView}.
  */
 export async function matchResultPage(
-  options: TournamentPageOptions
+  options: PlayPageOptions
 ): Promise<PageResult<ResultPageView>> {
   const { request, panel, log = defaultLog } = options;
   if (!permissionFor(panel, { type: "view-tournament-list" }).allowed) {
@@ -352,6 +358,8 @@ export async function matchResultPage(
   if (!loaded.found) return loaded.answer;
   const tournament = loaded.found;
   const slug = tournament.slug;
+  // The links stay in the tournament's own section (its kind).
+  const at: TournamentRef = tournament;
 
   const permission = permissionFor(panel, { type: "enter-result" }, tournament);
   if (!permission.allowed) {
@@ -362,23 +370,10 @@ export async function matchResultPage(
       view: {
         tournament,
         refused: permission.reason,
-        back: matchesPath(slug, filters),
+        back: matchesPath(at, filters),
       },
     };
   }
-  if (!tournament.scoring) {
-    return {
-      kind: "render",
-      status: 409,
-      view: {
-        tournament,
-        refused: TOURNAMENT_FAILURES.scoringUnreadable,
-        back: matchesPath(slug, filters),
-      },
-    };
-  }
-  const scoring = tournament.scoring;
-  const rule = scoringRuleOf(scoring);
   // A finished tournament keeps its results (issue 30).
   const clearing = permissionFor(panel, { type: "clear-result" }, tournament);
 
@@ -402,6 +397,25 @@ export async function matchResultPage(
   }
   if (!match) return { kind: "not-found" };
 
+  // The scoring the result is checked against: the tournament's, or the
+  // match's category's in an evento (issue 37).
+  const scoring = scoringOfMatch(tournament, match.categoryId);
+  if (!scoring) {
+    return {
+      kind: "render",
+      status: 409,
+      view: {
+        tournament,
+        refused:
+          tournament.kind === "evento"
+            ? CATEGORY_SCORING_UNREADABLE
+            : TOURNAMENT_FAILURES.scoringUnreadable,
+        back: matchesPath(at, filters),
+      },
+    };
+  }
+  const rule = scoringRuleOf(scoring);
+
   const fragment = request.headers.get(FRAGMENT_HEADER) === FRAGMENT_VALUE;
   const screenOf = (stored: MatchResultEntry): ResultScreen => {
     const day = dayOf(stored.scheduledAt);
@@ -418,10 +432,10 @@ export async function matchResultPage(
       ),
       sides: [stored.sideA?.name ?? A_DEFINIR, stored.sideB?.name ?? A_DEFINIR],
       players: [playersOf(stored.sideA?.name), playersOf(stored.sideB?.name)],
-      edit: editMatchPath(slug, stored.id, filters),
-      back: `${matchesPath(slug, filters)}#${matchAnchor(stored.id)}`,
+      edit: editMatchPath(at, stored.id, filters),
+      back: `${matchesPath(at, filters)}#${matchAnchor(stored.id)}`,
       seenSides: [stored.sideA?.pairId ?? 0, stored.sideB?.pairId ?? 0],
-      action: resultPath(slug, stored.id, filters),
+      action: resultPath(at, stored.id, filters),
     };
   };
   const formOf = (
@@ -499,7 +513,7 @@ export async function matchResultPage(
       view: {
         tournament: fresh,
         refused: allowed.reason,
-        back: matchesPath(slug, filters),
+        back: matchesPath(at, filters),
       },
     };
   };
@@ -559,7 +573,7 @@ export async function matchResultPage(
     } catch (error) {
       // Written, but the list could not be read: back to it unpositioned.
       failed("result (reading the list)", error);
-      const location = `${matchesPath(slug, filters)}`;
+      const location = `${matchesPath(at, filters)}`;
       return fragment
         ? {
             kind: "render",
@@ -579,9 +593,9 @@ export async function matchResultPage(
         kind: "redirect",
         location:
           outcome === "saved"
-            ? returnAfterResult(slug, written, next)
+            ? returnAfterResult(at, written, next)
             : returnToMatches(
-                slug,
+                at,
                 written,
                 "result-cleared",
                 saved && { match: saved, now }
@@ -602,7 +616,7 @@ export async function matchResultPage(
             stage: { id: stored.stageId, name: stored.stageName },
             edit: rowEdit(
               buttonState(permission),
-              resultPath(slug, id, written),
+              resultPath(at, id, written),
               false
             ),
             now,
@@ -610,18 +624,18 @@ export async function matchResultPage(
         }),
         listed: saved ? matchesFilter(written, now)(saved) : false,
         ...(day && {
-          chip: dayStrip(slug, ordered, matchDays(ordered), resolved, {
+          chip: dayStrip(at, ordered, matchDays(ordered), resolved, {
             fallback: resolved.fallback,
             today: now.slice(0, 10),
             now,
           }).days.find(chip => chip.day === day),
         }),
         ...(() => {
-          const toggle = missingToggle(slug, ordered, written, now);
+          const toggle = missingToggle(at, ordered, written, now);
           return toggle ? { missing: toggle } : {};
         })(),
         ...(next !== undefined && { next }),
-        list: matchesPath(slug, written),
+        list: matchesPath(at, written),
       },
     };
   };

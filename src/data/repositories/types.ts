@@ -12,6 +12,7 @@ import type { LiveStatus } from "../../domain/live-status.js";
 import type { LiveTournament } from "../live-tournament.js";
 import type { TournamentStatus } from "../../domain/tournament-admin.js";
 import type { TournamentScoring } from "../../domain/tournament-scoring.js";
+import type { TournamentKind } from "../../domain/tournament-kind.js";
 import type { FinishedState } from "../../domain/finished-tournament.js";
 
 /** A finished tournament in the document shape the domain uses, with its display metadata. */
@@ -299,6 +300,17 @@ export type TournamentAdminRecord = TournamentListEntry & {
   notice: string | null;
   /** When the notice last changed, an ISO instant; `null` without one. */
   noticeUpdatedAt: string | null;
+  /**
+   * An evento read for the pairs, matches and results screens (issue 37):
+   * `"evento"`. Absent for a federation tournament.
+   */
+  kind?: TournamentKind;
+  /**
+   * An evento's scoring per category (its text id): a result is checked
+   * against its match's category's (`scoringOfMatch`). Absent for a
+   * federation tournament, whose one scoring is `scoring`.
+   */
+  categoryScorings?: Record<string, TournamentScoring | undefined>;
 };
 
 /**

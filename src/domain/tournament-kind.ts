@@ -54,3 +54,35 @@ export function forKind(text: string, kind: TournamentKind): string {
     t === "T" ? `Evento${plural}` : `evento${plural}`
   );
 }
+
+/**
+ * What differs in the rules of the pairs of each kind (issue 37): a
+ * federation player is in at most one pair per category; an evento player
+ * may be in several pairs of one category (owner, 2026-12-18). The
+ * unordered duplicate pair, (A, B) and (B, A), is refused in both.
+ */
+export const ONE_PAIR_PER_PLAYER: Record<TournamentKind, boolean> = {
+  federation: true,
+  evento: false,
+};
+
+/**
+ * The scoring a match's result is checked against: its tournament's for
+ * the federation, its category's for an evento (`categoryScorings`, by the
+ * category's text id). The one place that choice is made; `undefined` when
+ * the stored scoring is unreadable or the category is not the evento's.
+ */
+export function scoringOfMatch<Scoring>(
+  tournament: {
+    kind?: TournamentKind;
+    scoring: Scoring | undefined;
+    categoryScorings?: Record<string, Scoring | undefined>;
+  },
+  categoryId: string
+): Scoring | undefined {
+  if (tournament.kind !== "evento") return tournament.scoring;
+  const scorings = tournament.categoryScorings;
+  return scorings && Object.hasOwn(scorings, categoryId)
+    ? scorings[categoryId]
+    : undefined;
+}

@@ -12,12 +12,13 @@ import type {
   MatchAdminEntry,
   TournamentAdminRecord,
 } from "../../data/repositories/types";
+import { tournamentLock } from "../access/permissions";
 import { A_DEFINIR, matchWhere } from "./match-row";
 import {
   defaultLog,
   errorKind,
   TOURNAMENT_FAILURES,
-  type TournamentPageOptions,
+  type PlayPageOptions,
 } from "./tournaments";
 
 // Every save on a finished tournament (issue 30) runs through here: the
@@ -44,11 +45,16 @@ export type FinishedCheck =
  * tournament as it would be after the change.
  */
 export async function checkFinishedChange(
-  options: TournamentPageOptions,
+  options: PlayPageOptions,
   tournament: TournamentAdminRecord,
   change: FinishedChange
 ): Promise<FinishedCheck> {
   if (tournament.status !== "finished") return { ok: true, write: {} };
+  // A finished evento is not corrected yet (issue 39): the permissions
+  // already refuse it; this keeps the write closed should one get here.
+  const lock = tournamentLock(tournament);
+  if (tournament.kind === "evento" && lock)
+    return { ok: false, problems: [lock] };
   const log = options.log ?? defaultLog;
   if (!tournament.scoring)
     return { ok: false, problems: [TOURNAMENT_FAILURES.scoringUnreadable] };
@@ -87,7 +93,7 @@ export async function checkFinishedChange(
  * categories, the stages and the matches (for their time and pairs).
  */
 async function describeProblems(
-  options: TournamentPageOptions,
+  options: PlayPageOptions,
   slug: string,
   problems: FinishedProblem[]
 ): Promise<string[]> {

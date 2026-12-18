@@ -294,7 +294,7 @@ function decide(
     case "edit-pair":
       return firstRefusal([
         scope,
-        () => correctable(role, context.tournament),
+        () => correctable(role, context.tournament, context.kind),
         () => pairsEditable(role, context.tournament),
       ]);
     // The matches (issue 23) and their results (issue 24), in draft and in
@@ -302,12 +302,15 @@ function decide(
     // corrects a finished tournament's (issue 30).
     case "edit-match":
     case "enter-result":
-      return firstRefusal([scope, () => correctable(role, context.tournament)]);
+      return firstRefusal([
+        scope,
+        () => correctable(role, context.tournament, context.kind),
+      ]);
     // A finished tournament takes no new match: it would have no result.
     case "add-match":
       return firstRefusal([
         scope,
-        () => correctable(role, context.tournament),
+        () => correctable(role, context.tournament, context.kind),
         () => notFinished(context.tournament, "finishedNoNewMatch"),
       ]);
     // A finished tournament keeps every result: clearing one would fail
@@ -315,14 +318,14 @@ function decide(
     case "clear-result":
       return firstRefusal([
         scope,
-        () => correctable(role, context.tournament),
+        () => correctable(role, context.tournament, context.kind),
         () => notFinished(context.tournament, "finishedKeepsResult"),
       ]);
     // A match with a result is never deleted, by anyone, in any status.
     case "delete-match":
       return firstRefusal([
         scope,
-        () => correctable(role, context.tournament),
+        () => correctable(role, context.tournament, context.kind),
         () => withoutResult(context.match),
       ]);
     // The delay and the notice (issue 27): only while in progress.
@@ -445,11 +448,22 @@ function fixtureReady(fixture: FixtureFacts | undefined): Permission {
  * scoring and operators), it holds for everyone.
  */
 export function tournamentLock(
-  tournament: Pick<TournamentFacts, "status">,
+  tournament: Pick<TournamentFacts, "status"> & { kind?: TournamentKind },
   role?: PanelRole
 ): string | undefined {
   if (tournament.status !== "finished") return undefined;
-  return role === "admin" ? undefined : PERMISSION_REASONS.finished;
+  return role === "admin" && correctsFinished(tournament.kind)
+    ? undefined
+    : forKind(PERMISSION_REASONS.finished, tournament.kind ?? "federation");
+}
+
+/**
+ * Whether the admin corrects a finished tournament of this kind (issue 30).
+ * Not yet an evento's: its finished edits come with issue 39, so until then
+ * a finished evento is locked for everyone.
+ */
+function correctsFinished(kind: TournamentKind | undefined): boolean {
+  return kind !== "evento";
 }
 
 /**
@@ -458,10 +472,12 @@ export function tournamentLock(
  * checked again. `undefined` for anyone else, or before it finishes.
  */
 export function finishedNote(
-  tournament: Pick<TournamentFacts, "status">,
+  tournament: Pick<TournamentFacts, "status"> & { kind?: TournamentKind },
   role: PanelRole | undefined
 ): string | undefined {
-  return tournament.status === "finished" && role === "admin"
+  return tournament.status === "finished" &&
+    role === "admin" &&
+    correctsFinished(tournament.kind)
     ? PERMISSION_REASONS.finishedCorrections
     : undefined;
 }
@@ -473,11 +489,12 @@ export function finishedNote(
  */
 function correctable(
   role: PanelRole,
-  tournament: TournamentFacts | undefined
+  tournament: TournamentFacts | undefined,
+  kind: TournamentKind | undefined
 ): Permission {
   // Fail closed: an action on a tournament without its facts is refused.
   if (!tournament) return notNow(PERMISSION_REASONS.unknownTournament);
-  const lock = tournamentLock(tournament, role);
+  const lock = tournamentLock({ status: tournament.status, kind }, role);
   return lock ? notNow(lock) : ALLOWED;
 }
 

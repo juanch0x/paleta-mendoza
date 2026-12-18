@@ -28,6 +28,7 @@ import {
   sideChange,
 } from "../../domain/finished-tournament";
 import { cleanZone } from "../../domain/pair-validation";
+import { forKind } from "../../domain/tournament-kind";
 import type {
   Category,
   MatchAdminEntry,
@@ -64,7 +65,8 @@ import {
   tournamentPath,
   type PageResult,
   type Panel,
-  type TournamentPageOptions,
+  type PlayPageOptions,
+  type TournamentRef,
 } from "./tournaments";
 
 // The matches of a tournament (issue 23). Matches are not per category: one
@@ -162,25 +164,25 @@ export function defaultDay(
 
 // ---------------------------------------------------------------- paths
 
-export const matchesPath = (slug: string, filters: MatchFilters = {}) =>
+export const matchesPath = (slug: TournamentRef, filters: MatchFilters = {}) =>
   `${tournamentPath(slug)}/partidos${filterQuery(filters)}`;
-export const newMatchPath = (slug: string, filters: MatchFilters = {}) =>
+export const newMatchPath = (slug: TournamentRef, filters: MatchFilters = {}) =>
   `${tournamentPath(slug)}/partidos/nuevo${filterQuery(filters)}`;
 export const editMatchPath = (
-  slug: string,
+  slug: TournamentRef,
   id: number | string,
   filters: MatchFilters = {}
 ) =>
   `${tournamentPath(slug)}/partidos/${encodeURIComponent(String(id))}${filterQuery(filters)}`;
 export const deleteMatchPath = (
-  slug: string,
+  slug: TournamentRef,
   id: number | string,
   filters: MatchFilters = {}
 ) =>
   `${tournamentPath(slug)}/partidos/${encodeURIComponent(String(id))}/borrar${filterQuery(filters)}`;
 /** A match's result screen (issue 24): where its card leads. */
 export const resultPath = (
-  slug: string,
+  slug: TournamentRef,
   id: number | string,
   filters: MatchFilters = {}
 ) =>
@@ -284,7 +286,7 @@ export type SavedMatch = { match: { id: number } & FilteredFacts; now: string };
  * never no day, which could fall back to today and hide the match again.
  */
 export function returnToMatches(
-  slug: string,
+  slug: TournamentRef,
   filters: MatchFilters,
   notice: MatchNotice,
   saved?: SavedMatch
@@ -370,7 +372,7 @@ export type MatchesSummaryRow = {
 
 /** The "Partidos" row from the two counts. Pure. */
 export function matchesSummary(
-  slug: string,
+  slug: TournamentRef,
   counts: { total: number; withoutResult: number }
 ): MatchesSummaryRow {
   const { total, withoutResult } = counts;
@@ -569,7 +571,7 @@ export function resolveFilters(
  * (any category) is red, and says so in its name. Pure.
  */
 export function dayStrip(
-  slug: string,
+  slug: TournamentRef,
   matches: readonly FilteredFacts[],
   days: readonly string[],
   filters: { day: string | undefined; written: MatchFilters },
@@ -615,7 +617,7 @@ export function dayStrip(
  * on, so it can be turned off. Pure.
  */
 export function missingToggle(
-  slug: string,
+  slug: TournamentRef,
   matches: readonly FilteredFacts[],
   written: MatchFilters,
   now: string
@@ -639,7 +641,7 @@ export function missingToggle(
  * either is on. Pure.
  */
 export function clearFiltersHref(
-  slug: string,
+  slug: TournamentRef,
   written: MatchFilters
 ): string | undefined {
   if (!written.categoryId && !written.missing) return undefined;
@@ -654,7 +656,7 @@ export function clearFiltersHref(
  * today. Pure.
  */
 export function matchesList(
-  tournament: Pick<TournamentAdminRecord, "slug" | "status">,
+  tournament: Pick<TournamentAdminRecord, "slug" | "status" | "kind">,
   matches: readonly MatchAdminEntry[],
   categories: readonly Category[],
   stages: readonly MatchStage[],
@@ -664,7 +666,8 @@ export function matchesList(
   /** The panel role: a finished tournament is locked but for the admin. */
   role?: PanelRole
 ): MatchesList {
-  const { slug } = tournament;
+  // The links stay in the tournament's own section (its kind).
+  const slug: TournamentRef = tournament;
   const today = now.slice(0, 10);
   const locked = tournamentLock(tournament, role) !== undefined;
   const categoryName = (id: string) =>
@@ -785,7 +788,7 @@ function matchActionsFor(
  * categories and stages for their names.
  */
 export async function matchesPage(
-  options: TournamentPageOptions
+  options: PlayPageOptions
 ): Promise<PageResult<MatchesPageView>> {
   const { panel } = options;
   if (!permissionFor(panel, { type: "view-tournament-list" }).allowed) {
@@ -976,7 +979,7 @@ type MatchData = {
 };
 
 async function loadMatchData(
-  options: TournamentPageOptions,
+  options: PlayPageOptions,
   slug: string
 ): Promise<MatchData> {
   const [matches, categories, stages, pairs] = await Promise.all([
@@ -990,7 +993,7 @@ async function loadMatchData(
 
 /** The common start of a match page: permission, tournament, refusal, data. */
 async function startMatchPage(
-  options: TournamentPageOptions,
+  options: PlayPageOptions,
   type: "add-match" | "edit-match",
   back: (tournament: TournamentAdminRecord) => string
 ): Promise<
@@ -1029,11 +1032,10 @@ async function startMatchPage(
 }
 
 /** Today in Mendoza for this request: injected by tests, else the clock. */
-const todayOf = (options: TournamentPageOptions) =>
-  options.today ?? mendozaToday();
+const todayOf = (options: PlayPageOptions) => options.today ?? mendozaToday();
 
 const stateOf = (
-  options: TournamentPageOptions,
+  options: PlayPageOptions,
   tournament: Pick<TournamentAdminRecord, "status">,
   data: MatchData,
   editing?: MatchAdminEntry
@@ -1181,7 +1183,7 @@ export function sideOptions(
 
 /** The catalog of the form's inline script. Pure. */
 export function matchCatalog(
-  slug: string,
+  slug: TournamentRef,
   categories: readonly Category[],
   pairs: readonly MatchPairOption[]
 ): MatchCatalog {
@@ -1276,7 +1278,7 @@ const readMatchPost = async (request: Request): Promise<MatchPost> => {
  * path.
  */
 async function conflictErrors(
-  options: TournamentPageOptions,
+  options: PlayPageOptions,
   tournament: TournamentAdminRecord,
   data: MatchData,
   values: MatchFormInput,
@@ -1413,7 +1415,7 @@ function formParts(
       group &&
       zones.length === 0 && {
         zonesHref: {
-          href: tournamentCategoryPath(tournament.slug, category.id),
+          href: tournamentCategoryPath(tournament, category.id),
           categoryName: category.name,
         },
       }),
@@ -1430,7 +1432,7 @@ function formParts(
       [values.sideA, values.sideB],
       data.categories
     ),
-    catalog: matchCatalog(tournament.slug, data.categories, data.pairs),
+    catalog: matchCatalog(tournament, data.categories, data.pairs),
   };
 }
 
@@ -1446,11 +1448,11 @@ const filterStart = (day: string) => `${day}T00:00`;
  * number), then goes back to the filtered list at the new match.
  */
 export async function newMatchPage(
-  options: TournamentPageOptions
+  options: PlayPageOptions
 ): Promise<PageResult<MatchPageView>> {
   const { request, log = defaultLog } = options;
   const filters = readMatchFilters(new URL(request.url).searchParams);
-  const back = (t: TournamentAdminRecord) => matchesPath(t.slug, filters);
+  const back = (t: TournamentAdminRecord) => matchesPath(t, filters);
   const start = await startMatchPage(options, "add-match", back);
   const day = filterDay(filters);
   if (start.done) return start.done;
@@ -1491,7 +1493,7 @@ export async function newMatchPage(
       ...formParts(tournament, data, values, "new"),
       values,
       ...(dayFromFilter && { dayFromFilter }),
-      errors,
+      errors: inKindWords(errors, tournament),
       failure,
       ...(confirmRepeat && { confirmRepeat }),
       back: back(tournament),
@@ -1534,7 +1536,7 @@ export async function newMatchPage(
   return {
     kind: "redirect",
     location: returnToMatches(
-      slug,
+      tournament,
       resolveFilters(tournament, data.matches, filters, now).written,
       "added",
       {
@@ -1551,13 +1553,23 @@ export async function newMatchPage(
 }
 
 /** Errors in form order. */
+/** The field errors in the words of the tournament's kind. */
+const inKindWords = (
+  errors: readonly MatchFieldError[],
+  tournament: Pick<TournamentAdminRecord, "kind">
+): MatchFieldError[] =>
+  errors.map(error => ({
+    ...error,
+    message: forKind(error.message, tournament.kind ?? "federation"),
+  }));
+
 const sortErrors = (errors: MatchFieldError[]) =>
   errors.sort(
     (a, b) => MATCH_FIELDS.indexOf(a.field) - MATCH_FIELDS.indexOf(b.field)
   );
 
 /** The match of the URL among the tournament's matches, if any. */
-const matchOf = (options: TournamentPageOptions, data: MatchData) => {
+const matchOf = (options: PlayPageOptions, data: MatchData) => {
   const id = /^[1-9][0-9]{0,15}$/.test(options.matchId ?? "")
     ? Number(options.matchId)
     : undefined;
@@ -1592,11 +1604,11 @@ const formValuesOf = (match: MatchAdminEntry): MatchFormInput => ({
  * its reason when the match has a result.
  */
 export async function editMatchPage(
-  options: TournamentPageOptions
+  options: PlayPageOptions
 ): Promise<PageResult<MatchPageView>> {
   const { request, panel, log = defaultLog } = options;
   const filters = readMatchFilters(new URL(request.url).searchParams);
-  const back = (t: TournamentAdminRecord) => matchesPath(t.slug, filters);
+  const back = (t: TournamentAdminRecord) => matchesPath(t, filters);
   const start = await startMatchPage(options, "edit-match", back);
   if (start.done) return start.done;
   const { tournament, data } = start;
@@ -1656,14 +1668,14 @@ export async function editMatchPage(
       ...(seen && { seen }),
       ...formParts(tournament, data, values, "edit"),
       values,
-      errors,
+      errors: inKindWords(errors, tournament),
       failure,
       ...(confirmRepeat && { confirmRepeat }),
       ...(match.sets && { result: resultText(match.sets) }),
       ...(locked && { locked }),
       delete: rowEdit(
         deleteState,
-        deleteMatchPath(slug, match.id, filters),
+        deleteMatchPath(tournament, match.id, filters),
         false
       ),
       back: back(tournament),
@@ -1757,7 +1769,7 @@ export async function editMatchPage(
   return {
     kind: "redirect",
     location: returnToMatches(
-      slug,
+      tournament,
       resolveFilters(tournament, data.matches, filters, now).written,
       sidesChange === "swap" ? "saved-swapped" : "saved",
       {
@@ -1794,7 +1806,7 @@ export type DeleteMatchView =
  * never deleted. Goes back to the filtered list.
  */
 export async function deleteMatchPage(
-  options: TournamentPageOptions
+  options: PlayPageOptions
 ): Promise<PageResult<DeleteMatchView>> {
   const { request, panel, log = defaultLog } = options;
   if (!permissionFor(panel, { type: "view-tournament-list" }).allowed) {
@@ -1832,7 +1844,7 @@ export async function deleteMatchPage(
       view: {
         tournament,
         refused: permission.reason,
-        back: matchesPath(slug, filters),
+        back: matchesPath(tournament, filters),
       },
     };
   }
@@ -1857,7 +1869,7 @@ export async function deleteMatchPage(
       tournament,
       match: row,
       seen: seenOf(match),
-      cancel: editMatchPath(slug, match.id, filters),
+      cancel: editMatchPath(tournament, match.id, filters),
       failure,
       ...(finishProblems && { finishProblems }),
     },
@@ -1889,7 +1901,7 @@ export async function deleteMatchPage(
   if (outcome === "not-deletable") return render(409, "notDeleted");
   return {
     kind: "redirect",
-    location: returnToMatches(slug, filters, "deleted"),
+    location: returnToMatches(tournament, filters, "deleted"),
   };
 }
 

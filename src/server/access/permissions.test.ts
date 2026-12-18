@@ -303,6 +303,47 @@ describe("can act on tournaments", () => {
       expect(finishedNote({ status: "finished" }, "operator")).toBeUndefined();
       expect(finishedNote({ status: "in_progress" }, "admin")).toBeUndefined();
     });
+
+    it("locks a finished evento for the admin too until its corrections (issue 39)", () => {
+      expect(
+        tournamentLock({ status: "finished", kind: "evento" }, "admin")
+      ).toBe("Este evento terminó. Por ahora no se puede editar.");
+      expect(
+        finishedNote({ status: "finished", kind: "evento" }, "admin")
+      ).toBeUndefined();
+      expect(
+        can(
+          { role: "admin", id: "u1" },
+          { type: "enter-result" },
+          {
+            kind: "evento",
+            tournament: {
+              status: "finished",
+              hasResults: true,
+              operatorIds: [],
+            },
+          }
+        )
+      ).toEqual({
+        allowed: false,
+        kind: "not-now",
+        reason: "Este evento terminó. Por ahora no se puede editar.",
+      });
+      expect(
+        can(
+          { role: "admin", id: "u1" },
+          { type: "enter-result" },
+          {
+            kind: "evento",
+            tournament: {
+              status: "in_progress",
+              hasResults: true,
+              operatorIds: [],
+            },
+          }
+        )
+      ).toEqual({ allowed: true });
+    });
   });
 
   it.each([false, true])(
