@@ -12,6 +12,7 @@ import {
   type PanelSection,
   type PermissionContext,
   type TournamentFacts,
+  type TournamentStatus,
   tournamentLock,
 } from "./permissions";
 
@@ -45,6 +46,7 @@ describe("can open a panel section", () => {
     "clubs",
     "players",
     "operators",
+    "eventos",
   ];
 
   it.each(sections)("lets the admin open %s", section => {
@@ -58,7 +60,7 @@ describe("can open a panel section", () => {
     }
   );
 
-  it.each(["clubs", "players", "operators"] as const)(
+  it.each(["clubs", "players", "operators", "eventos"] as const)(
     "never lets an operator open %s, with the reason",
     section => {
       expect(can(operator, open(section))).toEqual({
@@ -720,5 +722,54 @@ describe("buttonState (the button rule)", () => {
         reason: "Ya tiene resultado",
       })
     ).toEqual({ state: "disabled", reason: "Ya tiene resultado" });
+  });
+});
+
+describe("an evento's categories and scoring (issue 36)", () => {
+  const evento = (status: TournamentStatus) => ({
+    kind: "evento" as const,
+    tournament: { status, hasResults: false, operatorIds: [] },
+  });
+
+  it("lets the admin change the categories and their scoring only in a draft, in the evento's words", () => {
+    for (const type of [
+      "edit-evento-categories",
+      "edit-tournament-scoring",
+    ] as const) {
+      expect(can(admin, { type }, evento("draft"))).toEqual({ allowed: true });
+      const started = can(admin, { type }, evento("in_progress"));
+      expect(started).toMatchObject({ allowed: false, kind: "not-now" });
+      expect(started.allowed || started.reason).toMatch(/evento/);
+      expect(started.allowed || started.reason).not.toMatch(/torneo/);
+      const finished = can(admin, { type }, evento("finished"));
+      expect(finished).toMatchObject({ allowed: false, kind: "not-now" });
+      expect(finished.allowed || finished.reason).not.toMatch(/torneo/);
+    }
+  });
+
+  it("never lets an operator change them", () => {
+    expect(
+      can(operator, { type: "edit-evento-categories" }, evento("draft"))
+    ).toMatchObject({ allowed: false, kind: "never" });
+  });
+
+  it("keeps the federation's words without a kind", () => {
+    expect(
+      can(
+        admin,
+        { type: "edit-tournament-scoring" },
+        {
+          tournament: {
+            status: "in_progress",
+            hasResults: false,
+            operatorIds: [],
+          },
+        }
+      )
+    ).toEqual({
+      allowed: false,
+      kind: "not-now",
+      reason: PERMISSION_REASONS.scoringNotDraft,
+    });
   });
 });

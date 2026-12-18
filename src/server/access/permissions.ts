@@ -1,4 +1,5 @@
 import type { TournamentStatus } from "../../domain/tournament-admin";
+import { forKind, type TournamentKind } from "../../domain/tournament-kind";
 import { isAdminRole, isOperatorRole } from "../auth/roles";
 
 // What each role may do in the admin panel (spec, "Decisions for the live
@@ -28,7 +29,8 @@ export type PanelSection =
   | "tournaments"
   | "clubs"
   | "players"
-  | "operators";
+  | "operators"
+  | "eventos";
 
 export type { TournamentStatus };
 
@@ -72,6 +74,7 @@ export type TournamentAction =
   | { type: "delete-match" }
   | { type: "enter-result" }
   | { type: "clear-result" }
+  | { type: "edit-evento-categories" }
   | LifecycleAction;
 
 /** The status changes of a tournament (issue 25): admin only, always. */
@@ -109,6 +112,12 @@ export type FixtureFacts = { pairs: number; matches: number };
  * start a tournament, its pair and match counts.
  */
 export type PermissionContext = {
+  /**
+   * The kind of tournament acted on (issue 36): the same rules for both,
+   * with "evento" for "torneo" in an evento's reasons. Federation when
+   * left out.
+   */
+  kind?: TournamentKind;
   tournament?: TournamentFacts;
   match?: MatchFacts;
   fixture?: FixtureFacts;
@@ -167,6 +176,8 @@ export const PERMISSION_REASONS = {
     "En un torneo terminado no se agregan partidos: un partido nuevo no tiene resultado.",
   finishedKeepsResult:
     "En un torneo terminado el resultado no se borra. Si está mal, cargá el correcto y guardalo.",
+  categoriesNotDraft:
+    "Las categorías se cambian solo mientras el torneo está en borrador.",
 } as const;
 
 const ALLOWED: Permission = { allowed: true };
@@ -190,6 +201,8 @@ const SECTION_ROLES: Record<PanelSection, readonly PanelRole[]> = {
   clubs: ["admin"],
   players: ["admin"],
   operators: ["admin"],
+  // Admin only until issue 38 assigns operators to eventos.
+  eventos: ["admin"],
 };
 
 /**
@@ -218,6 +231,17 @@ export function can(
   user: PanelUser & { id?: unknown },
   action: PanelAction,
   context: PermissionContext = {}
+): Permission {
+  const permission = decide(user, action, context);
+  // The same rule for an evento, in its own words.
+  if (permission.allowed || !context.kind) return permission;
+  return { ...permission, reason: forKind(permission.reason, context.kind) };
+}
+
+function decide(
+  user: PanelUser & { id?: unknown },
+  action: PanelAction,
+  context: PermissionContext
 ): Permission {
   const role = panelRole(user.role);
   if (!role) return never(PERMISSION_REASONS.noPanel);
@@ -249,6 +273,14 @@ export function can(
       return firstRefusal([
         () => tournamentAdminOnly(role),
         () => notFinished(context.tournament, "finishedSettings"),
+      ]);
+    // An evento's categories (issue 36): their set, names, order and
+    // scoring are settled before it starts.
+    case "edit-evento-categories":
+      return firstRefusal([
+        () => tournamentAdminOnly(role),
+        () => notFinished(context.tournament, "finishedSettings"),
+        () => inStatus(context.tournament, "draft", "categoriesNotDraft"),
       ]);
     case "edit-tournament-scoring":
       return firstRefusal([

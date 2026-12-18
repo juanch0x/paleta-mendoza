@@ -1,0 +1,214 @@
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
+
+import type { TournamentStatus } from "../../domain/tournament-admin.js";
+import {
+  parseStoredScoring,
+  serializeScoring,
+} from "../../domain/tournament-scoring.js";
+import { isConstraintError, parseOperatorIds } from "./d1.js";
+import {
+  KIND_TABLES,
+  runBatch,
+  scoringChangeStatements,
+} from "./tournament-tables.js";
+import type {
+  EventoAdminRepository,
+  EventoCategoryAdmin,
+  TournamentListEntry,
+} from "./types.js";
+
+// Eventos as the admin creates and edits them (issue 36), on the D1
+// `unofficial_tournaments` and `unofficial_categories` tables. The table
+// names come from `KIND_TABLES` (./tournament-tables.ts), and the scoring
+// change is the federation's own batch, run on one category. Each write
+// puts its rule in its `WHERE`: a status change between the page's check
+// and the write cannot slip through.
+
+const EVENTOS = KIND_TABLES.evento;
+
+/** The columns of an evento in a list, joined to its club. */
+const ENTRY = sql`e.slug AS slug, e.name AS name, e.club_id AS "clubId",
+  c.name AS "clubName", e.status AS status`;
+
+/** The evento's id while it is a draft, else `NULL`. */
+const draftId = (slug: string) =>
+  sql`(SELECT id FROM ${EVENTOS.tournaments} WHERE slug = ${slug} AND status = 'draft')`;
+
+type CategoryRow = {
+  id: number;
+  name: string;
+  sortOrder: number;
+  scoring: string;
+  pairs: number;
+  matches: number;
+  results: number;
+};
+
+export function createD1EventoAdminRepository(
+  database: D1Database
+): EventoAdminRepository {
+  const db = drizzle(database);
+
+  /** Whether the evento is a draft: tells a duplicate from a refusal. */
+  async function isDraft(slug: string): Promise<boolean> {
+    const rows = await db.all(
+      sql`SELECT 1 FROM ${EVENTOS.tournaments} WHERE slug = ${slug} AND status = 'draft'`
+    );
+    return rows.length > 0;
+  }
+
+  return {
+    async list() {
+      return db.all<TournamentListEntry>(sql`SELECT ${ENTRY}
+        FROM ${EVENTOS.tournaments} AS e JOIN clubs AS c ON c.id = e.club_id
+        ORDER BY e.id DESC`);
+    },
+    async slugs() {
+      const rows = await db.all<{ slug: string }>(
+        sql`SELECT slug FROM ${EVENTOS.tournaments}`
+      );
+      return rows.map(row => row.slug);
+    },
+    async get(slug) {
+      const [eventos = [], categories = []] = await runBatch(database, [
+        sql`SELECT ${ENTRY},
+            (SELECT json_group_array(o.user_id) FROM ${EVENTOS.operators} AS o
+              WHERE o.tournament_id = e.id) AS "operatorIds",
+            EXISTS (SELECT 1 FROM ${EVENTOS.matches} AS m
+              WHERE m.tournament_id = e.id AND m.sets IS NOT NULL) AS "hasResults"
+          FROM ${EVENTOS.tournaments} AS e JOIN clubs AS c ON c.id = e.club_id
+          WHERE e.slug = ${slug} LIMIT 1`,
+        sql`SELECT k.id AS id, k.name AS name, k.sort_order AS "sortOrder",
+            k.scoring AS scoring,
+            (SELECT count(*) FROM ${EVENTOS.pairs} AS p
+              WHERE p.category_id = k.id) AS pairs,
+            (SELECT count(*) FROM ${EVENTOS.matches} AS m
+              WHERE m.category_id = k.id) AS matches,
+            (SELECT count(*) FROM ${EVENTOS.matches} AS m
+              WHERE m.category_id = k.id AND m.sets IS NOT NULL) AS results
+          FROM unofficial_categories AS k
+          WHERE k.tournament_id = (SELECT id FROM ${EVENTOS.tournaments} WHERE slug = ${slug})
+          ORDER BY k.sort_order, k.id`,
+      ]);
+      const evento = eventos[0] as
+        | (TournamentListEntry & { operatorIds: unknown; hasResults: number })
+        | undefined;
+      if (!evento) return undefined;
+      return {
+        slug: evento.slug,
+        name: evento.name,
+        clubId: evento.clubId,
+        clubName: evento.clubName,
+        status: evento.status as TournamentStatus,
+        operatorIds: parseOperatorIds(evento.operatorIds),
+        hasResults: Boolean(evento.hasResults),
+        categories: (categories as CategoryRow[]).map(
+          (row): EventoCategoryAdmin => ({
+            id: row.id,
+            name: row.name,
+            sortOrder: row.sortOrder,
+            scoring: parseStoredScoring(row.scoring),
+            pairs: row.pairs,
+            matches: row.matches,
+            results: row.results,
+          })
+        ),
+      };
+    },
+    async create(evento) {
+      // The unique slug decides, so two saves racing for it cannot both win.
+      const rows = await db.all(sql`
+        INSERT INTO ${EVENTOS.tournaments} (slug, name, club_id, status)
+        VALUES (${evento.slug}, ${evento.name}, ${evento.clubId}, 'draft')
+        ON CONFLICT (slug) DO NOTHING
+        RETURNING id`);
+      return rows.length ? "created" : "duplicate";
+    },
+    async updateDetails(evento) {
+      const rows = await db.all(sql`
+        UPDATE ${EVENTOS.tournaments}
+        SET name = ${evento.name}, club_id = ${evento.clubId}
+        WHERE slug = ${evento.slug} AND status <> 'finished'
+        RETURNING id`);
+      return rows.length ? "updated" : "not-editable";
+    },
+    async addCategory(category) {
+      // Last in the order. The unique (evento, name) index turns a name
+      // saved meanwhile into nothing written.
+      const rows = await db.all(sql`
+        INSERT INTO unofficial_categories (tournament_id, name, scoring, sort_order)
+        SELECT e.id, ${category.name}, ${serializeScoring(category.scoring)},
+          coalesce((SELECT max(k.sort_order) FROM unofficial_categories AS k
+            WHERE k.tournament_id = e.id), 0) + 1
+        FROM ${EVENTOS.tournaments} AS e
+        WHERE e.slug = ${category.slug} AND e.status = 'draft'
+        ON CONFLICT (tournament_id, name) DO NOTHING
+        RETURNING id`);
+      if (rows.length) return "added";
+      return (await isDraft(category.slug)) ? "duplicate" : "not-editable";
+    },
+    async renameCategory(category) {
+      let rows: unknown[];
+      try {
+        rows = await db.all(sql`
+          UPDATE unofficial_categories SET name = ${category.name}
+          WHERE id = ${category.categoryId}
+            AND tournament_id = ${draftId(category.slug)}
+          RETURNING id`);
+      } catch (error) {
+        // The only constraint a rename can break: the unique name.
+        if (isConstraintError(error)) return "duplicate";
+        throw error;
+      }
+      return rows.length ? "renamed" : "not-editable";
+    },
+    async reorderCategories({ slug, expected, order }) {
+      if (expected.length === 0 || order.length !== expected.length) {
+        return "not-editable";
+      }
+      const position = sql.join(
+        order.map((id, index) => sql`WHEN ${id} THEN ${index + 1}`),
+        sql` `
+      );
+      const seen = sql.join(
+        expected.map(row => sql`(${row.id}, ${row.sortOrder})`),
+        sql`, `
+      );
+      const evento = draftId(slug);
+      const rows = await db.all(sql`
+        UPDATE unofficial_categories SET sort_order = CASE id ${position} END
+        WHERE tournament_id = ${evento}
+          AND (SELECT count(*) FROM unofficial_categories
+            WHERE tournament_id = ${evento}) = ${expected.length}
+          AND (SELECT count(*) FROM unofficial_categories
+            WHERE tournament_id = ${evento}
+              AND (id, sort_order) IN (VALUES ${seen})) = ${expected.length}
+        RETURNING id`);
+      return rows.length ? "reordered" : "not-editable";
+    },
+    async removeCategory({ slug, categoryId }) {
+      const rows = await db.all(sql`
+        DELETE FROM unofficial_categories
+        WHERE id = ${categoryId} AND tournament_id = ${draftId(slug)}
+          AND NOT EXISTS (SELECT 1 FROM ${EVENTOS.pairs} WHERE category_id = ${categoryId})
+          AND NOT EXISTS (SELECT 1 FROM ${EVENTOS.matches} WHERE category_id = ${categoryId})
+        RETURNING id`);
+      return rows.length ? "removed" : "not-removable";
+    },
+    async updateCategoryScoring(category) {
+      const [deleted = [], updated = []] = await runBatch(
+        database,
+        scoringChangeStatements(
+          {
+            kind: "evento",
+            slug: category.slug,
+            categoryId: category.categoryId,
+          },
+          category
+        )
+      );
+      return updated.length ? { deleted: deleted.length } : "not-editable";
+    },
+  };
+}

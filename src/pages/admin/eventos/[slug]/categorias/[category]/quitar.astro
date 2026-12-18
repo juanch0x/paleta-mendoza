@@ -1,0 +1,87 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import { eventoRoute } from "@/server/admin/evento-route";
+import {
+  categoryPath,
+  EVENTO_FAILURES,
+  eventoPath,
+  removeCategoryPath,
+  removeEventoCategoryPage,
+} from "@/server/admin/eventos";
+
+// Removing a category of an evento (issue 36): only an empty one (no
+// pairs, no matches) of a draft. GET asks for the confirmation; POST
+// removes it and goes back to the evento. Admin only; rendered on demand
+// behind src/middleware.ts.
+export const prerender = false;
+
+const slug = Astro.params.slug ?? "";
+const id = Number(Astro.params.category ?? "");
+const outcome = await eventoRoute(Astro, removeEventoCategoryPage);
+if (outcome.response) return outcome.response;
+const result = outcome.result;
+Astro.response.status = result.kind === "not-found" ? 404 : result.status;
+const view = result.kind === "render" ? result.view : undefined;
+---
+
+<AdminLayout
+  title={result.kind === "not-found"
+    ? "No encontramos esa categoría"
+    : "Quitar categoría"}
+  backHref={view && "evento" in view
+    ? categoryPath(slug, id)
+    : eventoPath(slug)}
+  backLabel="Volver"
+>
+  {
+    !view ? (
+      <p class="mt-6">
+        No encontramos esa categoría. Volvé al evento y elegila desde ahí.
+      </p>
+    ) : !("evento" in view) ? (
+      <Alert
+        tone="danger"
+        id="load-failure"
+        title="No se pudo cargar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{EVENTO_FAILURES.load}</p>
+        <Button href={removeCategoryPath(slug, id)} class="mt-3">
+          Volver a intentar
+        </Button>
+      </Alert>
+    ) : "refused" in view ? (
+      <Alert
+        tone="warning"
+        id="refused"
+        title="No se puede quitar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{view.refused}</p>
+        <Button href={categoryPath(slug, id)} class="mt-3">
+          Volver a la categoría
+        </Button>
+      </Alert>
+    ) : (
+      <form method="post" data-astro-reload class="mt-6">
+        <p class="text-xl break-words">
+          ¿Quitás la categoría <strong>{view.category.name}</strong> de{" "}
+          {view.evento.name}?
+        </p>
+        <p class="text-foreground/75 mt-2 text-base">
+          No tiene parejas ni partidos, así que no se pierde nada cargado.
+        </p>
+        <div class="mt-8 flex flex-col gap-3 sm:flex-row">
+          <Button type="submit">Sí, quitar la categoría</Button>
+          <Button variant="secondary" href={categoryPath(slug, id)}>
+            Cancelar
+          </Button>
+        </div>
+      </form>
+    )
+  }
+</AdminLayout>

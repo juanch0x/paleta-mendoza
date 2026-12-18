@@ -5,6 +5,7 @@ import {
   type ActingUser,
 } from "../access/permissions";
 import { CLUBS_PATH } from "./clubs";
+import { EVENTOS_PATH } from "./eventos";
 import { OPERATORS_PATH } from "./operators";
 import { PLAYERS_PATH } from "./players";
 import { TOURNAMENTS_PATH } from "./tournaments";
@@ -43,6 +44,13 @@ const MENU: readonly (MenuItem & { action: PanelAction })[] = [
     label: "Torneos",
     href: TOURNAMENTS_PATH,
     action: { type: "view-tournament-list" },
+  },
+  // Admin only until issue 38 assigns operators to eventos.
+  {
+    section: "eventos",
+    label: "Eventos",
+    href: EVENTOS_PATH,
+    action: { type: "open-section", section: "eventos" },
   },
 ];
 

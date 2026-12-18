@@ -31,6 +31,11 @@ import {
 } from "../../db/schema.js";
 import { faseOfStageId } from "../../db/stages.js";
 import {
+  runBatch,
+  scoringChangeStatements,
+  UPDATED_AT_NOW,
+} from "./tournament-tables.js";
+import {
   editionOf,
   tournamentDate,
   tournamentDisplayDate,
@@ -349,47 +354,15 @@ export function createD1TournamentAdminRepository(
       return updated.length ? "updated" : "not-editable";
     },
     async updateScoring(tournament) {
-      // One batch (D1 runs it as one transaction): first the results go,
-      // only while the draft has exactly the count the admin confirmed (an
-      // uncorrelated subquery, so it is counted once, before any row
-      // changes), then the scoring, only once no result is left. A count
-      // that changed in between leaves both untouched, unless no result is
-      // left at all: then only the scoring changes, and `deleted` is 0.
-      const [deleted, updated] = await db.batch([
-        db
-          .update(matches)
-          .set({
-            sets: null,
-            version: sql`${matches.version} + 1`,
-            updatedBy: tournament.updatedBy,
-            updatedAt: UPDATED_AT_NOW,
-          })
-          .where(
-            and(
-              isNotNull(matches.sets),
-              eq(
-                matches.tournamentId,
-                sql`(SELECT t.id FROM tournaments AS t
-                  WHERE t.slug = ${tournament.slug} AND t.status = 'draft'
-                    AND (SELECT count(*) FROM matches AS r
-                      WHERE r.tournament_id = t.id AND r.sets IS NOT NULL)
-                      = ${tournament.expectedResults})`
-              )
-            )
-          )
-          .returning({ id: matches.id }),
-        db
-          .update(tournaments)
-          .set({ scoring: serializeScoring(tournament.scoring) })
-          .where(
-            and(
-              eq(tournaments.slug, tournament.slug),
-              eq(tournaments.status, "draft"),
-              not(withResults)
-            )
-          )
-          .returning({ id: tournaments.id }),
-      ]);
+      // The issue 25 batch, shared with the eventos' category scoring
+      // (./tournament-tables.ts): the results go, then the scoring.
+      const [deleted = [], updated = []] = await runBatch(
+        database,
+        scoringChangeStatements(
+          { kind: "federation", slug: tournament.slug },
+          tournament
+        )
+      );
       return updated.length ? { deleted: deleted.length } : "not-editable";
     },
     async inProgress() {
@@ -518,13 +491,6 @@ export function parseOperatorIds(stored: unknown): string[] {
     return [];
   }
 }
-
-/**
- * The `updated_at` of a write, to the millisecond: a newest match deleted
- * and created again reuses its id, version 1 and number, so `updated_at` is
- * what tells them apart.
- */
-const UPDATED_AT_NOW = sql`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`;
 
 /**
  * The stamp of a finished tournament (issue 30, `FinishedTournamentState`):
