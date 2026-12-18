@@ -6,16 +6,17 @@ Verify the current `@astrojs/cloudflare` and Wrangler docs (Context7) before imp
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** resolved
 
-- [ ] `@astrojs/cloudflare` is installed and configured; all existing pages are still prerendered
-- [ ] `wrangler.jsonc` exists with the server entrypoint, `ASSETS` binding, `nodejs_compat` and preview URLs
-- [ ] `/api/torneo-diagnostico` is an Astro API route with the same responses; its test passes
-- [ ] The build output pages are identical to `main` (same file list and HTML, apart from adapter artifacts)
-- [ ] Pagefind search still works on the built site
-- [ ] `wrangler dev` serves the site locally
-- [ ] The Pages project and its deploy of `main` are untouched
+- [x] `@astrojs/cloudflare` is installed and configured; all existing pages are still prerendered
+- [x] `wrangler.jsonc` exists with the server entrypoint, `ASSETS` binding, `nodejs_compat` and preview URLs
+- [x] `/api/torneo-diagnostico` is an Astro API route with the same responses; its test passes
+- [x] The build output pages are identical to `main` (same file list and HTML, apart from adapter artifacts)
+- [x] Pagefind search still works on the built site
+- [x] `wrangler dev` serves the site locally
+- [x] The Pages project and its deploy of `main` are untouched
 
 ## Comments
 
 - 2026-12-04: Implemented in [PR #28](https://github.com/juanch0x/paleta-mendoza/pull/28), which targets `feat/d1`. Build, `astro check`, lint and tests pass. All 312 HTML pages match `main` byte for byte. The one exception is the `/mundial/2026` redirect, which is now a 301 in `_redirects` instead of a meta-refresh page. `wrangler dev` was smoke-tested. The PR is waiting for human review and merge. Not verified: the authorized success path of `/api/torneo-diagnostico`, which needs real Sheets credentials.
+- 2026-12-18 (resolved, PR #28, merged 2026-12-04): the adapter, `wrangler.jsonc` and `/api/torneo-diagnostico` route are in place. The `paleta-mendoza` Worker has built and served `feat/d1` from Workers Builds through phases 1–5, and the Pages project still deploys `main` untouched. The status had been left stale.
