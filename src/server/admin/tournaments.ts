@@ -5,10 +5,7 @@ import {
 import {
   DEFAULT_SCORING,
   scoringSummary,
-  MAX_BEST_OF,
   scoringFormValues,
-  validateScoring,
-  type TournamentScoring,
 } from "../../domain/tournament-scoring";
 import {
   TOURNAMENT_MESSAGES,
@@ -41,6 +38,13 @@ import {
 } from "../access/permissions";
 import type { SignedInUser } from "../auth/session";
 import { rowEdit, type EditableRowModel } from "./editable-row";
+import {
+  readScoring,
+  RESULTS_CONFIRM_FIELDS,
+  resultsWarning,
+  submitScoring,
+  targetFieldName,
+} from "./scoring-change";
 import {
   categoriesSummary,
   editPairPage,
@@ -223,20 +227,12 @@ export async function readForm(
   };
 }
 
-/** The name of the set target fields: `target1` to `target5`. */
-export const targetFieldName = (index: number) => `target${index + 1}`;
-
-const readScoring = (field: (name: string) => string) => ({
-  bestOf: field("bestOf"),
-  targets: Array.from({ length: MAX_BEST_OF }, (_, index) =>
-    field(targetFieldName(index))
-  ),
-});
+export { targetFieldName, RESULTS_CONFIRM_FIELDS };
 
 /** A club as a select option. */
 export type ClubOption = { value: string; label: string };
 
-const clubOptions = (clubs: readonly Club[]): ClubOption[] =>
+export const clubOptions = (clubs: readonly Club[]): ClubOption[] =>
   [...clubs]
     .sort((a, b) => a.name.localeCompare(b.name, "es"))
     .map(club => ({ value: club.id, label: club.name }));
@@ -508,24 +504,38 @@ const NOTICES = {
   "aviso-borrado": "notice-cleared",
 } as const satisfies Record<string, TournamentNotice>;
 
+/**
+ * A screen's address with a notice: `base?<key>=1`, the key of `notice` in
+ * `keys` (a screen's fixed query keys, each the notice it asks for).
+ */
+export function noticePath<Notice extends string>(
+  base: string,
+  keys: Readonly<Record<string, Notice>>,
+  notice: Notice
+): string {
+  const key = Object.keys(keys).find(key => keys[key] === notice);
+  return key ? `${base}?${key}=1` : base;
+}
+
+/** The notice a screen URL asks for among `keys`, if any. */
+export function noticeIn<Notice extends string>(
+  keys: Readonly<Record<string, Notice>>,
+  query: URLSearchParams
+): Notice | undefined {
+  const key = Object.keys(keys).find(key => query.has(key));
+  return key === undefined ? undefined : keys[key];
+}
+
 /** The tournament screen with a notice, after a write. */
 export function tournamentNoticePath(
   slug: string,
   notice: TournamentNotice
 ): string {
-  const key = (Object.keys(NOTICES) as (keyof typeof NOTICES)[]).find(
-    key => NOTICES[key] === notice
-  );
-  return `${tournamentPath(slug)}?${key}=1`;
+  return noticePath(tournamentPath(slug), NOTICES, notice);
 }
 
 /** The notice a screen URL asks for, if any. */
-function noticeOf(query: URLSearchParams): TournamentNotice | undefined {
-  const key = (Object.keys(NOTICES) as (keyof typeof NOTICES)[]).find(key =>
-    query.has(key)
-  );
-  return key && NOTICES[key];
-}
+const noticeOf = (query: URLSearchParams) => noticeIn(NOTICES, query);
 
 /** What the screen shows of the action, with its permission. */
 function actionsFor(
@@ -777,28 +787,7 @@ export type ResultsWarning = {
   problem?: "missing" | "changed";
 };
 
-/** The posted fields of the results confirmation on the scoring form. */
-export const RESULTS_CONFIRM_FIELDS = {
-  /** The checkbox, posted as `si` when ticked. */
-  confirm: "borrarResultados",
-  /** The count the warning showed, as a hidden field. */
-  count: "resultadosABorrar",
-} as const;
-
-export const RESULTS_WARNING = {
-  title: (count: number) =>
-    count === 1
-      ? "Cambiar la puntuación borra el resultado cargado de este torneo. No se puede deshacer."
-      : `Cambiar la puntuación borra los ${count} resultados cargados de este torneo. No se puede deshacer.`,
-  confirm: (count: number) =>
-    count === 1
-      ? "Sí, quiero borrar el resultado cargado"
-      : `Sí, quiero borrar los ${count} resultados cargados`,
-  missing:
-    "Para guardar, marcá la casilla que confirma que se borran los resultados.",
-  changed: (count: number) =>
-    `Mientras tanto cambiaron los resultados cargados: ahora ${count === 1 ? "hay 1" : `son ${count}`}. No se guardó nada: confirmá de nuevo.`,
-} as const;
+export const RESULTS_WARNING = resultsWarning("este torneo");
 
 /** The common start of an edit page: permission, tournament, refusal. */
 async function startEdit(
@@ -925,11 +914,6 @@ const scoringFailure = (
     `Tournaments admin: scoring (${step}) of ${slug} failed (${errorKind(error)}).`
   );
 
-const sameScoring = (a: TournamentScoring, b: TournamentScoring) =>
-  a.bestOf === b.bestOf &&
-  a.targets.length === b.targets.length &&
-  a.targets.every((target, index) => target === b.targets[index]);
-
 /** How many results the tournament has: its matches with `sets`. */
 async function resultCount(
   options: TournamentPageOptions,
@@ -994,71 +978,61 @@ export async function editTournamentScoringPage(
     status,
     view: { tournament, values, errors, clubs: [], ...warning(), ...extra },
   });
-
-  const validation = validateScoring(values);
-  if (!validation.ok) return render(422, validation.errors);
   const saved = (notice: TournamentNotice): PageResult<never> => ({
     kind: "redirect",
     location: tournamentNoticePath(tournament.slug, notice),
   });
-  // Nothing to change, so nothing is deleted either.
-  if (tournament.scoring && sameScoring(tournament.scoring, validation.value)) {
-    return saved("scoring");
-  }
 
-  if (results > 0) {
-    const confirmed =
-      field(RESULTS_CONFIRM_FIELDS.confirm) === "si" &&
-      field(RESULTS_CONFIRM_FIELDS.count) === String(results);
-    if (!confirmed) {
-      // A tick for another count is the count changing since the form.
-      const ticked = field(RESULTS_CONFIRM_FIELDS.confirm) === "si";
-      return render(409, [], warning(ticked ? "changed" : "missing"));
-    }
+  const outcome = await submitScoring<PageResult<EditView<never>>>({
+    field,
+    current: tournament.scoring,
+    results,
+    write: (scoring, expectedResults) =>
+      options.tournaments.updateScoring({
+        slug: tournament.slug,
+        scoring,
+        expectedResults,
+        updatedBy: options.panel?.user.id ?? "",
+      }),
+    async recheck() {
+      const again = await startEdit(options, "edit-tournament-scoring");
+      if (again.done) return { done: again.done };
+      return {
+        results: again.tournament.hasResults
+          ? await resultCount(options, tournament.slug)
+          : 0,
+      };
+    },
+    failed: (step, error) => scoringFailure(log, step, tournament.slug, error),
+  });
+  switch (outcome.kind) {
+    case "invalid":
+      return render(422, outcome.errors);
+    case "unchanged":
+      return saved("scoring");
+    case "unconfirmed":
+      return render(409, [], warning(outcome.problem));
+    case "failed":
+      return render(503, [], { failure: "save" });
+    case "saved":
+      // Results the admin confirmed may already be gone: then nothing was
+      // deleted and the notice says only that the scoring was saved.
+      if (outcome.deleted === 0) return saved("scoring");
+      log(
+        `Tournaments admin: scoring-cleared slug=${tournament.slug} deleted=${outcome.deleted} user=${options.panel?.user.id ?? ""}`
+      );
+      return saved("scoring-cleared");
+    case "refused":
+      return outcome.done;
+    case "results-changed":
+      return render(409, [], {
+        ...warning("changed", outcome.count),
+        // No results left: no warning, only that it changed.
+        ...(outcome.count === 0 && { results: undefined, failure: "changed" }),
+      });
+    case "changed":
+      return render(409, [], { failure: "changed" });
   }
-
-  let outcome: { deleted: number } | "not-editable";
-  try {
-    outcome = await options.tournaments.updateScoring({
-      slug: tournament.slug,
-      scoring: validation.value,
-      expectedResults: results,
-      updatedBy: options.panel?.user.id ?? "",
-    });
-  } catch (error) {
-    scoringFailure(log, "write", tournament.slug, error);
-    return render(503, [], { failure: "save" });
-  }
-  if (outcome !== "not-editable") {
-    // Results the admin confirmed may already be gone: then nothing was
-    // deleted and the notice says only that the scoring was saved.
-    if (outcome.deleted === 0) return saved("scoring");
-    log(
-      `Tournaments admin: scoring-cleared slug=${tournament.slug} deleted=${outcome.deleted} user=${options.panel?.user.id ?? ""}`
-    );
-    return saved("scoring-cleared");
-  }
-
-  // Refused: the tournament left draft, or its results changed meanwhile.
-  const again = await startEdit(options, "edit-tournament-scoring");
-  if (again.done) return again.done;
-  let now: number;
-  try {
-    now = again.tournament.hasResults
-      ? await resultCount(options, tournament.slug)
-      : 0;
-  } catch (error) {
-    scoringFailure(log, "counting results", tournament.slug, error);
-    return render(503, [], { failure: "save" });
-  }
-  if (now !== results) {
-    return render(409, [], {
-      ...warning("changed", now),
-      // No results left: no warning, only that it changed.
-      ...(now === 0 && { results: undefined, failure: "changed" }),
-    });
-  }
-  return render(409, [], { failure: "changed" });
 }
 
 // ---------------------------------------------------------------- routes
