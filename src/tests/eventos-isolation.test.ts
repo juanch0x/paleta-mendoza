@@ -3,9 +3,22 @@ import type { PlatformProxy } from "wrangler";
 
 import {
   createD1ArchivedTournamentRepository,
+  createD1CategoryRepository,
+  createD1EventoRepository,
+  createD1PlayerRepository,
   createD1PublicReads,
 } from "../data/repositories/d1";
-import { listTournamentPaths } from "../server/public/tournaments";
+import {
+  listOnDemandPaths,
+  listPublicPlayers,
+  resolveProfilePage,
+  type PublicSources,
+} from "../server/public/pages";
+import { tournamentDataResponse } from "../server/public/tournament-api";
+import {
+  listTournamentPaths,
+  resolveTournamentShell,
+} from "../server/public/tournaments";
 import {
   EVENTO_CLUB,
   EVENTO_PLAYERS_SQL,
@@ -18,7 +31,9 @@ import { createMigratedLocalD1 } from "./local-d1";
 // profiles and annual tables. The federation reads are taken before and
 // after seeding eventos that share players (with official categories) and
 // the club with a finished federation tournament, one of them in progress
-// while no federation tournament is.
+// while no federation tournament is. Eli Luz plays only in an evento (no
+// federation pair, no official category), as the import creates such
+// players: she must never get a profile or show in a federation list.
 
 const FEDERATION_SQL = [
   "INSERT INTO clubs (id, name, logo_path) VALUES ('regatas', 'Regatas', '/images/clubs/regatas.png')",
@@ -31,15 +46,38 @@ const FEDERATION_SQL = [
   "INSERT INTO matches (tournament_id, category_id, stage_id, number, zone, scheduled_at, sets, side_a_pair_id, side_b_pair_id) VALUES (1, 'tercera', 'final', 1, NULL, '2026-10-30T21:00', '[[12,8],[12,10]]', 10, 11)",
 ];
 
+/** Eli Luz, only in an evento: a Goma pair of copa-verano and its match. */
+const EVENTO_ONLY_SQL = [
+  "INSERT INTO players (id, slug, name) VALUES (5, 'eli-luz', 'Eli Luz')",
+  "INSERT INTO unofficial_pairs (id, tournament_id, category_id, zone, player_1_id, player_2_id) VALUES (26, 1, 12, NULL, 5, 2)",
+  "INSERT INTO unofficial_matches (tournament_id, category_id, stage_id, number, zone, scheduled_at, sets, side_a_pair_id, side_b_pair_id) VALUES (1, 12, 'cuartos', 5, NULL, '2026-12-04T18:00', '[[21,3]]', 26, 23)",
+];
+const EVENTO_ONLY = "eli-luz";
+
 describe("eventos and the federation reads", () => {
   let proxy: PlatformProxy<{ DB: D1Database }>;
+
+  const publicSources = (): PublicSources => {
+    const db = proxy.env.DB;
+    return {
+      players: createD1PlayerRepository(db),
+      categories: createD1CategoryRepository(db),
+      archives: createD1ArchivedTournamentRepository(db),
+      pages: createD1PublicReads(db),
+    };
+  };
 
   /** Every federation read a public page or route makes. */
   async function federationReads() {
     const db = proxy.env.DB;
     const tournaments = createD1ArchivedTournamentRepository(db);
     const pages = createD1PublicReads(db);
+    const sources = publicSources();
     return {
+      publicPlayers: await listPublicPlayers(sources),
+      onDemandPaths: await listOnDemandPaths(sources, {
+        statisticsPublished: true,
+      }),
       list: await tournaments.list(),
       playerSlugs: await tournaments.playerSlugs(),
       summaries: await tournaments.summaries(),
@@ -68,7 +106,8 @@ describe("eventos and the federation reads", () => {
     proxy = await createMigratedLocalD1();
     for (const sql of FEDERATION_SQL) await proxy.env.DB.prepare(sql).run();
     before = await federationReads();
-    for (const sql of EVENTOS_SQL) await proxy.env.DB.prepare(sql).run();
+    for (const sql of [...EVENTOS_SQL, ...EVENTO_ONLY_SQL])
+      await proxy.env.DB.prepare(sql).run();
     after = await federationReads();
   }, 30_000);
 
@@ -101,5 +140,49 @@ describe("eventos and the federation reads", () => {
   it("an evento's player keeps only the federation tournaments on the profile", () => {
     const ana = after.profiles[0];
     expect(ana.played.map(t => t.slug)).toEqual(["clausura-regatas-2026"]);
+  });
+
+  it("a player only in an evento is in no federation read, and has no profile", async () => {
+    const mentions = (value: unknown) =>
+      JSON.stringify(value).includes(EVENTO_ONLY);
+    expect(after.playerSlugs).not.toContain(EVENTO_ONLY);
+    expect(mentions(after.publicPlayers)).toBe(false);
+    expect(mentions(after.onDemandPaths)).toBe(false);
+    expect(mentions(after.sitemap)).toBe(false);
+    expect(mentions(after.statistics)).toBe(false);
+    expect(mentions(after.annual)).toBe(false);
+    expect(
+      await resolveProfilePage(publicSources(), { id: EVENTO_ONLY })
+    ).toEqual({ kind: "not-found" });
+  });
+
+  it("a federation slug is not an evento", async () => {
+    const eventos = { tournaments: createD1EventoRepository(proxy.env.DB) };
+    const slug = "clausura-regatas-2026";
+    expect(await eventos.tournaments.get(slug)).toBeUndefined();
+    expect(await eventos.tournaments.summary(slug)).toBeUndefined();
+    expect(await resolveTournamentShell(eventos, slug)).toEqual({
+      kind: "not-found",
+    });
+    const response = await tournamentDataResponse(eventos, slug);
+    expect(response.status).toBe(404);
+  });
+
+  // Last: it adds a federation tournament in progress.
+  it("with a federation tournament and an evento in progress, the live dot is the federation one", async () => {
+    await proxy.env.DB.prepare(
+      "INSERT INTO tournaments (id, slug, name, club_id, status) VALUES (2, 'apertura-regatas-2027', 'Apertura · Regatas', 'regatas', 'in_progress')"
+    ).run();
+    const tournaments = createD1ArchivedTournamentRepository(proxy.env.DB);
+    expect(await tournaments.inProgress()).toEqual({
+      slug: "apertura-regatas-2027",
+      nombre: "Apertura · Regatas",
+    });
+    const eventos = createD1EventoRepository(proxy.env.DB);
+    expect((await eventos.summary("torneo-otono"))?.inProgress).toBe(true);
+    expect((await tournaments.summaries()).map(s => s.slug)).toEqual([
+      "apertura-regatas-2027",
+      "clausura-regatas-2026",
+    ]);
   });
 });

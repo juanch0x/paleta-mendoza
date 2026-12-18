@@ -144,7 +144,11 @@ export type StoredEvento = {
 export function createInMemoryEventoRepository(
   eventos: readonly StoredEvento[]
 ): PublishedEventoRepository {
-  const published = () => eventos.filter(evento => evento.status !== "draft");
+  // The same statuses as the D1 query: never a draft.
+  const published = () =>
+    eventos.filter(
+      evento => evento.status === "finished" || evento.status === "in_progress"
+    );
   const summaryOf = (evento: StoredEvento): TournamentSummary => ({
     slug: evento.slug,
     nombre: evento.nombre,
