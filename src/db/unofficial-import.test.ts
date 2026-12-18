@@ -443,6 +443,99 @@ describe("evento import (migrated local D1)", () => {
     );
   });
 
+  it("stores each match's stage, zone, time, sets and sides as the sheet says", async () => {
+    // Match 28 rewritten with references: G:19 is GB-1, G:25 is GA-3,
+    // the pairs the sheet names, so they resolve through the SQL.
+    const snapshot = withMatchRow(
+      "28",
+      '"28","sábado","2026-12-05","15:50","Goma","semi","A","G:19","","G:25","","21-20","",""'
+    );
+    const statements = buildEventoImportStatements(
+      EVENT,
+      snapshot,
+      REGISTRY,
+      []
+    );
+    await db().batch(statements.map(s => db().prepare(s)));
+
+    const rows = await db()
+      .prepare(
+        "SELECT m.number, m.stage_id, m.zone, m.scheduled_at, m.sets, " +
+          "a1.name || ' / ' || a2.name AS side_a, b1.name || ' / ' || b2.name AS side_b " +
+          "FROM unofficial_matches m " +
+          "JOIN unofficial_pairs a ON a.id = m.side_a_pair_id JOIN players a1 ON a1.id = a.player_1_id JOIN players a2 ON a2.id = a.player_2_id " +
+          "JOIN unofficial_pairs b ON b.id = m.side_b_pair_id JOIN players b1 ON b1.id = b.player_1_id JOIN players b2 ON b2.id = b.player_2_id " +
+          "WHERE m.number IN (2, 15, 23, 28, 29, 30) ORDER BY m.number"
+      )
+      .all();
+    const match = (
+      number: number,
+      stage_id: string,
+      scheduled_at: string,
+      sets: string,
+      side_a: string,
+      side_b: string
+    ) => ({
+      number,
+      stage_id,
+      zone: number === 15 ? "C" : "A",
+      scheduled_at,
+      sets,
+      side_a,
+      side_b,
+    });
+    expect(rows.results).toEqual([
+      match(
+        2,
+        "grupo",
+        "2026-12-04T19:40",
+        "[[9,21]]",
+        "Angelina Torti / Gemma Moiso",
+        "Richard Beltran / Sol Moran"
+      ),
+      match(
+        15,
+        "grupo",
+        "2026-12-05T10:50",
+        "[[16,21]]",
+        "Uriel Tobares / Lautaro Quiroga",
+        "Enrique Ricci / Matías Briffi"
+      ),
+      match(
+        23,
+        "semifinal",
+        "2026-12-05T14:40",
+        "[[15,21]]",
+        "Matías Sibecas / Sol Moran",
+        "Benjamín Yornet / Felipe Córdoba"
+      ),
+      match(
+        28,
+        "semifinal",
+        "2026-12-05T15:50",
+        "[[21,20]]",
+        "Ciro Beltran / Mariano Briffi",
+        "Josefina Lopez / Francisco Crespo"
+      ),
+      match(
+        29,
+        "final",
+        "2026-12-05T16:40",
+        "[[5,21]]",
+        "Benjamín Yornet / Felipe Córdoba",
+        "Richard Beltran / Lautaro Quiroga"
+      ),
+      match(
+        30,
+        "final",
+        "2026-12-05T17:05",
+        "[[10,21]]",
+        "Benjamín Yornet / Felipe Córdoba",
+        "Ciro Beltran / Mariano Briffi"
+      ),
+    ]);
+  });
+
   it("writes nothing into an evento that already had the slug", async () => {
     await db()
       .prepare(
