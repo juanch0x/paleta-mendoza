@@ -6,6 +6,7 @@ import {
   initLiveDot,
   LIVE_DOT_ATTRIBUTE,
   LIVE_DOT_REUSE_MS,
+  LIVE_DOT_STORAGE_KEY,
   LIVE_LINK_ATTRIBUTE,
   loadLiveDot,
   resetLiveDotForTests,
@@ -47,16 +48,17 @@ const json = (body: unknown, status = 200) =>
 /** A fetcher that answers `bodies` in turn (the last one repeats). */
 const answers = (...bodies: (() => Response | Promise<Response>)[]) => {
   let call = 0;
-  return vi.fn<(url: string) => Promise<Response>>(async () =>
-    bodies[Math.min(call++, bodies.length - 1)]()
+  return vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
+    async () => bodies[Math.min(call++, bodies.length - 1)]()
   );
 };
 const on = () => json({ tournament: villaEmilia });
 const off = () => json({ tournament: null });
 const failing = () => json({ error: "unavailable" }, 500);
 
-const load = (fetcher: (url: string) => Promise<Response>) =>
-  loadLiveDot(header, { fetcher, now });
+const load = (
+  fetcher: (url: string, init?: RequestInit) => Promise<Response>
+) => loadLiveDot(header, { fetcher, now });
 
 const link = () =>
   header.querySelector<HTMLAnchorElement>(`[${LIVE_LINK_ATTRIBUTE}]`)!;
@@ -78,7 +80,10 @@ describe("the header live dot", () => {
 
     await load(fetcher);
 
-    expect(fetcher).toHaveBeenCalledWith("/api/torneo-en-juego.json");
+    expect(fetcher).toHaveBeenCalledWith(
+      "/api/torneo-en-juego.json",
+      expect.objectContaining({ signal: expect.any(AbortSignal) })
+    );
     expect(isOn()).toBe(true);
     expect(link().getAttribute("href")).toBe(
       "/torneos/apertura-villa-emilia-2027/"
@@ -178,6 +183,69 @@ describe("the header live dot", () => {
 
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(isOn()).toBe(true);
+  });
+
+  it("shows an older good answer when the newer request fails", async () => {
+    let answerOlder: (response: Response) => void = () => {};
+    let failNewer: (response: Response) => void = () => {};
+    const fetcher = answers(
+      () => new Promise<Response>(resolve => (answerOlder = resolve)),
+      () => new Promise<Response>(resolve => (failNewer = resolve))
+    );
+
+    const older = load(fetcher); // no answer stored yet
+    const newer = load(fetcher); // the next page, while the first one waits
+    answerOlder(on());
+    await older;
+    failNewer(failing());
+    await newer;
+
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(isOn()).toBe(true);
+  });
+
+  it("ignores a stored answer that is not a tournament", async () => {
+    sessionStorage.setItem(
+      LIVE_DOT_STORAGE_KEY,
+      JSON.stringify({ at: clock, tournament: {} })
+    );
+    const fetcher = answers(off);
+
+    await load(fetcher);
+
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(isOff()).toBe(true);
+    expect(link().getAttribute("href")).toBe("/torneos/");
+  });
+
+  it("asks again when the stored answer's time is in the future", async () => {
+    sessionStorage.setItem(
+      LIVE_DOT_STORAGE_KEY,
+      JSON.stringify({ at: clock + 10 * 60_000, tournament: null })
+    );
+    const fetcher = answers(on);
+
+    await load(fetcher);
+
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(isOn()).toBe(true);
+  });
+
+  it("counts a request with no answer in 15 seconds as failed", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await load(answers(on));
+      clock += LIVE_DOT_REUSE_MS;
+      const hung = answers(() => new Promise<Response>(() => {}));
+
+      const pending = load(hung);
+      await vi.advanceTimersByTimeAsync(15_000);
+      await pending;
+
+      expect(isOn()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

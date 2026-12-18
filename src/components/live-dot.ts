@@ -1,5 +1,6 @@
 import {
   fetchLiveTournament,
+  liveTournamentOf,
   tournamentPagePath,
   type LiveTournament,
 } from "@/data/live-tournament";
@@ -12,7 +13,7 @@ import {
 // Each request is a Worker request (100k a day on the free plan), so a good
 // answer is reused for a minute across the pages of the same tab
 // (`sessionStorage`). A failed request keeps the last answer, and an older,
-// slower answer never overwrites a newer one.
+// slower answer never overwrites a newer one that was already shown.
 
 /** The phone shortcut to the tournament in progress, next to the menu. */
 export const LIVE_LINK_ATTRIBUTE = "data-live-tournament-link";
@@ -28,7 +29,7 @@ export const LIVE_DOT_STORAGE_KEY = "paleta:live-tournament";
 type Stored = { at: number; tournament: LiveTournament | null };
 
 type Options = {
-  fetcher?: (url: string) => Promise<Response>;
+  fetcher?: (url: string, init?: RequestInit) => Promise<Response>;
   storage?: Storage | null;
   now?: () => number;
 };
@@ -67,14 +68,20 @@ function sessionStore(): Storage | null {
   }
 }
 
+/**
+ * The stored answer, checked like the endpoint's (a stored `{}` must not
+ * link to `/torneos/undefined/`), or `undefined`.
+ */
 function read(storage: Storage | null): Stored | undefined {
   try {
     const raw = storage?.getItem(LIVE_DOT_STORAGE_KEY);
     if (!raw) return undefined;
-    const stored = JSON.parse(raw) as Stored;
-    return typeof stored?.at === "number" && "tournament" in stored
-      ? stored
-      : undefined;
+    const stored: unknown = JSON.parse(raw);
+    if (typeof stored !== "object" || stored === null) return undefined;
+    const { at, tournament } = stored as Record<string, unknown>;
+    const checked = liveTournamentOf({ tournament });
+    if (typeof at !== "number" || checked === undefined) return undefined;
+    return { at, tournament: checked };
   } catch {
     return undefined;
   }
@@ -90,13 +97,16 @@ function write(storage: Storage | null, stored: Stored): void {
 
 /** The last good answer in this page, when storage is not available. */
 let memory: Stored | undefined;
-/** The latest request: only its answer is shown. */
+/** The number of the last request made. */
 let latest = 0;
+/** The number of the request whose answer is shown. */
+let applied = 0;
 
 /**
  * Shows the last good answer at once; asks the endpoint only when that
- * answer is older than a minute (or there is none), and shows the new
- * answer unless it failed or a newer request was made meanwhile.
+ * answer is older than a minute (or there is none, or its time is in the
+ * future), and shows the new answer unless it failed or the answer of a
+ * newer request is already shown.
  */
 export async function loadLiveDot(
   root: Document | HTMLElement = document,
@@ -104,11 +114,13 @@ export async function loadLiveDot(
 ): Promise<void> {
   const last = read(storage) ?? memory;
   if (last) showLiveTournament(root, last.tournament);
-  if (last && now() - last.at < LIVE_DOT_REUSE_MS) return;
+  const age = last ? now() - last.at : Infinity;
+  if (age >= 0 && age < LIVE_DOT_REUSE_MS) return;
 
   const request = ++latest;
   const result = await fetchLiveTournament(fetcher);
-  if (request !== latest || result.kind === "failed") return;
+  if (result.kind === "failed" || request <= applied) return;
+  applied = request;
   memory = { at: now(), tournament: result.tournament };
   write(storage, memory);
   showLiveTournament(root, result.tournament);
@@ -131,4 +143,5 @@ export function initLiveDot(doc: Document = document, options?: Options) {
 export function resetLiveDotForTests() {
   memory = undefined;
   latest = 0;
+  applied = 0;
 }
