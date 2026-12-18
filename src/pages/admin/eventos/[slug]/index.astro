@@ -17,7 +17,9 @@ import {
 
 // An evento's screen (issue 36), with the tournament screen's layout: the
 // header (name, status badge, public address), then sections of one width,
-// each an `h2` with a list card under it. "Datos": Nombre and Club with
+// each an `h2` with a list card under it. "Parejas" (one row per category
+// with its pair count, to its pairs) and "Partidos" (issue 37), as on a
+// federation tournament's screen. "Datos": Nombre and Club with
 // "Editar" by the refined button rule, and the fixed address. "Categorías":
 // one row per category in its order ("Núcleo A", "al mejor de 1 a 21 · 6
 // parejas", "›"), each a link to the category's screen, and under the card
@@ -105,6 +107,26 @@ const NOTICES: Record<EventoNotice, string> = {
           class="mt-6"
         />
       )}
+
+      {result.view.pairs.length > 0 && (
+        <ListSection id="parejas" title="Parejas">
+          {result.view.pairs.map(category => (
+            <LinkRow
+              href={category.href}
+              value={category.name}
+              detail={category.countLabel}
+            />
+          ))}
+        </ListSection>
+      )}
+
+      <ListSection id="partidos" title="Partidos">
+        <LinkRow
+          href={result.view.matches.href}
+          value="Ver partidos"
+          detail={result.view.matches.countLabel}
+        />
+      </ListSection>
 
       <ListSection id="datos" title="Datos">
         {result.view.rows.map(row => (

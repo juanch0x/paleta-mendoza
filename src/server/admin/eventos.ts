@@ -40,6 +40,12 @@ import {
   type TournamentAction,
 } from "../access/permissions";
 import { forKind } from "../../domain/tournament-kind";
+import {
+  pairCountLabel,
+  tournamentCategoryPath,
+  type CategorySummaryRow,
+} from "./tournament-pairs";
+import { matchesSummary, type MatchesSummaryRow } from "./tournament-matches";
 import type { EditableRowModel } from "./editable-row";
 import { kindPermission, settingsRows } from "./settings-rows";
 import { readScoring, resultsWarning, submitScoring } from "./scoring-change";
@@ -345,6 +351,13 @@ export type EventoView =
       screen: EventoScreen;
       /** "Dirección", "Nombre" and "Club", by the refined button rule. */
       rows: EditableRowModel[];
+      /**
+       * The "Parejas" card (issue 37): one row per category, in its order,
+       * with its pair count, leading to the category's pairs.
+       */
+      pairs: CategorySummaryRow[];
+      /** The "Partidos" row: every match of the evento, with two counts. */
+      matches: MatchesSummaryRow;
       categories: CategoryRow[];
       /** What the "Categorías" card says while there is none. */
       categoriesEmpty?: string;
@@ -374,6 +387,9 @@ async function loadEvento(
   }
 }
 
+const sum = (values: readonly number[]) =>
+  values.reduce((total, value) => total + value, 0);
+
 const categoryDetail = (category: EventoCategoryAdmin) =>
   `${category.scoring ? categoryScoringPhrase(category.scoring) : "Puntuación ilegible"} · ${pairsCountLabel(category.pairs)}`;
 
@@ -387,6 +403,7 @@ export async function eventoPage(
   const evento = loaded.found;
   const { panel } = options;
   const detailsHref = editEventoDetailsPath(evento.slug);
+  const at = { slug: evento.slug, kind: "evento" } as const;
 
   return {
     kind: "render",
@@ -414,6 +431,16 @@ export async function eventoPage(
           editName: "dirección",
         },
       ]),
+      pairs: evento.categories.map(category => ({
+        id: String(category.id),
+        name: category.name,
+        countLabel: pairCountLabel(category.pairs),
+        href: tournamentCategoryPath(at, String(category.id)),
+      })),
+      matches: matchesSummary(at, {
+        total: sum(evento.categories.map(c => c.matches)),
+        withoutResult: sum(evento.categories.map(c => c.matches - c.results)),
+      }),
       categories: evento.categories.map(category => ({
         id: category.id,
         href: categoryPath(evento.slug, category.id),
