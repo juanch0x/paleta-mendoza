@@ -573,6 +573,28 @@ describe.each([federation, evento])(
       }
     });
 
+    // Issues 30 and 39: corrections to a finished tournament are the
+    // admin's alone. An assigned operator gets a 403 on every play route,
+    // with no read past the record and no write.
+    it.each(
+      setup.play.flatMap(route =>
+        (["GET", "POST"] as const).map(m => [route, m] as const)
+      )
+    )(
+      "%s on %s: a 403 for the assigned operator once finished",
+      async (route, method) => {
+        const { outcome, calls } = setup.run(
+          operator,
+          route,
+          method,
+          "finished",
+          true
+        );
+        expect(await answerOf(outcome)).toBe(403);
+        expect(calls.filter(call => !call.endsWith(".get"))).toEqual([]);
+      }
+    );
+
     it.each(MATRIX)(
       "%s %s as the %s in %s",
       async (route, method, who, status) => {

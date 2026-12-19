@@ -236,7 +236,22 @@ export function can(
   const permission = decide(user, action, context);
   // The same rule for an evento, in its own words.
   if (permission.allowed || !context.kind) return permission;
-  return { ...permission, reason: forKind(permission.reason, context.kind) };
+  return { ...permission, reason: reasonFor(permission.reason, context.kind) };
+}
+
+/**
+ * The evento lock for an operator: final, as an evento is never corrected
+ * by an operator. The torneo's keeps its wording.
+ */
+export const EVENTO_FINISHED_REASON =
+  "Este evento terminó. Ya no se puede editar.";
+
+/** A reason in the kind's words. */
+function reasonFor(reason: string, kind: TournamentKind): string {
+  if (kind === "evento" && reason === PERMISSION_REASONS.finished) {
+    return EVENTO_FINISHED_REASON;
+  }
+  return forKind(reason, kind);
 }
 
 function decide(
@@ -457,7 +472,7 @@ export function tournamentLock(
   if (tournament.status !== "finished") return undefined;
   return role === "admin"
     ? undefined
-    : forKind(PERMISSION_REASONS.finished, kind);
+    : reasonFor(PERMISSION_REASONS.finished, kind);
 }
 
 /**

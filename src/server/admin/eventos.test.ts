@@ -401,9 +401,13 @@ describe("eventoPage", () => {
     expect(screen.screen.finishedNote).toBe(
       PERMISSION_REASONS.finishedCorrections
     );
-    expect(screen.settingsLock).toBe(
-      "Este evento terminó: el nombre, el club, la puntuación y los operadores ya no se cambian."
-    );
+    // Said once, under the categories (the name and club rows lose their
+    // Editar): never a second note under Datos.
+    expect(screen).not.toHaveProperty("settingsLock");
+    expect(screen.addCategory).toMatchObject({
+      reason:
+        "Este evento terminó: el nombre, el club, la puntuación y los operadores ya no se cambian.",
+    });
     expect(screen.rows.every(row => row.edit.kind === "none")).toBe(true);
     expect(screen.bar).toBeUndefined();
     expect(screen.backward).toBeUndefined();

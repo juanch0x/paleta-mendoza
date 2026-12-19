@@ -18,7 +18,6 @@ import type {
 } from "../../data/repositories/types";
 import {
   buttonState,
-  PERMISSION_REASONS,
   type ButtonState,
   type FixtureFacts,
   type LifecycleAction,
@@ -491,14 +490,18 @@ async function checkTransition(
   const kind = kindOf(tournament);
 
   if (transition === "start") {
-    // Refused for its status before the counts are read; only the missing
-    // counts themselves are left for the reads below.
-    if (
-      !permission.allowed &&
-      // In the kind's words, as `can` gives its reasons.
-      permission.reason !== forKind(PERMISSION_REASONS.unknownFixture, kind)
-    ) {
-      return refusedPage(tournament, transition, permission.reason);
+    // Refused for its status before the counts are read: asked again with
+    // counts that would pass, a refusal can only be about something else
+    // (no comparison with the reason's words).
+    const beforeCounts = permissionFor(
+      options.panel,
+      action,
+      tournament,
+      undefined,
+      ANY_FIXTURE
+    );
+    if (!beforeCounts.allowed) {
+      return refusedPage(tournament, transition, beforeCounts.reason);
     }
     // A scoring the store cannot read (the tournament's, or any of an
     // evento's categories') would lock in progress unfixable, and every
@@ -575,6 +578,9 @@ async function checkTransition(
   }
   return { kind: "ok", tournament };
 }
+
+/** Counts that pass the start's fixture rule (one pair and one match). */
+const ANY_FIXTURE: FixtureFacts = { pairs: 1, matches: 1 };
 
 const FINISH_REFUSAL = (count: number) =>
   count === 1

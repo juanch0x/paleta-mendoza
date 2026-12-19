@@ -200,13 +200,6 @@ const NOTICES: Record<EventoNotice, string> = {
                 </p>
               </li>
             ))}
-            <Fragment slot="after">
-              {result.view.settingsLock && (
-                <p class="text-foreground/75 mt-3 text-base">
-                  {result.view.settingsLock}
-                </p>
-              )}
-            </Fragment>
           </ListSection>
 
           {result.view.operators && (

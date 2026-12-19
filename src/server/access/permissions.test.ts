@@ -316,8 +316,12 @@ describe("can act on tournaments", () => {
         tournamentLock({ status: "finished" }, "evento", "admin")
       ).toBeUndefined();
       expect(tournamentLock({ status: "finished" }, "evento", "operator")).toBe(
-        "Este evento terminó. Por ahora no se puede editar."
+        "Este evento terminó. Ya no se puede editar."
       );
+      // The torneo's wording stays as it was.
+      expect(
+        tournamentLock({ status: "finished" }, "federation", "operator")
+      ).toBe(PERMISSION_REASONS.finished);
       expect(finishedNote({ status: "finished" }, "evento", "admin")).toBe(
         PERMISSION_REASONS.finishedCorrections
       );
@@ -329,6 +333,21 @@ describe("can act on tournaments", () => {
           operatorIds: [],
         },
       };
+      // An assigned operator never edits a finished evento: a 403.
+      expect(
+        can(
+          operator,
+          { type: "enter-result" },
+          {
+            ...finished,
+            tournament: { ...finished.tournament, operatorIds: [operator.id] },
+          }
+        )
+      ).toEqual({
+        allowed: false,
+        kind: "never",
+        reason: "Este evento terminó. Ya no se puede editar.",
+      });
       const admin = { role: "admin", id: "u1" };
       for (const type of [
         "enter-result",

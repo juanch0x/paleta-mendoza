@@ -36,7 +36,6 @@ import {
   buttonState,
   can,
   finishedNote,
-  PERMISSION_REASONS,
   tournamentLock,
   type ButtonState,
   type PanelRole,
@@ -488,12 +487,6 @@ export type EventoView =
       bar?: LifecycleButton;
       /** The step back ("Pasar a borrador"), a quiet row: the admin's only. */
       backward?: LifecycleButton[];
-      /**
-       * Once finished, for the admin, under "Datos": the name, the club,
-       * the categories and the operators no longer change (issue 39, as the
-       * torneo's configuration screen).
-       */
-      settingsLock?: string;
       notice?: EventoNotice;
     }
   | { failure: "load" };
@@ -580,10 +573,6 @@ export async function eventoPage(
       ...(liveStatus && { liveStatus }),
       ...(bar && { bar }),
       ...(backward.length > 0 && { backward }),
-      ...(settings &&
-        evento.status === "finished" && {
-          settingsLock: forKind(PERMISSION_REASONS.finishedSettings, "evento"),
-        }),
       rows: !settings
         ? []
         : settingsRows("evento", panel, evento, [
