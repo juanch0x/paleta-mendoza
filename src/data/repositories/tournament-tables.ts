@@ -178,7 +178,9 @@ export function startStatement(kind: TournamentKind, slug: string): SQL {
  * break checked again in the write, as `finishProblems`
  * (src/domain/tournament-finish.ts) checks them: at least one pair and one
  * match, no match without a result, and a final in every category of the
- * pairs and of the matches. (A result's validity under its scoring cannot
+ * pairs and of the matches, and never two finals in one category (issue
+ * 39 hardening: a second final added between the read and the write). (A
+ * result's validity under its scoring cannot
  * change while in progress: each result is checked against it when saved,
  * and the scoring, the tournament's or each category's, is locked.)
  */
@@ -206,6 +208,11 @@ export function finishStatement(kind: TournamentKind, slug: string): SQL {
       AND NOT EXISTS (SELECT 1 FROM ${matches} AS m
         WHERE m.tournament_id = ${tournaments}.id
           AND NOT ${hasFinal(sql`m.category_id`)})
+      AND NOT EXISTS (SELECT 1 FROM ${matches} AS f
+        WHERE f.tournament_id = ${tournaments}.id
+          AND f.stage_id = ${FINAL_STAGE_ID}
+        GROUP BY f.category_id
+        HAVING count(*) > 1)
     RETURNING id`;
 }
 

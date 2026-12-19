@@ -475,15 +475,18 @@ export function parseOperatorIds(stored: unknown): string[] {
  * its matches' count, version sum and latest `updated_at` (every match
  * write bumps the version and stamps the time, so any insert, update or
  * delete changes it), and its pairs' count with each pair's category (all
- * the finish checks read of a pair). Computed by the same SQL when read
- * and when written, so equal stamps mean the same state.
+ * the finish checks read of a pair), listed in id order so the same rows
+ * always give the same text. Computed by the same SQL when read and when
+ * written, so equal stamps mean the same state.
  */
 const finishedStamp = (kind: TournamentKind, tournamentId: SQL) => sql`(
   (SELECT count(*) || ':' || coalesce(sum(sm.version), 0) || ':' || coalesce(max(sm.updated_at), '')
     FROM ${KIND_TABLES[kind].matches} AS sm WHERE sm.tournament_id = ${tournamentId})
   || '|' ||
-  (SELECT count(*) || ':' || coalesce(group_concat(sp.id || '=' || sp.category_id, ','), '')
-    FROM ${KIND_TABLES[kind].pairs} AS sp WHERE sp.tournament_id = ${tournamentId}))`;
+  (SELECT count(*) || ':' || coalesce(group_concat(sp.entry, ','), '')
+    FROM (SELECT p.id || '=' || p.category_id AS entry
+      FROM ${KIND_TABLES[kind].pairs} AS p WHERE p.tournament_id = ${tournamentId}
+      ORDER BY p.id) AS sp))`;
 
 /**
  * The id of the tournament of `kind` a pair or match write may change: one
