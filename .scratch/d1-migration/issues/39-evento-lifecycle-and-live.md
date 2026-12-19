@@ -9,18 +9,18 @@
 
 **Who:** an agent. No migration. No production step.
 
-**Blocked by:** 37, 34
+**Blocked by:** 34 (remaining part only)
 
 **Status:** ready-for-agent
 
-- [ ] Start, finish and back to draft work on an evento with the issue 25 rules, and each repeated POST is a no-op with the transition's notice
-- [ ] An evento starts while another evento and a torneo are `in_progress`
-- [ ] Finishing is refused with the problems listed when a match has no result or a category has no final, checked with each category's scoring
+- [x] Start, finish and back to draft work on an evento with the issue 25 rules, and each repeated POST is a no-op with the transition's notice
+- [x] An evento starts while another evento and a torneo are `in_progress`
+- [x] Finishing is refused with the problems listed when a match has no result or a category has no final, checked with each category's scoring
 - [ ] Delay and notice show on the public page while in progress and are cleared on finish and on back to draft
 - [ ] The public page of an evento in progress shows a result loaded in the admin within about 120 seconds; a finished one does not poll
-- [ ] An evento in progress never lights the header dot
-- [ ] The admin corrects a result of a finished evento; a save that would fail the finish checks is refused and writes nothing
-- [ ] The lifecycle statements and the finished-edit stamp have tests on both kinds
+- [x] An evento in progress never lights the header dot
+- [x] The admin corrects a result of a finished evento; a save that would fail the finish checks is refused and writes nothing
+- [x] The lifecycle statements and the finished-edit stamp have tests on both kinds
 - [ ] Checked by the owner on the Worker Preview on a phone
 
 **Out of scope:**
@@ -38,3 +38,11 @@
 - **PRs** target `feat/d1`; the body starts with "## Why this way" then "## Scenarios covered". Vitest runs with `--exclude '.claude/**'`.
 
 ## Comments
+- 2026-12-19 (part 1 merged, PR #73): admin side done on `feat/d1`.
+  - **Lifecycle:** start, finish and back to draft parameterized by kind. `createD1Lifecycle(db, kind)` uses SQL from `tournament-tables.ts`. Eventos skip the one-in-progress rule, and the finish checks read each category's scoring.
+  - **Delay and notice:** editable by the admin and assigned operators while in progress, and cleared on finish and on back to draft.
+  - **Finished edits:** admin-only, with the issue 30 stamp, for both kinds. Operators get "Este evento terminó. Ya no se puede editar."
+  - **Hardening that also changes torneos:** the finish SQL now refuses two finals in one category, and the stamp lists pairs in id order. Both kinds share these statements, so both get the change.
+  - **Reviews:** risk and reliability found no blockers; their fixes were applied.
+  - **Checked by the agent** on local D1 (curl and headless Chrome at 390px), since the owner delegated hands-on testing for phase 5.
+  - **Remaining (part 2), after #68 merges:** polling on `/eventos/<slug>` and showing delay and notice there. That clears the "Known limits" in PR #68. Then the owner's phone check.
