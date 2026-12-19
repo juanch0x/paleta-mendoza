@@ -90,6 +90,9 @@ describe("D1 EventoAdminRepository", () => {
       status: "draft",
       operatorIds: ["op-1"],
       hasResults: true,
+      delayMinutes: null,
+      notice: null,
+      noticeUpdatedAt: null,
       categories: [
         {
           id: 10,

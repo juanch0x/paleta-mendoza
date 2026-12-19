@@ -6,7 +6,11 @@ import {
   type LiveStatusField,
   type LiveStatusFieldError,
 } from "../../domain/live-status";
-import type { TournamentAdminRecord } from "../../data/repositories/types";
+import type {
+  TournamentAdminRecord,
+  TournamentAdminRepository,
+  TournamentLifecycle,
+} from "../../data/repositories/types";
 import {
   defaultLog,
   isPost,
@@ -18,7 +22,8 @@ import {
   tournamentPath,
   type Panel,
   type PageResult,
-  type TournamentPageOptions,
+  type KindPageOptions,
+  type TournamentRef,
 } from "./tournaments";
 
 // The delay and the notice of the tournament in progress (issue 27). The
@@ -31,11 +36,21 @@ import {
 // while the tournament is in progress (`edit-delay-and-notice`): an
 // operator not assigned gets 403, the same as for an unknown slug; a draft
 // or a finished tournament is refused with its reason (409). Each write is
-// one statement guarded on `in_progress`.
+// one statement guarded on `in_progress`. Issue 39: an evento's too, through
+// the same handler over the evento's table, stored on the evento.
 
 /** The "Demora y aviso" screen, where its forms also post. */
-export const tournamentLiveStatusPath = (slug: string) =>
-  `${tournamentPath(slug)}/demora`;
+export const tournamentLiveStatusPath = (ref: TournamentRef) =>
+  `${tournamentPath(ref)}/demora`;
+
+/**
+ * What the "Demora y aviso" screen reads and writes, for either kind: the
+ * tournament and its two delay and notice writes.
+ */
+export type LiveStatusPageOptions = KindPageOptions & {
+  tournaments: Pick<TournamentAdminRepository, "get"> &
+    Pick<TournamentLifecycle, "updateLiveStatus" | "clearNotice">;
+};
 
 /** The posted fields. */
 export const LIVE_STATUS_FIELDS = {
@@ -71,7 +86,7 @@ export function liveStatusRow(
     return undefined;
   }
   return {
-    href: tournamentLiveStatusPath(tournament.slug),
+    href: tournamentLiveStatusPath(tournament),
     summary: liveStatusSummary(tournament),
   };
 }
@@ -113,7 +128,7 @@ const savedValues = (
  * is drawn again with what was typed and the error next to each field.
  */
 export async function tournamentLiveStatusPage(
-  options: TournamentPageOptions
+  options: LiveStatusPageOptions
 ): Promise<PageResult<LiveStatusView>> {
   const { panel, request, log = defaultLog } = options;
   // By role first: both panel roles may, so only a user without a panel
@@ -195,7 +210,7 @@ export async function tournamentLiveStatusPage(
     audit("notice cleared");
     return {
       kind: "redirect",
-      location: tournamentNoticePath(slug, "notice-cleared"),
+      location: tournamentNoticePath(tournament, "notice-cleared"),
     };
   }
 
@@ -244,7 +259,7 @@ export async function tournamentLiveStatusPage(
   return {
     kind: "redirect",
     location: tournamentNoticePath(
-      slug,
+      tournament,
       hasLiveStatus(validation.value)
         ? "live-status-saved"
         : "live-status-cleared"

@@ -16,8 +16,12 @@ import {
   type TournamentPageOptions,
 } from "../server/admin/tournaments";
 import {
+  EVENTO_LIFECYCLE_ROUTE_HANDLERS,
+  EVENTO_LIVE_STATUS_ROUTE_HANDLERS,
   EVENTO_OPERATORS_ROUTE_HANDLERS,
   EVENTO_PLAY_ROUTE_HANDLERS,
+  eventoLifecycleRoute,
+  eventoLiveStatusRoute,
   eventoOperatorsRoute,
   eventoPlayRoute,
   eventoRoute,
@@ -25,7 +29,10 @@ import {
   type EventoOperatorsRepositories,
   type EventoPlayRepositories,
   type EventoRouteRepositories,
+  type EventoStatusRepositories,
 } from "../server/admin/evento-route";
+import type { LifecyclePageOptions } from "../server/admin/tournament-lifecycle";
+import type { LiveStatusPageOptions } from "../server/admin/tournament-live-status";
 import {
   EVENTO_ROUTE_HANDLERS,
   EVENTO_VIEW_ROUTE_HANDLERS,
@@ -42,7 +49,7 @@ import { categoryRecord, eventoRecord } from "./fake-eventos";
 import { tournamentRecord } from "./fake-tournaments";
 
 // Who may open what, for both kinds of tournament (issue 26 for the
-// federation, issue 38 for eventos): every route of each kind, on GET and
+// federation, issues 38 and 39 for eventos): every route of each kind, on GET and
 // on POST, by role (the admin; an operator assigned to the tournament, one
 // not assigned, and a deactivated one, whom the middleware leaves without
 // a panel) and by status. The same rules for both kinds:
@@ -288,6 +295,8 @@ const evento: KindSetup = {
     ...Object.keys(EVENTO_VIEW_ROUTE_HANDLERS),
     ...Object.keys(EVENTO_PLAY_ROUTE_HANDLERS),
     ...Object.keys(EVENTO_OPERATORS_ROUTE_HANDLERS),
+    ...Object.keys(EVENTO_LIFECYCLE_ROUTE_HANDLERS),
+    ...Object.keys(EVENTO_LIVE_STATUS_ROUTE_HANDLERS),
   ],
   list: "/admin/eventos",
   // Literal paths, not the handler registries: moving a handler from
@@ -302,12 +311,17 @@ const evento: KindSetup = {
     "/admin/eventos/[slug]/categorias/[category]/puntuacion",
     "/admin/eventos/[slug]/categorias/[category]/mover",
     "/admin/eventos/[slug]/categorias/[category]/quitar",
+    // Issue 39: the lifecycle is the admin's alone, as the torneo's.
+    "/admin/eventos/[slug]/empezar",
+    "/admin/eventos/[slug]/terminar",
+    "/admin/eventos/[slug]/volver-a-borrador",
   ],
   pairEdits: [
     "/admin/eventos/[slug]/parejas/nueva",
     "/admin/eventos/[slug]/parejas/[pair]",
   ],
-  inProgressOnly: [],
+  // Issue 39: the delay and notice, for the assigned operators too.
+  inProgressOnly: ["/admin/eventos/[slug]/demora"],
   operatorView: ["/admin/eventos", "/admin/eventos/[slug]"],
   play: [
     "/admin/eventos/[slug]/[category]",
@@ -318,6 +332,7 @@ const evento: KindSetup = {
     "/admin/eventos/[slug]/partidos/[match]",
     "/admin/eventos/[slug]/partidos/[match]/borrar",
     "/admin/eventos/[slug]/partidos/[match]/resultado",
+    "/admin/eventos/[slug]/demora",
   ],
   reads: {
     "/admin/eventos/nuevo": "clubs.list",
@@ -342,6 +357,13 @@ const evento: KindSetup = {
     "/admin/eventos/[slug]/partidos/[match]": "matches.pairOptions",
     "/admin/eventos/[slug]/partidos/[match]/borrar": "matches.pairOptions",
     "/admin/eventos/[slug]/partidos/[match]/resultado": "matches.get",
+    // Never `inProgress`: no one-in-progress rule for eventos.
+    "/admin/eventos/[slug]/empezar": "pairs.categoryCounts",
+    "/admin/eventos/[slug]/terminar": "pairs.categoryCounts",
+    "GET /admin/eventos/[slug]/volver-a-borrador": null,
+    "POST /admin/eventos/[slug]/volver-a-borrador": "eventos.returnToDraft",
+    "GET /admin/eventos/[slug]/demora": null,
+    "POST /admin/eventos/[slug]/demora": "eventos.updateLiveStatus",
   },
   run(panel, route, method, status, assigned) {
     const calls: string[] = [];
@@ -354,6 +376,7 @@ const evento: KindSetup = {
       });
     const repositories: EventoRouteRepositories &
       EventoPlayRepositories &
+      EventoStatusRepositories &
       EventoOperatorsRepositories = {
       eventos: async () =>
         recordingStore(calls, "eventos", slug =>
@@ -381,6 +404,22 @@ const evento: KindSetup = {
         EVENTO_OPERATORS_ROUTE_HANDLERS[
           route as keyof typeof EVENTO_OPERATORS_ROUTE_HANDLERS
         ] as (options: OperatorsPageOptions) => Promise<PageResult<unknown>>,
+        repositories
+      );
+    } else if (route in EVENTO_LIFECYCLE_ROUTE_HANDLERS) {
+      outcome = eventoLifecycleRoute(
+        context,
+        EVENTO_LIFECYCLE_ROUTE_HANDLERS[
+          route as keyof typeof EVENTO_LIFECYCLE_ROUTE_HANDLERS
+        ] as (options: LifecyclePageOptions) => Promise<PageResult<unknown>>,
+        repositories
+      );
+    } else if (route in EVENTO_LIVE_STATUS_ROUTE_HANDLERS) {
+      outcome = eventoLiveStatusRoute(
+        context,
+        EVENTO_LIVE_STATUS_ROUTE_HANDLERS[
+          route as keyof typeof EVENTO_LIVE_STATUS_ROUTE_HANDLERS
+        ] as (options: LiveStatusPageOptions) => Promise<PageResult<unknown>>,
         repositories
       );
     } else if (route in EVENTO_VIEW_ROUTE_HANDLERS) {
@@ -533,6 +572,28 @@ describe.each([federation, evento])(
         expect(setup.routes).toContain(route);
       }
     });
+
+    // Issues 30 and 39: corrections to a finished tournament are the
+    // admin's alone. An assigned operator gets a 403 on every play route,
+    // with no read past the record and no write.
+    it.each(
+      setup.play.flatMap(route =>
+        (["GET", "POST"] as const).map(m => [route, m] as const)
+      )
+    )(
+      "%s on %s: a 403 for the assigned operator once finished",
+      async (route, method) => {
+        const { outcome, calls } = setup.run(
+          operator,
+          route,
+          method,
+          "finished",
+          true
+        );
+        expect(await answerOf(outcome)).toBe(403);
+        expect(calls.filter(call => !call.endsWith(".get"))).toEqual([]);
+      }
+    );
 
     it.each(MATRIX)(
       "%s %s as the %s in %s",

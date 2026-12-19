@@ -212,6 +212,17 @@ export type PlayPageOptions = Omit<
   tournaments: Pick<TournamentAdminRepository, "get">;
 };
 
+/**
+ * What a handler shared by both kinds receives besides its tournament
+ * store (issue 39: the lifecycle, the delay and notice): a federation route
+ * passes its {@link TournamentPageOptions}; an evento route builds its own
+ * over the evento's repositories, with no clubs.
+ */
+export type KindPageOptions = Omit<
+  TournamentPageOptions,
+  "tournaments" | "clubs"
+> & { clubs?: TournamentPageOptions["clubs"] };
+
 /** The operator accounts as the tournament pages read them. */
 export type OperatorDirectory = {
   list(): Promise<OperatorAccountSummary[]>;
@@ -543,6 +554,9 @@ const NOTICES = {
   "aviso-borrado": "notice-cleared",
 } as const satisfies Record<string, TournamentNotice>;
 
+/** The tournament screen's query keys, each the notice it asks for. */
+export const TOURNAMENT_NOTICE_KEYS = NOTICES;
+
 /**
  * A screen's address with a notice: `base?<key>=1`, the key of `notice` in
  * `keys` (a screen's fixed query keys, each the notice it asks for).
@@ -565,12 +579,15 @@ export function noticeIn<Notice extends string>(
   return key === undefined ? undefined : keys[key];
 }
 
-/** The tournament screen with a notice, after a write. */
+/**
+ * The tournament screen with a notice, after a write; an evento's screen
+ * (issue 39) reads the same keys for its lifecycle and delay notices.
+ */
 export function tournamentNoticePath(
-  slug: string,
+  ref: TournamentRef,
   notice: TournamentNotice
 ): string {
-  return noticePath(tournamentPath(slug), NOTICES, notice);
+  return noticePath(tournamentPath(ref), NOTICES, notice);
 }
 
 /** The notice a screen URL asks for, if any. */

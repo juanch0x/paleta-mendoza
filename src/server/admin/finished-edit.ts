@@ -6,20 +6,21 @@ import {
   type FinishedProblem,
 } from "../../domain/finished-tournament";
 import { dayOf, dayShort, timeOf } from "../../domain/match-schedule";
+import { forKind, scoringOfMatch } from "../../domain/tournament-kind";
+import type { FinishScoring } from "../../domain/tournament-finish";
 import { scoringRuleOf } from "../../domain/tournament-scoring";
 import type {
   FinishedWrite,
   MatchAdminEntry,
   TournamentAdminRecord,
 } from "../../data/repositories/types";
-import { tournamentLock } from "../access/permissions";
 import { A_DEFINIR, matchWhere } from "./match-row";
 import {
   defaultLog,
   errorKind,
   TOURNAMENT_FAILURES,
-  type PlayPageOptions,
   kindOf,
+  type PlayPageOptions,
 } from "./tournaments";
 
 // Every save on a finished tournament (issue 30) runs through here: the
@@ -30,6 +31,37 @@ import {
 // writes only while that stamp still holds, so a correction saved in
 // between (another tab) makes the write change nothing: check and write
 // never race. A tournament that is not finished is not read at all.
+
+/** An evento with a category whose stored scoring cannot be read. */
+export const EVENTO_SCORING_UNREADABLE =
+  "No pudimos leer la puntuación guardada de una categoría de este evento. Avisale a quien mantiene el sitio.";
+
+/**
+ * The scoring the finish checks read the results with (issues 25 and 30):
+ * the tournament's one scoring for the federation, each category's for an
+ * evento (`scoringOfMatch`, the one place that choice is made). `undefined`
+ * when a stored scoring cannot be read: the tournament's, or any of the
+ * evento's categories'.
+ */
+export function finishScoringOf(
+  tournament: TournamentAdminRecord
+): FinishScoring | undefined {
+  if (tournament.kind !== "evento") {
+    return tournament.scoring && scoringRuleOf(tournament.scoring);
+  }
+  const scorings = Object.values(tournament.categoryScorings ?? {});
+  if (scorings.some(scoring => !scoring)) return undefined;
+  return categoryId => {
+    const scoring = scoringOfMatch(tournament, categoryId);
+    return scoring && scoringRuleOf(scoring);
+  };
+}
+
+/** Why the finish checks cannot run: a stored scoring cannot be read. */
+export const scoringUnreadableOf = (tournament: TournamentAdminRecord) =>
+  tournament.kind === "evento"
+    ? EVENTO_SCORING_UNREADABLE
+    : TOURNAMENT_FAILURES.scoringUnreadable;
 
 /** What a save on a tournament may do next. */
 export type FinishedCheck =
@@ -51,14 +83,12 @@ export async function checkFinishedChange(
   change: FinishedChange
 ): Promise<FinishedCheck> {
   if (tournament.status !== "finished") return { ok: true, write: {} };
-  // A finished evento is not corrected yet (issue 39): the permissions
-  // already refuse it; this keeps the write closed should one get here.
-  const lock = tournamentLock(tournament, kindOf(tournament));
-  if (tournament.kind === "evento" && lock)
-    return { ok: false, problems: [lock] };
   const log = options.log ?? defaultLog;
-  if (!tournament.scoring)
-    return { ok: false, problems: [TOURNAMENT_FAILURES.scoringUnreadable] };
+  // Either kind (issue 39 for eventos): the finish checks read each
+  // match's result with its own scoring.
+  const scoring = finishScoringOf(tournament);
+  if (!scoring)
+    return { ok: false, problems: [scoringUnreadableOf(tournament)] };
 
   let state: Awaited<ReturnType<typeof options.matches.finishedState>>;
   try {
@@ -72,11 +102,7 @@ export async function checkFinishedChange(
   // It was finished when this request read it; nothing leaves `finished`.
   if (!state) return { ok: false, failure: "load" };
 
-  const problems = finishedChangeProblems(
-    state,
-    change,
-    scoringRuleOf(tournament.scoring)
-  );
+  const problems = finishedChangeProblems(state, change, scoring);
   if (!problems.length)
     return { ok: true, write: { finishedStamp: state.stamp } };
 
@@ -85,7 +111,9 @@ export async function checkFinishedChange(
   );
   return {
     ok: false,
-    problems: await describeProblems(options, tournament.slug, problems),
+    problems: (await describeProblems(options, tournament.slug, problems)).map(
+      problem => forKind(problem, kindOf(tournament))
+    ),
   };
 }
 

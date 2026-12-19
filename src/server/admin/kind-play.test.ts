@@ -744,95 +744,123 @@ describe("an evento's results, per category scoring", () => {
       back: `${k.base}/partidos`,
     });
   });
-
-  it("locks a finished evento for the admin too until its corrections come (issue 39)", async () => {
-    const { play, matches } = setup(k, {
-      record: k.record({ status: "finished" }),
-    });
-    const view = viewOf(
-      await matchResultPage(
-        play(
-          post(`${k.base}/partidos/1/resultado`, resultFields([["21", "15"]])),
-          {
-            match: "1",
-          }
-        )
-      )
-    );
-    expect(view).toMatchObject({
-      refused: "Este evento terminó. Por ahora no se puede editar.",
-    });
-    expect(writes(matches.calls)).toEqual([]);
-  });
 });
 
-describe("a finished evento, for the admin too (until issue 39)", () => {
+describe("a finished evento, corrected by the admin (issue 39, as issue 30)", () => {
   const k = KINDS[1];
-  const LOCKED = "Este evento terminó. Por ahora no se puede editar.";
-  const finished = () => setup(k, { record: k.record({ status: "finished" }) });
+  // Passes the finish checks, each category with its own scoring: A's
+  // final to 21 in one set, B's final best of 3. Read with one scoring for
+  // both, one of the results would be invalid and every save refused.
+  const finished = () =>
+    setup(k, {
+      record: k.record({ status: "finished", hasResults: true }),
+      matches: [
+        storedMatch(1, {
+          categoryId: k.a.id,
+          stageId: "final",
+          zone: null,
+          sideA: ANA_BETO,
+          sideB: CARO_DANI,
+          sets: [[21, 10]],
+        }),
+        storedMatch(2, {
+          categoryId: k.b.id,
+          stageId: "final",
+          zone: null,
+          scheduledAt: "2027-02-13T20:00",
+          sideA: { pairId: 20, name: "Eva Ruiz / Ana Díaz" },
+          sideB: { pairId: 21, name: "Dani Gil / Beto Paz" },
+          sets: [
+            [12, 3],
+            [12, 4],
+          ],
+        }),
+      ],
+    });
   const seen = {
     [SEEN_FIELDS.version]: "1",
     [SEEN_FIELDS.updatedAt]: "",
     [SEEN_FIELDS.number]: "1",
   };
-  const pairFields = {
-    categoryId: k.a.id,
-    player1: "Eva Ruiz",
-    player2: "Ana Díaz",
-    zone: "",
-  };
   const matchFields = {
     categoryId: k.a.id,
     stageId: "semifinal",
     zone: "",
-    scheduledAt: "2027-02-14T10:00",
+    scheduledAt: "2027-02-13T18:30",
     sideA: "10",
     sideB: "11",
     note: "",
   };
 
+  it("saves a corrected result with the stamp it was checked against, read with the category's scoring", async () => {
+    const { play, matches } = finished();
+    const result = await matchResultPage(
+      play(
+        post(`${k.base}/partidos/1/resultado`, resultFields([["21", "15"]])),
+        { match: "1" }
+      )
+    );
+    expect(result.kind).toBe("redirect");
+    expect(matches.calls).toContain("finishedState t");
+    expect(writes(matches.calls)).toEqual([
+      "saveResult t 1 at 1 (finished s0)",
+    ]);
+  });
+
+  it("refuses a change that would fail the finish checks, listing why in evento words, and writes nothing", async () => {
+    const { play, matches } = finished();
+    // Match 1 has a result: its stage cannot move.
+    const result = await editMatchPage(
+      play(post(`${k.base}/partidos/1`, { ...matchFields, ...seen }), {
+        match: "1",
+      })
+    );
+    expect(result).toMatchObject({ kind: "render", status: 409 });
+    const json = JSON.stringify(result);
+    expect(json).toContain("Este partido tiene resultado");
+    expect(json).not.toMatch(/torneo/i);
+    expect(writes(matches.calls)).toEqual([]);
+  });
+
   it.each([
-    [
-      "a new pair",
-      (play: ReturnType<typeof setup>["play"]) =>
-        newPairPage(play(post(`${k.base}/parejas/nueva`, pairFields))),
-    ],
-    [
-      "a pair's edit",
-      (play: ReturnType<typeof setup>["play"]) =>
-        editPairPage(
-          play(post(`${k.base}/parejas/10`, pairFields), { pair: "10" })
-        ),
-    ],
     [
       "a new match",
       (play: ReturnType<typeof setup>["play"]) =>
-        newMatchPage(play(post(`${k.base}/partidos/nuevo`, matchFields))),
+        newMatchPage(
+          play(
+            post(`${k.base}/partidos/nuevo`, {
+              ...matchFields,
+              scheduledAt: "2027-02-14T10:00",
+            })
+          )
+        ),
+      "En un evento terminado no se agregan partidos",
     ],
     [
-      "a match's edit",
+      "clearing a result",
       (play: ReturnType<typeof setup>["play"]) =>
-        editMatchPage(
-          play(post(`${k.base}/partidos/2`, { ...matchFields, ...seen }), {
-            match: "2",
-          })
+        matchResultPage(
+          play(
+            post(`${k.base}/partidos/1/resultado`, {
+              ...resultFields([]),
+              [RESULT_ACTION_FIELD]: RESULT_ACTIONS.clear,
+            }),
+            { match: "1" }
+          )
         ),
+      "Un partido quedaría sin resultado",
     ],
-    [
-      "a match's delete",
-      (play: ReturnType<typeof setup>["play"]) =>
-        deleteMatchPage(
-          play(post(`${k.base}/partidos/2/borrar`, seen), { match: "2" })
-        ),
-    ],
-  ])("refuses %s, saying why and writing nothing", async (_name, submit) => {
-    const { play, pairs, matches } = finished();
-    const result = await submit(play);
-    expect(result.kind).toBe("render");
-    expect(JSON.stringify(result)).toContain(LOCKED);
-    expect(writes(pairs.calls)).toEqual([]);
-    expect(writes(matches.calls)).toEqual([]);
-  });
+  ])(
+    "still refuses %s, saying why and writing nothing",
+    async (_name, submit, reason) => {
+      const { play, pairs, matches } = finished();
+      const result = await submit(play);
+      expect(result.kind).toBe("render");
+      expect(JSON.stringify(result)).toContain(reason);
+      expect(writes(pairs.calls)).toEqual([]);
+      expect(writes(matches.calls)).toEqual([]);
+    }
+  );
 });
 
 describe.each(KINDS)(

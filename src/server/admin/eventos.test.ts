@@ -8,6 +8,7 @@ import {
   eventoRecord,
   fakeEventos,
 } from "../../tests/fake-eventos";
+import { PERMISSION_REASONS } from "../access/permissions";
 import { RESULTS_CONFIRM_FIELDS } from "./scoring-change";
 import {
   CATEGORY_REASONS,
@@ -391,15 +392,26 @@ describe("eventoPage", () => {
     );
   });
 
-  it("locks a finished evento with one notice and no Editar on its data", async () => {
+  it("shows the admin a finished evento with its note at the top, and its data locked (issue 39)", async () => {
     const { options } = setup([eventoRecord("nucleo", { status: "finished" })]);
 
     const screen = await screenOf(options, "nucleo");
 
-    expect(screen.screen.lockNotice).toBe(
-      "Este evento terminó. Por ahora no se puede editar."
+    expect(screen.screen.lockNotice).toBeUndefined();
+    expect(screen.screen.finishedNote).toBe(
+      PERMISSION_REASONS.finishedCorrections
     );
+    // Said once, under the categories (the name and club rows lose their
+    // Editar): never a second note under Datos.
+    expect(screen).not.toHaveProperty("settingsLock");
+    expect(screen.addCategory).toMatchObject({
+      reason:
+        "Este evento terminó: el nombre, el club, la puntuación y los operadores ya no se cambian.",
+    });
     expect(screen.rows.every(row => row.edit.kind === "none")).toBe(true);
+    expect(screen.bar).toBeUndefined();
+    expect(screen.backward).toBeUndefined();
+    expect(screen.liveStatus).toBeUndefined();
   });
 
   it("answers 404 for an unknown slug", async () => {

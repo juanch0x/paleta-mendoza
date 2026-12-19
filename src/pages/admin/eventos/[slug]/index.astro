@@ -3,6 +3,8 @@ import AdminLayout from "@/components/admin/AdminLayout.astro";
 import Alert from "@/components/admin/Alert.astro";
 import Button from "@/components/admin/Button.astro";
 import EditableRow from "@/components/admin/EditableRow.astro";
+import FinishedNote from "@/components/admin/tournaments/FinishedNote.astro";
+import LifecycleBar from "@/components/admin/tournaments/LifecycleBar.astro";
 import LinkRow from "@/components/admin/LinkRow.astro";
 import ListSection from "@/components/admin/ListSection.astro";
 import StatusBadge from "@/components/admin/tournaments/StatusBadge.astro";
@@ -25,9 +27,15 @@ import {
 // parejas", "›"), each a link to the category's screen, and under the card
 // "Agregar categoría" (outline) while the evento is a draft, or the reason.
 // "Operadores": the count, a link to the evento's operators screen (issue
-// 38). No filled button: the lifecycle bar comes with issue 39. An assigned
-// operator sees only "Parejas" and "Partidos" (the handler builds nothing
-// else for them); anyone else gets 403. Rendered on demand behind
+// 38). Issue 39, as the tournament screen: while in progress, "Demora y
+// aviso" comes first (the admin and the assigned operators); the step
+// forward (start, finish) is the screen's only filled button, in the bar
+// fixed to the bottom (`LifecycleBar`), and the step back ("Pasar a
+// borrador") a quiet row at the end of "Datos", both the admin's only. A
+// finished evento shows the admin its note (corrections are checked again)
+// and anyone else its lock. An assigned operator sees only "Demora y
+// aviso", "Parejas" and "Partidos" (the handler builds nothing else for
+// them); anyone else gets 403. Rendered on demand behind
 // src/middleware.ts. No JavaScript.
 export const prerender = false;
 
@@ -42,6 +50,14 @@ const NOTICES: Record<EventoNotice, string> = {
   details: "Se guardaron el nombre y el club",
   "category-added": "Se agregó la categoría",
   "category-removed": "Se quitó la categoría",
+  started: "Empezó el evento. Ya se ve en el sitio.",
+  finished: "Se terminó el evento",
+  returned: "El evento volvió a borrador. Ya no se ve en el sitio.",
+  "live-status-saved":
+    "Se guardaron la demora y el aviso. Ya se ven en el sitio.",
+  "live-status-cleared":
+    "Se guardó sin demora ni aviso. En el sitio ya no se muestran.",
+  "notice-cleared": "Se borró el aviso. Ya no se ve en el sitio.",
 };
 ---
 
@@ -103,12 +119,26 @@ const NOTICES: Record<EventoNotice, string> = {
         />
       )}
 
+      {result.view.screen.finishedNote && (
+        <FinishedNote note={result.view.screen.finishedNote} kind="evento" />
+      )}
+
       {result.view.screen.lockNotice && (
         <Alert
           tone="warning"
           title={result.view.screen.lockNotice}
           class="mt-6"
         />
+      )}
+
+      {result.view.liveStatus && (
+        <ListSection id="demora" title="Demora y aviso">
+          <LinkRow
+            href={result.view.liveStatus.href}
+            value={result.view.liveStatus.summary}
+            truncate
+          />
+        </ListSection>
       )}
 
       {result.view.pairs.length > 0 && (
@@ -136,6 +166,39 @@ const NOTICES: Record<EventoNotice, string> = {
           <ListSection id="datos" title="Datos">
             {result.view.rows.map(row => (
               <EditableRow row={row} />
+            ))}
+            {result.view.backward?.map(action => (
+              <li class="px-4 py-3">
+                {action.state.state === "enabled" ? (
+                  <a
+                    href={action.href}
+                    class="text-accent inline-flex min-h-11 items-center text-lg font-semibold underline underline-offset-4"
+                  >
+                    {action.label}
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    aria-disabled="true"
+                    aria-describedby={`accion-${action.transition}-razon`}
+                    class="text-foreground/50 inline-flex min-h-11 cursor-not-allowed items-center text-lg font-semibold"
+                  >
+                    {action.label}
+                  </button>
+                )}
+                <p
+                  id={
+                    action.state.state === "disabled"
+                      ? `accion-${action.transition}-razon`
+                      : undefined
+                  }
+                  class="text-foreground/75 text-base"
+                >
+                  {action.state.state === "disabled"
+                    ? action.state.reason
+                    : action.hint}
+                </p>
+              </li>
             ))}
           </ListSection>
 
@@ -182,6 +245,10 @@ const NOTICES: Record<EventoNotice, string> = {
             </Fragment>
           </ListSection>
         </>
+      )}
+
+      {result.view.bar && (
+        <LifecycleBar slot="bar" action={result.view.bar} kind="evento" />
       )}
     </AdminLayout>
   )

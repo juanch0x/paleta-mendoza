@@ -7,6 +7,7 @@ import {
   serializeScoring,
 } from "../../domain/tournament-scoring.js";
 import {
+  createD1Lifecycle,
   createD1OperatorAssignments,
   isConstraintError,
   parseOperatorIds,
@@ -66,6 +67,9 @@ export function createD1EventoAdminRepository(
     // The operators (issue 38): the federation's statements, on the
     // evento's table.
     ...createD1OperatorAssignments(database, "evento"),
+    // The lifecycle and the delay and notice (issue 39): the federation's
+    // statements, on the evento's table, with no one-in-progress rule.
+    ...createD1Lifecycle(database, "evento"),
     async list() {
       return db.all<TournamentListEntry>(sql`SELECT ${ENTRY}
         FROM ${EVENTOS.tournaments} AS e JOIN clubs AS c ON c.id = e.club_id
@@ -80,6 +84,8 @@ export function createD1EventoAdminRepository(
     async get(slug) {
       const [eventos = [], categories = []] = await runBatch(database, [
         sql`SELECT ${ENTRY},
+            e.delay_minutes AS "delayMinutes", e.notice AS notice,
+            e.notice_updated_at AS "noticeUpdatedAt",
             (SELECT json_group_array(o.user_id) FROM ${EVENTOS.operators} AS o
               WHERE o.tournament_id = e.id) AS "operatorIds",
             EXISTS (SELECT 1 FROM ${EVENTOS.matches} AS m
@@ -99,7 +105,13 @@ export function createD1EventoAdminRepository(
           ORDER BY k.sort_order, k.id`,
       ]);
       const evento = eventos[0] as
-        | (TournamentListEntry & { operatorIds: unknown; hasResults: number })
+        | (TournamentListEntry & {
+            operatorIds: unknown;
+            hasResults: number;
+            delayMinutes: number | null;
+            notice: string | null;
+            noticeUpdatedAt: string | null;
+          })
         | undefined;
       if (!evento) return undefined;
       return {
@@ -110,6 +122,9 @@ export function createD1EventoAdminRepository(
         status: evento.status as TournamentStatus,
         operatorIds: parseOperatorIds(evento.operatorIds),
         hasResults: Boolean(evento.hasResults),
+        delayMinutes: evento.delayMinutes,
+        notice: evento.notice,
+        noticeUpdatedAt: evento.noticeUpdatedAt,
         categories: (categories as CategoryRow[]).map(
           (row): EventoCategoryAdmin => ({
             id: row.id,

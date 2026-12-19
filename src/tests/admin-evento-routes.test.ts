@@ -3,8 +3,12 @@ import { describe, expect, it } from "vitest";
 import type { EventoAdminRepository } from "../data/repositories/types";
 import { RESERVED_EVENTO_SLUGS } from "../domain/tournament-validation";
 import {
+  EVENTO_LIFECYCLE_ROUTE_HANDLERS,
+  EVENTO_LIVE_STATUS_ROUTE_HANDLERS,
   EVENTO_OPERATORS_ROUTE_HANDLERS,
   EVENTO_PLAY_ROUTE_HANDLERS,
+  eventoLifecycleRoute,
+  eventoLiveStatusRoute,
   eventoOperatorsRoute,
   eventoPlayRoute,
   eventoRoute,
@@ -12,7 +16,10 @@ import {
   type EventoOperatorsRepositories,
   type EventoPlayRepositories,
   type EventoRouteRepositories,
+  type EventoStatusRepositories,
 } from "../server/admin/evento-route";
+import type { LifecyclePageOptions } from "../server/admin/tournament-lifecycle";
+import type { LiveStatusPageOptions } from "../server/admin/tournament-live-status";
 import {
   EVENTO_ROUTE_HANDLERS,
   EVENTO_VIEW_ROUTE_HANDLERS,
@@ -32,8 +39,10 @@ import { categoryRecord, eventoRecord } from "./fake-eventos";
 // each runs its handler through its helper: `eventoRoute` for the admin's
 // own screens, `eventoViewRoute` for the list and an evento's screen,
 // `eventoPlayRoute` for its pairs, matches and results (issue 37, the
-// federation's handlers) and `eventoOperatorsRoute` for its operators
-// (issue 38, the federation's handler). On the admin's own screens an
+// federation's handlers), `eventoOperatorsRoute` for its operators
+// (issue 38, the federation's handler), `eventoLifecycleRoute` for its
+// start, finish and back to draft and `eventoLiveStatusRoute` for its delay
+// and notice (issue 39, the federation's handlers). On the admin's own screens an
 // operator, even one assigned, gets 403 on GET and POST before any
 // repository is made or read; the rest by role and status is in
 // operator-access-matrix.test.ts. The .astro pages cannot be rendered
@@ -100,6 +109,7 @@ function recordingRepositories() {
   };
   const repositories: EventoRouteRepositories &
     EventoPlayRepositories &
+    EventoStatusRepositories &
     EventoOperatorsRepositories = {
     async eventos() {
       calls.push("eventos()");
@@ -126,6 +136,10 @@ function recordingRepositories() {
 function helperOf(route: string) {
   if (route in EVENTO_PLAY_ROUTE_HANDLERS) return "eventoPlayRoute";
   if (route in EVENTO_OPERATORS_ROUTE_HANDLERS) return "eventoOperatorsRoute";
+  if (route in EVENTO_LIFECYCLE_ROUTE_HANDLERS) return "eventoLifecycleRoute";
+  if (route in EVENTO_LIVE_STATUS_ROUTE_HANDLERS) {
+    return "eventoLiveStatusRoute";
+  }
   if (route in EVENTO_VIEW_ROUTE_HANDLERS) return "eventoViewRoute";
   return "eventoRoute";
 }
@@ -137,11 +151,15 @@ const handlerOf = (route: string) =>
     ...EVENTO_VIEW_ROUTE_HANDLERS,
     ...EVENTO_PLAY_ROUTE_HANDLERS,
     ...EVENTO_OPERATORS_ROUTE_HANDLERS,
+    ...EVENTO_LIFECYCLE_ROUTE_HANDLERS,
+    ...EVENTO_LIVE_STATUS_ROUTE_HANDLERS,
   })[route] as (options: never) => Promise<PageResult<unknown>>;
 
 /** The admin's own screens: an operator never gets past their gate. */
 const adminOnly = (route: string) =>
-  route in EVENTO_ROUTE_HANDLERS || route in EVENTO_OPERATORS_ROUTE_HANDLERS;
+  route in EVENTO_ROUTE_HANDLERS ||
+  route in EVENTO_OPERATORS_ROUTE_HANDLERS ||
+  route in EVENTO_LIFECYCLE_ROUTE_HANDLERS;
 
 function run(panel: Panel, route: string, method: "GET" | "POST") {
   const { repositories, calls } = recordingRepositories();
@@ -169,35 +187,53 @@ function run(panel: Panel, route: string, method: "GET" | "POST") {
           handler as (options: PlayPageOptions) => Promise<PageResult<unknown>>,
           repositories
         )
-      : helper === "eventoOperatorsRoute"
-        ? eventoOperatorsRoute(
+      : helper === "eventoLifecycleRoute"
+        ? eventoLifecycleRoute(
             context,
             handler as (
-              options: OperatorsPageOptions
+              options: LifecyclePageOptions
             ) => Promise<PageResult<unknown>>,
             repositories
           )
-        : (helper === "eventoViewRoute" ? eventoViewRoute : eventoRoute)(
-            context,
-            handler as (
-              options: EventoPageOptions
-            ) => Promise<PageResult<unknown>>,
-            repositories
-          );
+        : helper === "eventoLiveStatusRoute"
+          ? eventoLiveStatusRoute(
+              context,
+              handler as (
+                options: LiveStatusPageOptions
+              ) => Promise<PageResult<unknown>>,
+              repositories
+            )
+          : helper === "eventoOperatorsRoute"
+            ? eventoOperatorsRoute(
+                context,
+                handler as (
+                  options: OperatorsPageOptions
+                ) => Promise<PageResult<unknown>>,
+                repositories
+              )
+            : (helper === "eventoViewRoute" ? eventoViewRoute : eventoRoute)(
+                context,
+                handler as (
+                  options: EventoPageOptions
+                ) => Promise<PageResult<unknown>>,
+                repositories
+              );
   return { outcome, calls };
 }
 
 describe("evento routes", () => {
-  it("finds the evento pages of issues 36 to 38", () => {
+  it("finds the evento pages of issues 36 to 39", () => {
     expect(routes.map(r => r.route).sort()).toEqual(
       [
         ...Object.keys(EVENTO_ROUTE_HANDLERS),
         ...Object.keys(EVENTO_VIEW_ROUTE_HANDLERS),
         ...Object.keys(EVENTO_PLAY_ROUTE_HANDLERS),
         ...Object.keys(EVENTO_OPERATORS_ROUTE_HANDLERS),
+        ...Object.keys(EVENTO_LIFECYCLE_ROUTE_HANDLERS),
+        ...Object.keys(EVENTO_LIVE_STATUS_ROUTE_HANDLERS),
       ].sort()
     );
-    expect(routes.length).toBe(19);
+    expect(routes.length).toBe(23);
   });
 
   it("reserves every fixed segment under /admin/eventos/ as a slug", () => {

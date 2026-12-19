@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { forKind } from "../../domain/tournament-kind";
 import {
   buttonState,
   can,
@@ -310,45 +311,73 @@ describe("can act on tournaments", () => {
       ).toBeUndefined();
     });
 
-    it("locks a finished evento for the admin too until its corrections (issue 39)", () => {
-      expect(tournamentLock({ status: "finished" }, "evento", "admin")).toBe(
-        "Este evento terminó. Por ahora no se puede editar."
-      );
+    it("lets the admin correct a finished evento as a torneo, and locks it for anyone else (issue 39)", () => {
       expect(
-        finishedNote({ status: "finished" }, "evento", "admin")
+        tournamentLock({ status: "finished" }, "evento", "admin")
       ).toBeUndefined();
+      expect(tournamentLock({ status: "finished" }, "evento", "operator")).toBe(
+        "Este evento terminó. Ya no se puede editar."
+      );
+      // The torneo's wording stays as it was.
+      expect(
+        tournamentLock({ status: "finished" }, "federation", "operator")
+      ).toBe(PERMISSION_REASONS.finished);
+      expect(finishedNote({ status: "finished" }, "evento", "admin")).toBe(
+        PERMISSION_REASONS.finishedCorrections
+      );
+      const finished = {
+        kind: "evento" as const,
+        tournament: {
+          status: "finished" as const,
+          hasResults: true,
+          operatorIds: [],
+        },
+      };
+      // An assigned operator never edits a finished evento: a 403.
       expect(
         can(
-          { role: "admin", id: "u1" },
+          operator,
           { type: "enter-result" },
           {
-            kind: "evento",
-            tournament: {
-              status: "finished",
-              hasResults: true,
-              operatorIds: [],
-            },
+            ...finished,
+            tournament: { ...finished.tournament, operatorIds: [operator.id] },
           }
         )
       ).toEqual({
         allowed: false,
-        kind: "not-now",
-        reason: "Este evento terminó. Por ahora no se puede editar.",
+        kind: "never",
+        reason: "Este evento terminó. Ya no se puede editar.",
       });
-      expect(
-        can(
-          { role: "admin", id: "u1" },
-          { type: "enter-result" },
-          {
-            kind: "evento",
-            tournament: {
-              status: "in_progress",
-              hasResults: true,
-              operatorIds: [],
-            },
-          }
-        )
-      ).toEqual({ allowed: true });
+      const admin = { role: "admin", id: "u1" };
+      for (const type of [
+        "enter-result",
+        "edit-match",
+        "edit-pair",
+        "add-pair",
+      ] as const) {
+        expect(can(admin, { type }, finished)).toEqual({ allowed: true });
+      }
+      // Still refused: a new match (it has no result) and clearing one.
+      expect(can(admin, { type: "add-match" }, finished)).toEqual({
+        allowed: false,
+        kind: "not-now",
+        reason: forKind(PERMISSION_REASONS.finishedNoNewMatch, "evento"),
+      });
+      expect(can(admin, { type: "clear-result" }, finished)).toEqual({
+        allowed: false,
+        kind: "not-now",
+        reason: forKind(PERMISSION_REASONS.finishedKeepsResult, "evento"),
+      });
+      // And the settings: its scoring and categories.
+      for (const type of [
+        "edit-tournament-scoring",
+        "edit-evento-categories",
+      ] as const) {
+        expect(can(admin, { type }, finished)).toMatchObject({
+          allowed: false,
+          kind: "not-now",
+        });
+      }
     });
   });
 

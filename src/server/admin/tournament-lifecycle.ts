@@ -3,23 +3,27 @@ import {
   finishProblems,
   type FinishCheckMatch,
   type FinishProblem,
+  type FinishScoring,
 } from "../../domain/tournament-finish";
 import {
-  scoringRuleOf,
-  type TournamentScoring,
-} from "../../domain/tournament-scoring";
+  forKind,
+  ONE_IN_PROGRESS,
+  type TournamentKind,
+} from "../../domain/tournament-kind";
 import type {
   MatchAdminEntry,
   TournamentAdminRecord,
+  TournamentAdminRepository,
+  TournamentLifecycle,
 } from "../../data/repositories/types";
 import {
   buttonState,
-  PERMISSION_REASONS,
   type ButtonState,
   type FixtureFacts,
   type LifecycleAction,
   type Permission,
 } from "../access/permissions";
+import { finishScoringOf, scoringUnreadableOf } from "./finished-edit";
 import { A_DEFINIR, matchWhere } from "./match-row";
 import {
   ALL_DAYS,
@@ -31,19 +35,22 @@ import {
   defaultLog,
   errorKind,
   isPost,
+  kindOf,
   loadTournament,
   permissionFor,
-  TOURNAMENT_FAILURES,
   tournamentNoticePath,
   tournamentPath,
   type PageResult,
   type Panel,
+  type KindPageOptions,
   type TournamentNotice,
-  type TournamentPageOptions,
+  type TournamentRef,
 } from "./tournaments";
 
 // The tournament lifecycle (issue 25): the admin starts a draft, finishes
-// a tournament in progress, or sends it back to draft. Each has its own
+// a tournament in progress, or sends it back to draft (issue 39: an evento
+// too, through the same handlers, with no one-in-progress rule and each
+// category's scoring in the finish checks). Each has its own
 // page: GET shows what will happen and a confirmation button (no
 // JavaScript needed), or why it cannot happen now; only POST writes. The
 // write is one conditional statement in the store (`WHERE status =
@@ -70,8 +77,21 @@ export const LIFECYCLE_SEGMENTS: Record<Transition, string> = {
   "return-to-draft": "volver-a-borrador",
 };
 
-export const lifecyclePath = (slug: string, transition: Transition) =>
-  `${tournamentPath(slug)}/${LIFECYCLE_SEGMENTS[transition]}`;
+export const lifecyclePath = (ref: TournamentRef, transition: Transition) =>
+  `${tournamentPath(ref)}/${LIFECYCLE_SEGMENTS[transition]}`;
+
+/**
+ * What a transition's page reads and writes, for either kind: the
+ * tournament (read only, as the pairs and matches pages), its status
+ * changes, and its pairs and matches for the counts and the finish checks.
+ * `inProgress` is the federation's one-in-progress read (`ONE_IN_PROGRESS`),
+ * which an evento never makes.
+ */
+export type LifecyclePageOptions = KindPageOptions & {
+  tournaments: Pick<TournamentAdminRepository, "get"> &
+    TournamentLifecycle &
+    Partial<Pick<TournamentAdminRepository, "inProgress">>;
+};
 
 /** The status each transition leaves the tournament in. */
 const TARGET: Record<Transition, TournamentAdminRecord["status"]> = {
@@ -91,6 +111,9 @@ export const LIFECYCLE_MESSAGES = {
   /** Start refused: the stored scoring cannot be read, so it cannot be fixed. */
   scoringUnreadable:
     "No pudimos leer la puntuación del torneo. Volvé a guardarla en Puntuación y después empezalo.",
+  /** Start refused: an evento category's stored scoring cannot be read. */
+  categoryScoringUnreadable:
+    "No pudimos leer la puntuación de una categoría del evento. Volvé a guardarla en esa categoría y después empezalo.",
   busy: (name: string) =>
     `Ya hay un torneo en juego: ${name}. Terminalo o pasalo a borrador antes de empezar este.`,
   changed:
@@ -154,6 +177,41 @@ export const LIFECYCLE_TEXTS: Record<
   },
 };
 
+/** The texts of one transition, as {@link LIFECYCLE_TEXTS} holds them. */
+export type LifecycleTexts = (typeof LIFECYCLE_TEXTS)[Transition];
+
+/**
+ * The texts of each transition for a kind: the federation's, with
+ * "evento" for "torneo" (issue 39). An evento's results count for no
+ * statistics or player profile (spec, "Out of scope for phase 5"), so its
+ * finish says only that it closes.
+ */
+export function lifecycleTexts(
+  kind: TournamentKind
+): Record<Transition, LifecycleTexts> {
+  if (kind === "federation") return LIFECYCLE_TEXTS;
+  const worded = (texts: LifecycleTexts): LifecycleTexts => ({
+    label: forKind(texts.label, kind),
+    hint: forKind(texts.hint, kind),
+    question: forKind(texts.question, kind),
+    effects: texts.effects.map(effect => forKind(effect, kind)),
+    confirm: forKind(texts.confirm, kind),
+    refusedTitle: forKind(texts.refusedTitle, kind),
+  });
+  const finish = LIFECYCLE_TEXTS.finish;
+  return {
+    start: worded(LIFECYCLE_TEXTS.start),
+    finish: worded({
+      ...finish,
+      hint: "Queda cerrado con sus resultados.",
+      effects: finish.effects.filter(
+        effect => !effect.includes("estadísticas")
+      ),
+    }),
+    "return-to-draft": worded(LIFECYCLE_TEXTS["return-to-draft"]),
+  };
+}
+
 // ---------------------------------------------------------------- screen
 
 /** One status change the tournament screen offers. */
@@ -194,13 +252,13 @@ function buttonsFor(
         permissionFor(panel, ACTION[transition], tournament, undefined, fixture)
       );
       if (state.state === "hidden") return [];
-      const texts = LIFECYCLE_TEXTS[transition];
+      const texts = lifecycleTexts(kindOf(tournament))[transition];
       return [
         {
           transition,
           label: texts.label,
           hint: texts.hint,
-          href: lifecyclePath(tournament.slug, transition),
+          href: lifecyclePath(tournament, transition),
           state,
         },
       ];
@@ -266,21 +324,21 @@ export type LifecycleView =
 
 /** `GET` and `POST` of `/admin/torneos/<slug>/empezar`. */
 export async function startTournamentPage(
-  options: TournamentPageOptions
+  options: LifecyclePageOptions
 ): Promise<PageResult<LifecycleView>> {
   return lifecyclePage(options, "start");
 }
 
 /** `GET` and `POST` of `/admin/torneos/<slug>/terminar`. */
 export async function finishTournamentPage(
-  options: TournamentPageOptions
+  options: LifecyclePageOptions
 ): Promise<PageResult<LifecycleView>> {
   return lifecyclePage(options, "finish");
 }
 
 /** `GET` and `POST` of `/admin/torneos/<slug>/volver-a-borrador`. */
 export async function returnToDraftPage(
-  options: TournamentPageOptions
+  options: LifecyclePageOptions
 ): Promise<PageResult<LifecycleView>> {
   return lifecyclePage(options, "return-to-draft");
 }
@@ -297,7 +355,7 @@ const LOAD_FAILURE: PageResult<LifecycleView> = {
 };
 
 async function lifecyclePage(
-  options: TournamentPageOptions,
+  options: LifecyclePageOptions,
   transition: Transition
 ): Promise<PageResult<LifecycleView>> {
   // Refused before anything is read when the role can never do it (an
@@ -324,7 +382,7 @@ async function lifecyclePage(
   if (outcome === "done") {
     return {
       kind: "redirect",
-      location: tournamentNoticePath(tournament.slug, NOTICE[transition]),
+      location: tournamentNoticePath(tournament, NOTICE[transition]),
     };
   }
 
@@ -376,7 +434,7 @@ const refusedPage = (
 
 /** Runs the transition's write: `done`, or the store's refusal. */
 async function write(
-  options: TournamentPageOptions,
+  options: LifecyclePageOptions,
   transition: Transition,
   slug: string
 ): Promise<string> {
@@ -402,7 +460,7 @@ async function write(
  * read, or a refusal with its reason).
  */
 async function checkTransition(
-  options: TournamentPageOptions,
+  options: LifecyclePageOptions,
   transition: Transition
 ): Promise<Check> {
   const log = options.log ?? defaultLog;
@@ -425,27 +483,36 @@ async function checkTransition(
       kind: "answer",
       result: {
         kind: "redirect",
-        location: tournamentNoticePath(tournament.slug, NOTICE[transition]),
+        location: tournamentNoticePath(tournament, NOTICE[transition]),
       },
     };
   }
+  const kind = kindOf(tournament);
 
   if (transition === "start") {
-    // Refused for its status before the counts are read; only the missing
-    // counts themselves are left for the reads below.
-    if (
-      !permission.allowed &&
-      permission.reason !== PERMISSION_REASONS.unknownFixture
-    ) {
-      return refusedPage(tournament, transition, permission.reason);
+    // Refused for its status before the counts are read: asked again with
+    // counts that would pass, a refusal can only be about something else
+    // (no comparison with the reason's words).
+    const beforeCounts = permissionFor(
+      options.panel,
+      action,
+      tournament,
+      undefined,
+      ANY_FIXTURE
+    );
+    if (!beforeCounts.allowed) {
+      return refusedPage(tournament, transition, beforeCounts.reason);
     }
-    // A scoring the store cannot read would lock in progress unfixable,
-    // and every result would be checked against it.
-    if (!tournament.scoring) {
+    // A scoring the store cannot read (the tournament's, or any of an
+    // evento's categories') would lock in progress unfixable, and every
+    // result would be checked against it.
+    if (!finishScoringOf(tournament)) {
       return refusedPage(
         tournament,
         transition,
-        LIFECYCLE_MESSAGES.scoringUnreadable
+        kind === "evento"
+          ? LIFECYCLE_MESSAGES.categoryScoringUnreadable
+          : LIFECYCLE_MESSAGES.scoringUnreadable
       );
     }
     let fixture: FixtureFacts;
@@ -453,7 +520,7 @@ async function checkTransition(
     try {
       [fixture, other] = await Promise.all([
         readFixture(options, tournament.slug),
-        options.tournaments.inProgress(),
+        readOtherInProgress(options, kind),
       ]);
     } catch (error) {
       log(
@@ -486,21 +553,15 @@ async function checkTransition(
   }
   if (transition === "return-to-draft") return { kind: "ok", tournament };
 
-  // Finish: the finish checks, on the tournament's matches and pairs.
-  if (!tournament.scoring) {
-    return refusedPage(
-      tournament,
-      transition,
-      TOURNAMENT_FAILURES.scoringUnreadable
-    );
+  // Finish: the finish checks, on the tournament's matches and pairs,
+  // each result read with its own scoring (an evento's, its category's).
+  const scoring = finishScoringOf(tournament);
+  if (!scoring) {
+    return refusedPage(tournament, transition, scoringUnreadableOf(tournament));
   }
   let problems: FinishProblemView[];
   try {
-    problems = await readFinishProblems(
-      options,
-      tournament.slug,
-      tournament.scoring
-    );
+    problems = await readFinishProblems(options, tournament, scoring);
   } catch (error) {
     log(
       `Tournaments admin: finish (reading) of ${tournament.slug} failed (${errorKind(error)}).`
@@ -511,21 +572,40 @@ async function checkTransition(
     return refusedPage(
       tournament,
       transition,
-      FINISH_REFUSAL(problems.length),
+      forKind(FINISH_REFUSAL(problems.length), kind),
       problems
     );
   }
   return { kind: "ok", tournament };
 }
 
+/** Counts that pass the start's fixture rule (one pair and one match). */
+const ANY_FIXTURE: FixtureFacts = { pairs: 1, matches: 1 };
+
 const FINISH_REFUSAL = (count: number) =>
   count === 1
     ? "Antes de terminar el torneo hay que resolver esto:"
     : `Antes de terminar el torneo hay que resolver estas ${count} cosas:`;
 
+/**
+ * The other tournament of the kind in progress, which refuses a start
+ * (`ONE_IN_PROGRESS`): the federation's one read. An evento reads nothing.
+ */
+async function readOtherInProgress(
+  options: LifecyclePageOptions,
+  kind: TournamentKind
+): Promise<{ slug: string; name: string } | undefined> {
+  if (!ONE_IN_PROGRESS[kind]) return undefined;
+  // Fail closed: a federation start never skips its rule.
+  if (!options.tournaments.inProgress) {
+    throw new Error("The in-progress read is missing.");
+  }
+  return options.tournaments.inProgress();
+}
+
 /** How many pairs and matches the tournament has: two count reads. */
 async function readFixture(
-  options: TournamentPageOptions,
+  options: LifecyclePageOptions,
   slug: string
 ): Promise<FixtureFacts> {
   const [pairCounts, matchCounts] = await Promise.all([
@@ -543,10 +623,14 @@ type CheckedMatch = FinishCheckMatch & { entry: MatchAdminEntry };
 
 /** The finish problems of the tournament, in plain words. */
 async function readFinishProblems(
-  options: TournamentPageOptions,
-  slug: string,
-  scoring: TournamentScoring
+  options: LifecyclePageOptions,
+  tournament: TournamentAdminRecord,
+  scoring: FinishScoring
 ): Promise<FinishProblemView[]> {
+  const { slug } = tournament;
+  const kind = kindOf(tournament);
+  // The screens of its own kind: an evento's links stay in Eventos.
+  const at = { slug, kind };
   const [matches, pairCounts, categories, stages] = await Promise.all([
     options.matches.list(slug),
     options.pairs.categoryCounts(slug),
@@ -569,11 +653,14 @@ async function readFinishProblems(
         entry,
       })),
     },
-    scoringRuleOf(scoring)
+    scoring
   );
 
   // The matches in the list's order (date and time), then the categories.
-  return problems.map(describeProblem);
+  return problems.map(problem => {
+    const view = describeProblem(problem);
+    return { ...view, text: forKind(view.text, kind) };
+  });
 
   function describeProblem(
     problem: FinishProblem<CheckedMatch>
@@ -581,14 +668,14 @@ async function readFinishProblems(
     if (problem.kind === "no-pairs") {
       return {
         text: "El torneo no tiene parejas.",
-        href: tournamentPath(slug),
+        href: tournamentPath(at),
         linkLabel: "Ver las categorías",
       };
     }
     if (problem.kind === "no-matches") {
       return {
         text: "El torneo no tiene partidos.",
-        href: matchesPath(slug, { day: ALL_DAYS }),
+        href: matchesPath(at, { day: ALL_DAYS }),
         linkLabel: "Ver los partidos",
       };
     }
@@ -596,7 +683,7 @@ async function readFinishProblems(
       const name = categoryName(problem.categoria);
       return {
         text: `${name} tiene más de una final.`,
-        href: matchesPath(slug, {
+        href: matchesPath(at, {
           day: ALL_DAYS,
           categoryId: problem.categoria,
         }),
@@ -607,7 +694,7 @@ async function readFinishProblems(
       const name = categoryName(problem.categoria);
       return {
         text: `${name} no tiene final.`,
-        href: matchesPath(slug, {
+        href: matchesPath(at, {
           day: ALL_DAYS,
           categoryId: problem.categoria,
         }),
@@ -629,14 +716,14 @@ async function readFinishProblems(
       // No result can be loaded until both pairs are chosen.
       return {
         text: `Faltan las parejas: ${where}, ${sides}.`,
-        href: editMatchPath(slug, entry.id),
+        href: editMatchPath(at, entry.id),
         linkLabel: "Elegir las parejas",
       };
     }
     const missing = problem.kind === "no-result";
     return {
       text: `${missing ? "Falta el resultado" : "El resultado no está completo"}: ${where}, ${sides}.`,
-      href: resultPath(slug, entry.id),
+      href: resultPath(at, entry.id),
       linkLabel: missing ? "Cargar el resultado" : "Corregir el resultado",
     };
   }

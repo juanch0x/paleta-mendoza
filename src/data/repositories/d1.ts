@@ -32,9 +32,14 @@ import {
 import { faseOfStageId } from "../../db/stages.js";
 import {
   categoryValue,
+  clearNoticeStatement,
+  finishStatement,
   KIND_TABLES,
+  liveStatusStatement,
+  returnToDraftStatement,
   runBatch,
   scoringChangeStatements,
+  startStatement,
   storedScoringOf,
   UPDATED_AT_NOW,
 } from "./tournament-tables.js";
@@ -84,6 +89,7 @@ import type {
   PublicPageReads,
   PublicTournamentRepository,
   TournamentAdminRepository,
+  TournamentLifecycle,
   TournamentListEntry,
   TournamentOutline,
   TournamentSummary,
@@ -278,6 +284,54 @@ export function createD1OperatorAssignments(
   };
 }
 
+/**
+ * The lifecycle (issue 25) and the delay and notice (issue 27) of one
+ * kind: the shared statements of ./tournament-tables.ts, each one guarded
+ * write. Only the federation's start can be `"busy"`: its table has the
+ * one-in-progress index, an evento's has none (issue 39).
+ */
+export function createD1Lifecycle(
+  database: D1Database,
+  kind: TournamentKind
+): TournamentLifecycle {
+  const db = drizzle(database);
+  const changed = async (statement: SQL) =>
+    (await db.all(statement)).length > 0;
+  return {
+    async start(slug) {
+      try {
+        return (await changed(startStatement(kind, slug)))
+          ? "started"
+          : "not-startable";
+      } catch (error) {
+        // Another start landed first: the index allows one in progress.
+        if (isSingleInProgressError(error)) return "busy";
+        throw error;
+      }
+    },
+    async finish(slug) {
+      return (await changed(finishStatement(kind, slug)))
+        ? "finished"
+        : "not-finishable";
+    },
+    async updateLiveStatus(tournament) {
+      return (await changed(liveStatusStatement(kind, tournament)))
+        ? "updated"
+        : "not-in-progress";
+    },
+    async clearNotice(slug) {
+      return (await changed(clearNoticeStatement(kind, slug)))
+        ? "cleared"
+        : "not-in-progress";
+    },
+    async returnToDraft(slug) {
+      return (await changed(returnToDraftStatement(kind, slug)))
+        ? "returned"
+        : "not-in-progress";
+    },
+  };
+}
+
 export function createD1TournamentAdminRepository(
   database: D1Database
 ): TournamentAdminRepository {
@@ -394,106 +448,11 @@ export function createD1TournamentAdminRepository(
         .limit(1);
       return row;
     },
-    async start(slug) {
-      try {
-        const rows = await db.all(sql`
-          UPDATE tournaments SET status = 'in_progress'
-          WHERE slug = ${slug} AND status = 'draft'
-            AND EXISTS (SELECT 1 FROM pairs
-              WHERE pairs.tournament_id = tournaments.id)
-            AND EXISTS (SELECT 1 FROM matches
-              WHERE matches.tournament_id = tournaments.id)
-          RETURNING id`);
-        return rows.length ? "started" : "not-startable";
-      } catch (error) {
-        // Another start landed first: the index allows one in progress.
-        if (isSingleInProgressError(error)) return "busy";
-        throw error;
-      }
-    },
-    async finish(slug) {
-      // The finish rules a concurrent edit can break, checked again in the
-      // write, as `finishProblems` (src/domain/tournament-finish.ts) checks
-      // them: at least one pair and one match, no match without a result,
-      // and a final in every category of the pairs and of the matches. (A
-      // result's validity under the scoring cannot change while in
-      // progress: each result is checked against it when saved, and the
-      // scoring is locked.)
-      const hasFinal = (category: SQL) => sql`EXISTS (SELECT 1 FROM matches AS f
-        WHERE f.tournament_id = tournaments.id
-          AND f.category_id = ${category}
-          AND f.stage_id = ${FINAL_STAGE_ID})`;
-      const rows = await db.all(sql`
-        UPDATE tournaments SET
-          status = 'finished',
-          delay_minutes = NULL,
-          notice = NULL,
-          notice_updated_at = NULL
-        WHERE slug = ${slug} AND status = 'in_progress'
-          AND EXISTS (SELECT 1 FROM pairs AS p
-            WHERE p.tournament_id = tournaments.id)
-          AND EXISTS (SELECT 1 FROM matches AS m
-            WHERE m.tournament_id = tournaments.id)
-          AND NOT EXISTS (SELECT 1 FROM matches AS m
-            WHERE m.tournament_id = tournaments.id AND m.sets IS NULL)
-          AND NOT EXISTS (SELECT 1 FROM pairs AS p
-            WHERE p.tournament_id = tournaments.id
-              AND NOT ${hasFinal(sql`p.category_id`)})
-          AND NOT EXISTS (SELECT 1 FROM matches AS m
-            WHERE m.tournament_id = tournaments.id
-              AND NOT ${hasFinal(sql`m.category_id`)})
-        RETURNING id`);
-      return rows.length ? "finished" : "not-finishable";
-    },
-    async updateLiveStatus(tournament) {
-      const rows = await db
-        .update(tournaments)
-        .set({
-          delayMinutes: tournament.delayMinutes,
-          notice: tournament.notice,
-          noticeUpdatedAt: tournament.noticeUpdatedAt,
-        })
-        .where(
-          and(
-            eq(tournaments.slug, tournament.slug),
-            eq(tournaments.status, "in_progress")
-          )
-        )
-        .returning({ id: tournaments.id });
-      return rows.length ? "updated" : "not-in-progress";
-    },
-    async clearNotice(slug) {
-      const rows = await db
-        .update(tournaments)
-        .set({ notice: null, noticeUpdatedAt: null })
-        .where(
-          and(eq(tournaments.slug, slug), eq(tournaments.status, "in_progress"))
-        )
-        .returning({ id: tournaments.id });
-      return rows.length ? "cleared" : "not-in-progress";
-    },
-    async returnToDraft(slug) {
-      // The delay and the notice go too, as on finish: a stale notice must
-      // not come back, with its old time, when the tournament starts again.
-      const rows = await db
-        .update(tournaments)
-        .set({
-          status: "draft",
-          delayMinutes: null,
-          notice: null,
-          noticeUpdatedAt: null,
-        })
-        .where(
-          and(eq(tournaments.slug, slug), eq(tournaments.status, "in_progress"))
-        )
-        .returning({ id: tournaments.id });
-      return rows.length ? "returned" : "not-in-progress";
-    },
+    // The lifecycle and the delay and notice (issues 25 and 27): the
+    // statements both kinds share.
+    ...createD1Lifecycle(database, "federation"),
   };
 }
-
-/** The stage id of a final (`stages`, drizzle/0006_seed_stages.sql). */
-const FINAL_STAGE_ID = "final";
 
 /**
  * The assigned operators' ids from their `json_group_array`. Anything but
@@ -516,15 +475,18 @@ export function parseOperatorIds(stored: unknown): string[] {
  * its matches' count, version sum and latest `updated_at` (every match
  * write bumps the version and stamps the time, so any insert, update or
  * delete changes it), and its pairs' count with each pair's category (all
- * the finish checks read of a pair). Computed by the same SQL when read
- * and when written, so equal stamps mean the same state.
+ * the finish checks read of a pair), listed in id order so the same rows
+ * always give the same text. Computed by the same SQL when read and when
+ * written, so equal stamps mean the same state.
  */
 const finishedStamp = (kind: TournamentKind, tournamentId: SQL) => sql`(
   (SELECT count(*) || ':' || coalesce(sum(sm.version), 0) || ':' || coalesce(max(sm.updated_at), '')
     FROM ${KIND_TABLES[kind].matches} AS sm WHERE sm.tournament_id = ${tournamentId})
   || '|' ||
-  (SELECT count(*) || ':' || coalesce(group_concat(sp.id || '=' || sp.category_id, ','), '')
-    FROM ${KIND_TABLES[kind].pairs} AS sp WHERE sp.tournament_id = ${tournamentId}))`;
+  (SELECT count(*) || ':' || coalesce(group_concat(sp.entry, ','), '')
+    FROM (SELECT p.id || '=' || p.category_id AS entry
+      FROM ${KIND_TABLES[kind].pairs} AS p WHERE p.tournament_id = ${tournamentId}
+      ORDER BY p.id) AS sp))`;
 
 /**
  * The id of the tournament of `kind` a pair or match write may change: one
