@@ -1,6 +1,6 @@
 import type { LiveStatus } from "../domain/live-status.js";
 import { withTimeout } from "./fetch-timeout.js";
-import type { ActiveTournament } from "./active-tournament.js";
+import type { Pareja, PartidoResuelto } from "../domain/types.js";
 import type { ArchiveRecord, EventoCategory } from "./repositories/types.js";
 
 // The tournament data the `ActiveTournament` island renders, served by
@@ -14,6 +14,12 @@ import type { ArchiveRecord, EventoCategory } from "./repositories/types.js";
 // with a stable machine code: 404 `{"error":"not-found"}` (unknown slug, or
 // a draft) and 500 `{"error":"unavailable"}` (D1
 // failed). Only the island's text is Spanish.
+
+/** The pairs and resolved matches the `ActiveTournament` island renders. */
+export type ActiveTournament = {
+  parejas: Pareja[];
+  partidos: PartidoResuelto[];
+};
 
 /** The endpoint path of a tournament's data. */
 export function tournamentDataPath(slug: string): string {

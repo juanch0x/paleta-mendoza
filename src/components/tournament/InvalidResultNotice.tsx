@@ -1,5 +1,5 @@
 type Props = {
-  /** The value typed in the sheet, shown so the organizer can find and fix it. */
+  /** The result as entered, shown so the organizer can find and fix it. */
   raw: string;
 };
 
