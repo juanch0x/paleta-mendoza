@@ -11,10 +11,13 @@ import type { NotFound, Unavailable } from "./pages";
  * `./tournament-sources`); tests pass in-memory ones. The repository never
  * returns a draft, so a draft is not found. Each page reads only what it shows:
  * the list reads summaries (no pairs or matches), a tournament page reads
- * that tournament only.
+ * that tournament only. The evento pages (issue 34) read the same way from
+ * the evento repository, whose records carry their categories.
  */
-export type TournamentSources = {
-  tournaments: PublishedTournamentRepository;
+export type TournamentSources<T extends ArchiveRecord = ArchiveRecord> = {
+  tournaments: Omit<PublishedTournamentRepository, "get"> & {
+    get(slug: string): Promise<T | undefined>;
+  };
 };
 
 const UNAVAILABLE: Unavailable = { kind: "unavailable" };
@@ -70,9 +73,9 @@ export async function resolveTournamentShell(
   return { kind: "shell", summary };
 }
 
-export type TournamentData = {
+export type TournamentData<T extends ArchiveRecord = ArchiveRecord> = {
   kind: "tournament";
-  tournament: ArchiveRecord;
+  tournament: T;
 };
 
 /**
@@ -80,10 +83,12 @@ export type TournamentData = {
  * public tournament has that slug; unavailable when the data cannot be
  * read.
  */
-export async function resolveTournamentData(
-  sources: TournamentSources,
+export async function resolveTournamentData<
+  T extends ArchiveRecord = ArchiveRecord,
+>(
+  sources: TournamentSources<T>,
   slug: string | undefined
-): Promise<TournamentData | NotFound | Unavailable> {
+): Promise<TournamentData<T> | NotFound | Unavailable> {
   if (!slug) return { kind: "not-found" };
   const tournament = await read(() => sources.tournaments.get(slug));
   if (isUnavailable(tournament)) return tournament;

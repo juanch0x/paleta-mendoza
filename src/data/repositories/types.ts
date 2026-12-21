@@ -9,6 +9,7 @@ import type {
   PositionRow,
 } from "../../domain/player-official-change.js";
 import type { LiveStatus } from "../../domain/live-status.js";
+import type { ScoringRule } from "../../domain/parse-sets.js";
 import type { LiveTournament } from "../live-tournament.js";
 import type { TournamentStatus } from "../../domain/tournament-admin.js";
 import type { TournamentScoring } from "../../domain/tournament-scoring.js";
@@ -258,6 +259,36 @@ export interface PublishedTournamentRepository {
   summary(slug: string): Promise<TournamentSummary | undefined>;
   /** The public tournament with this slug, or `undefined`. */
   get(slug: string): Promise<ArchiveRecord | undefined>;
+}
+
+/** A category of an evento, as its public page shows it. */
+export type EventoCategory = {
+  nombre: string;
+  /**
+   * The category's own scoring (issue 34); absent only when the stored JSON
+   * is not a valid scoring, and then every scored result of the category
+   * is shown as invalid (fails closed).
+   */
+  puntuacion?: ScoringRule;
+};
+
+/**
+ * A public evento (unofficial tournament): a tournament record whose matches
+ * were read under their own category's scoring, with its categories in
+ * display order (`sort_order`).
+ */
+export type EventoRecord = ArchiveRecord & { categorias: EventoCategory[] };
+
+/**
+ * The public eventos (finished or in progress), read from the
+ * `unofficial_*` tables: the same reads as {@link PublishedTournamentRepository},
+ * never a draft. Eventos are never part of the federation reads (`/torneos`,
+ * stats, profiles, annual tables, the live dot).
+ */
+export interface PublishedEventoRepository
+  extends PublishedTournamentRepository {
+  /** The public evento with this slug, or `undefined`. */
+  get(slug: string): Promise<EventoRecord | undefined>;
 }
 
 /**

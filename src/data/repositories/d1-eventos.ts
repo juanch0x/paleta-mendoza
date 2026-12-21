@@ -1,16 +1,29 @@
-import { sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import { alias } from "drizzle-orm/sqlite-core";
 
+import {
+  clubs,
+  players,
+  unofficialCategories,
+  unofficialMatches,
+  unofficialPairs,
+  unofficialTournaments,
+} from "../../db/schema.js";
 import type { TournamentStatus } from "../../domain/tournament-admin.js";
 import {
   parseStoredScoring,
+  scoringRuleOf,
   serializeScoring,
 } from "../../domain/tournament-scoring.js";
 import {
   createD1Lifecycle,
   createD1OperatorAssignments,
+  inListOrder,
   isConstraintError,
   parseOperatorIds,
+  toArchiveRecords,
+  toSummaryEntry,
 } from "./d1.js";
 import {
   KIND_TABLES,
@@ -19,9 +32,14 @@ import {
 } from "./tournament-tables.js";
 import type {
   EventoAdminRepository,
+  EventoCategory,
   EventoCategoryAdmin,
+  PublishedEventoRepository,
   TournamentListEntry,
 } from "./types.js";
+
+// The one evento repository module: the public reads (issue 34) and the
+// admin's writes (issues 36 to 39), on the D1 `unofficial_*` tables.
 
 // Eventos as the admin creates and edits them (issue 36), on the D1
 // `unofficial_tournaments` and `unofficial_categories` tables. The table
@@ -231,6 +249,171 @@ export function createD1EventoAdminRepository(
         )
       );
       return updated.length ? { deleted: deleted.length } : "not-editable";
+    },
+  };
+}
+
+/**
+ * Public eventos (unofficial tournaments) backed by the D1
+ * `unofficial_tournaments`, `unofficial_categories`, `unofficial_pairs` and
+ * `unofficial_matches` tables (issue 34), in the same document shape as the
+ * federation tournaments (`toArchiveRecords`), never a draft. Separate from
+ * the federation repository, so an evento never reaches `/torneos`, stats,
+ * profiles, annual tables or the live dot.
+ *
+ * `get(slug)` runs four queries in one batch, whatever the number of
+ * categories, pairs or matches, and reads only that evento's rows through
+ * the slug and `tournament_id` indexes. Each match's result is read under its
+ * own category's scoring. `summaries()` and `summary(slug)` run one query.
+ */
+export function createD1EventoRepository(
+  database: D1Database
+): PublishedEventoRepository {
+  const db = drizzle(database);
+  const player1 = alias(players, "player_1");
+  const player2 = alias(players, "player_2");
+  const published = inArray(unofficialTournaments.status, [
+    "finished",
+    "in_progress",
+  ]);
+
+  async function readSummaries(where: SQL) {
+    const rows = await db
+      .select({
+        slug: unofficialTournaments.slug,
+        name: unofficialTournaments.name,
+        clubId: unofficialTournaments.clubId,
+        clubName: sql<string>`${clubs.name}`.as("club_name"),
+        clubLogo: clubs.logoPath,
+        status: unofficialTournaments.status,
+        firstMatch: sql<
+          string | null
+        >`min(${unofficialMatches.scheduledAt})`.as("first_match"),
+      })
+      .from(unofficialTournaments)
+      .innerJoin(clubs, eq(clubs.id, unofficialTournaments.clubId))
+      .leftJoin(
+        unofficialMatches,
+        eq(unofficialMatches.tournamentId, unofficialTournaments.id)
+      )
+      .where(where)
+      .groupBy(unofficialTournaments.id);
+    return rows.map(toSummaryEntry);
+  }
+
+  return {
+    async get(slug) {
+      const where = and(published, eq(unofficialTournaments.slug, slug))!;
+      const [tournamentRows, categoryRows, pairRows, matchRows] =
+        await db.batch([
+          db
+            .select({
+              id: unofficialTournaments.id,
+              slug: unofficialTournaments.slug,
+              name: unofficialTournaments.name,
+              clubId: unofficialTournaments.clubId,
+              clubName: sql<string>`${clubs.name}`.as("club_name"),
+              clubLogo: clubs.logoPath,
+              status: unofficialTournaments.status,
+              delayMinutes: unofficialTournaments.delayMinutes,
+              notice: unofficialTournaments.notice,
+              noticeUpdatedAt: unofficialTournaments.noticeUpdatedAt,
+            })
+            .from(unofficialTournaments)
+            .innerJoin(clubs, eq(clubs.id, unofficialTournaments.clubId))
+            .where(where),
+          db
+            .select({
+              name: unofficialCategories.name,
+              scoring: unofficialCategories.scoring,
+            })
+            .from(unofficialCategories)
+            .innerJoin(
+              unofficialTournaments,
+              eq(unofficialTournaments.id, unofficialCategories.tournamentId)
+            )
+            .where(where)
+            .orderBy(
+              asc(unofficialCategories.sortOrder),
+              asc(unofficialCategories.id)
+            ),
+          db
+            .select({
+              id: unofficialPairs.id,
+              tournamentId: unofficialPairs.tournamentId,
+              categoria: unofficialCategories.name,
+              zona: unofficialPairs.zone,
+              slug1: sql<string>`${player1.slug}`.as("slug_1"),
+              name1: sql<string>`${player1.name}`.as("name_1"),
+              slug2: sql<string>`${player2.slug}`.as("slug_2"),
+              name2: sql<string>`${player2.name}`.as("name_2"),
+            })
+            .from(unofficialPairs)
+            .innerJoin(
+              unofficialTournaments,
+              eq(unofficialTournaments.id, unofficialPairs.tournamentId)
+            )
+            .innerJoin(
+              unofficialCategories,
+              eq(unofficialCategories.id, unofficialPairs.categoryId)
+            )
+            .innerJoin(player1, eq(player1.id, unofficialPairs.player1Id))
+            .innerJoin(player2, eq(player2.id, unofficialPairs.player2Id))
+            .where(where)
+            .orderBy(asc(unofficialPairs.id)),
+          db
+            .select({
+              tournamentId: unofficialMatches.tournamentId,
+              number: unofficialMatches.number,
+              categoria: unofficialCategories.name,
+              stageId: unofficialMatches.stageId,
+              zona: unofficialMatches.zone,
+              scheduledAt: unofficialMatches.scheduledAt,
+              nota: unofficialMatches.note,
+              sets: unofficialMatches.sets,
+              sideA: unofficialMatches.sideAPairId,
+              sideB: unofficialMatches.sideBPairId,
+            })
+            .from(unofficialMatches)
+            .innerJoin(
+              unofficialTournaments,
+              eq(unofficialTournaments.id, unofficialMatches.tournamentId)
+            )
+            .innerJoin(
+              unofficialCategories,
+              eq(unofficialCategories.id, unofficialMatches.categoryId)
+            )
+            .where(where)
+            .orderBy(asc(unofficialMatches.number)),
+        ]);
+
+      const categorias: EventoCategory[] = categoryRows.map(row => {
+        const scoring = parseStoredScoring(row.scoring);
+        return {
+          nombre: row.name,
+          ...(scoring && { puntuacion: scoringRuleOf(scoring) }),
+        };
+      });
+      const ruleOf = new Map(
+        categorias.map(categoria => [categoria.nombre, categoria.puntuacion])
+      );
+      const [record] = toArchiveRecords(
+        tournamentRows,
+        pairRows,
+        matchRows,
+        // A category whose scoring cannot be read fails closed.
+        (_, categoria) => ruleOf.get(categoria) ?? null
+      );
+      return record && { ...record, categorias };
+    },
+    async summaries() {
+      return inListOrder(await readSummaries(published));
+    },
+    async summary(slug) {
+      const [found] = await readSummaries(
+        and(published, eq(unofficialTournaments.slug, slug))!
+      );
+      return found?.summary;
     },
   };
 }

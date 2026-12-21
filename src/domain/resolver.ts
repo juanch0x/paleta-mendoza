@@ -82,6 +82,38 @@ export function construirPartidos(
   });
 }
 
+/**
+ * A stored result (`[a, b]` set scores) read under a scoring rule, exactly as
+ * a typed result is: the sets when they are valid under `rule`, otherwise no
+ * sets and the result flagged as invalid. An evento reads each match under
+ * its own category's rule (issue 34).
+ */
+export function resultUnderScoring(
+  sets: readonly SetScore[],
+  rule: ScoringRule
+): { sets: SetScore[]; resultadoInvalido?: InvalidResult } {
+  return interpretarSets(sets.map(([a, b]) => `${a}-${b}`).join(" "), rule);
+}
+
+/**
+ * A stored result whose category scoring cannot be read: it fails closed. A
+ * scored match is flagged as invalid (shown as "Error de carga" and counted
+ * by no standing); an unscored one stays pending.
+ */
+export function resultUnderUnreadableScoring(sets: readonly SetScore[]): {
+  sets: SetScore[];
+  resultadoInvalido?: InvalidResult;
+} {
+  if (sets.length === 0) return { sets: [] };
+  return {
+    sets: [],
+    resultadoInvalido: {
+      raw: sets.map(([a, b]) => `${a}-${b}`).join(" "),
+      reason: "La puntuación de la categoría no es válida",
+    },
+  };
+}
+
 /** A mistyped result must not break the tournament: flag it and move on. */
 function interpretarSets(
   raw: string,

@@ -7,11 +7,29 @@ import {
 import { noticeTime } from "@/domain/live-status";
 import ActiveTournament from "./ActiveTournament";
 import { startLivePolling } from "./live-polling";
+import TournamentAgenda from "./TournamentAgenda";
 import TournamentStatusNotice from "./TournamentStatusNotice";
+import type { TournamentViewIdentity } from "./TournamentViewHeader";
+
+/**
+ * An evento page (issue 34): the view, and the header identity its Sheets
+ * page showed.
+ */
+export type EventoView = {
+  view: "general" | "agenda";
+  identity: TournamentViewIdentity;
+};
 
 type Props = {
   /** The tournament data endpoint, such as `/api/torneos/<slug>.json`. */
   src: string;
+  /**
+   * Set on an evento page (`/api/eventos/<slug>.json`): the island renders
+   * the evento as its Sheets page did, with its header, the search and its
+   * categories in their order, or its agenda. It never polls: polling an
+   * evento in progress is issue 39.
+   */
+  evento?: EventoView;
 };
 
 /**
@@ -58,16 +76,19 @@ export function TournamentLoadError({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-/** The endpoint answered 404: the tournament is gone, so no retry. */
-export function TournamentGone() {
+/**
+ * The endpoint answered 404: the tournament is gone, so no retry. An evento
+ * links home: eventos are not listed under `/torneos/`.
+ */
+export function TournamentGone({ evento = false }: { evento?: boolean }) {
   return (
     <div role="alert" className="border-border rounded-xl border p-5">
       <p className="text-lg">Este torneo ya no está disponible.</p>
       <a
-        href="/torneos/"
+        href={evento ? "/" : "/torneos/"}
         className="border-accent bg-background hover:bg-accent/5 mt-4 inline-flex min-h-12 items-center rounded-full border-2 px-5 py-2 text-lg font-semibold transition"
       >
-        Ver torneos
+        {evento ? "Ir al inicio" : "Ver torneos"}
       </a>
     </div>
   );
@@ -101,7 +122,7 @@ export function TournamentStaleNotice({ loadedAt }: { loadedAt: number }) {
  * After two failed refreshes in a row it says the data is stale, until the
  * next refresh that works.
  */
-export default function TournamentFromEndpoint({ src }: Props) {
+export default function TournamentFromEndpoint({ src, evento }: Props) {
   const [state, setState] = useState<TournamentLoadState>({
     status: "loading",
   });
@@ -125,7 +146,9 @@ export default function TournamentFromEndpoint({ src }: Props) {
   }, [src]);
 
   const live =
-    state.status === "ready" && state.tournament.status !== undefined;
+    !evento &&
+    state.status === "ready" &&
+    state.tournament.status !== undefined;
   useEffect(() => {
     if (!live || !loader) return;
     return startLivePolling(async () => {
@@ -139,6 +162,38 @@ export default function TournamentFromEndpoint({ src }: Props) {
     container.current?.focus();
     loader?.load();
   };
+
+  if (evento)
+    return (
+      <div ref={container} tabIndex={-1} className="outline-none">
+        {state.status !== "ready" && (
+          <div className="mt-8">
+            {state.status === "loading" && <TournamentSkeleton />}
+            {state.status === "failed" && (
+              <TournamentLoadError onRetry={retry} />
+            )}
+            {state.status === "gone" && <TournamentGone evento />}
+          </div>
+        )}
+        {state.status === "ready" &&
+          (evento.view === "agenda" ? (
+            <TournamentAgenda
+              initialTournament={state.tournament}
+              identity={evento.identity}
+              live={state.tournament.status}
+            />
+          ) : (
+            <ActiveTournament
+              initialTournament={state.tournament}
+              identity={evento.identity}
+              categoryOrder={state.tournament.categorias?.map(
+                categoria => categoria.nombre
+              )}
+              live={state.tournament.status}
+            />
+          ))}
+      </div>
+    );
 
   return (
     <div ref={container} tabIndex={-1} className="mt-8 outline-none">
