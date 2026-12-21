@@ -77,4 +77,27 @@ describe("/torneo after its removal", () => {
     const header = await readFile("src/components/Header.astro", "utf8");
     expect(header).not.toMatch(/href="\/torneo\//);
   });
+
+  it("cannot enter the sitemap: the redirect route is on demand and the config lists no /torneo page", async () => {
+    // @astrojs/sitemap lists prerendered pages and `customPages` only.
+    const route = await readFile("src/pages/torneo/[...rest].ts", "utf8");
+    expect(route).toContain("export const prerender = false;");
+
+    const config = await readFile("astro.config.ts", "utf8");
+    expect(config).not.toContain("customPages");
+    expect(config).not.toMatch(/["'`]\/torneo(\/|["'`])/);
+  });
+
+  it("/torneos still lists the published tournaments from D1", async () => {
+    // The order (the tournament in progress first) is pinned in
+    // src/server/public/tournaments.test.ts and the repository test.
+    const page = await readFile("src/pages/torneos/index.astro", "utf8");
+    expect(page).toContain("export const prerender = false;");
+    expect(page).toContain(
+      "await listPublishedTournaments(await tournamentSources())"
+    );
+    expect(page).toContain("tournaments.map(torneo =>");
+    expect(page).toContain("href={`/torneos/${torneo.slug}/`}");
+    expect(page).toContain('torneo.inProgress ? "En curso" : torneo.fecha');
+  });
 });
