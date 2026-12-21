@@ -12,13 +12,13 @@
 
 **Blocked by:** 40
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] `/torneo`, `/torneo/agenda`, `/torneo/export` and `/torneo/diagnostico` redirect to `/torneos/`; `/api/torneo-diagnostico` is gone (404)
-- [ ] The home page and `/torneos` have no `/torneo` card, and the live federation tournament still shows from D1
-- [ ] No source file references the deleted modules; typecheck, tests and build pass
-- [ ] `sitemap` and the header have no `/torneo` entry
-- [ ] Checked on the Worker after merge: the redirects and the home page
+- [x] `/torneo`, `/torneo/agenda`, `/torneo/export` and `/torneo/diagnostico` redirect to `/torneos/`; `/api/torneo-diagnostico` is gone (404)
+- [x] The home page and `/torneos` have no `/torneo` card, and the live federation tournament still shows from D1
+- [x] No source file references the deleted modules; typecheck, tests and build pass
+- [x] `sitemap` and the header have no `/torneo` entry
+- [x] Checked on the Worker after merge: the redirects and the home page
 
 **Out of scope:**
 
@@ -30,3 +30,7 @@
 - **PRs** target `feat/d1`; the body starts with "## Why this way" then "## Scenarios covered". Vitest runs with `--exclude '.claude/**'`.
 
 ## Comments
+- 2026-12-21 (resolved, PR #76): deleted `/torneo`, its agenda, the PDF export (and `@react-pdf/renderer`), `/torneo/diagnostico`, `/api/torneo-diagnostico`, `tournament-diagnostics.ts`, `tournament-availability.ts`, `active-tournament-config.ts`, `createPlayerMatcher` and the `/torneo` cards. `src/pages/torneo/[...rest].ts` (on demand) answers 301 to `/torneos/` for every method; Astro `redirects` can't map a rest param to a fixed target.
+  - `TournamentViewHeader` has no federation default any more: `identity` is required on `TournamentAgenda` and, through a props union, on `ActiveTournament` when the header shows.
+  - Checked on the Worker after merge: `/torneo`, `/torneo/`, `/torneo/agenda/`, `/torneo/export/`, `/torneo/diagnostico/` and `/torneo/a/b?x=1` answer 301 to `/torneos/`; `/api/torneo-diagnostico` 404; `/`, `/torneos/` and `/eventos/nucleo-gye-2026/` 200.
+  - The home page lost its Sheets "Torneo activo" card; a D1 replacement is pending the owner's decision.
