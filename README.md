@@ -9,40 +9,97 @@ edited in the admin panel (see `.scratch/d1-migration/spec.md`).
 
 ```bash
 pnpm install
+pnpm db:migrate:local    # create the local D1 (under .wrangler/state)
+pnpm db:seed:local       # the four clubs
 pnpm dev
 ```
 
-Open `http://localhost:4321`. Before publishing code changes, run:
+Open `http://localhost:4321`. To use the admin, put
+`BETTER_AUTH_SECRET=<32+ random characters>` in `.dev.vars` (gitignored),
+create your account with
+`pnpm auth:admin -- --target local --email <you>` and sign in at
+`/ingresar` (see "Admin login"). A fresh local D1 has no players or
+tournaments; see "Players" to copy them from the preview database.
+
+Before publishing code changes, run:
 
 ```bash
 pnpm test
 pnpm build
 ```
 
-## How tournament data works
+## How a torneo or an evento is run
 
-| Tournament state | Source                                         | Purpose                       |
-| ---------------- | ---------------------------------------------- | ----------------------------- |
-| In progress      | D1 `tournaments` with `status = 'in_progress'` | Scores entered from the admin |
-| Finished         | D1 `tournaments` with `status = 'finished'`    | Historical record             |
+Everything is entered in the admin panel (`/admin`), which writes to D1.
+Nothing needs a redeploy: public pages read D1 on each request.
 
-Every federation tournament has its page at `/torneos/<slug>/`; `/torneos`
-lists the one in progress first. The old Sheets pages under `/torneo` (the
-active tournament, its agenda, the PDF export and the diagnostics) were
-removed in phase 6 of the D1 migration (issue 41), and every `/torneo` URL
-redirects (301) to `/torneos/`.
+- **Torneo** (federation tournament): `/admin/torneos`. Official
+  categories, counts for player stats and the annual tables, lights the
+  header live dot while in progress. Only one can be in progress at a time.
+- **Evento** (unofficial tournament): `/admin/eventos`. Its own categories,
+  each with its own scoring; does not count for stats and never lights the
+  live dot. Several can be in progress at once.
 
-The header's live dot reads D1: the browser asks
-`/api/torneo-en-juego.json` (at most once a minute per tab; a failed request
-keeps the last answer), and the dot turns on while a
-federation tournament in D1 is in progress (`in_progress`), linking to its
-`/torneos/<slug>/` page. Starting, finishing or sending a tournament back to
-draft in the admin turns it on or off with no redeploy.
+Steps, the same for both:
+
+1. **Create it** ("Crear un torneo" at `/admin/torneos/nuevo`, "Crear un
+   evento" at `/admin/eventos/nuevo`): name and host club (an evento also
+   gets its page address, `/eventos/<slug>`). It starts as a `draft`, which
+   is not public. An evento then gets its categories and their scoring;
+   a torneo has one scoring for the whole tournament.
+2. **Load the fixture:** pairs per category (and zone), then matches
+   ("Agregar partido") with stage, day and time. Players must already be in
+   the registry: only the admin creates them, in `/admin/jugadores`.
+3. **Assign operators** (admin only, the tournament's "Operadores"). An
+   operator account (`/admin/operadores`) sees only the torneos and eventos
+   assigned to it, while in `draft` or `in_progress`.
+4. **Start it** ("Empezar torneo" / "Empezar evento"): needs at least one
+   pair and one match, and locks the scoring. The tournament becomes public.
+5. **During play,** the admin or an operator loads results (tap a match
+   card) and may set a **delay** in minutes ("Los partidos vienen con ~20 min
+   de demora") and a short **notice**, both shown on the public page. Pairs
+   can no longer be edited by an operator.
+6. **Finish it** ("Terminar torneo" / "Terminar evento"): refused, with the
+   problems listed, unless every match has a result and every category has
+   a final. Clears delay and notice.
+7. **Corrections after the finish:** the admin can still correct the pairs,
+   matches and results of a finished torneo or evento through the same
+   screens; each save re-runs the finish checks. No new match can be added,
+   and a result can be changed but not cleared. The name, club, scoring and
+   operators are locked.
+
+| Status        | Public           | Who can edit                                               |
+| ------------- | ---------------- | ---------------------------------------------------------- |
+| `draft`       | No (404)         | Admin, assigned operators                                  |
+| `in_progress` | Yes, live        | Admin; assigned operators (matches and results, not pairs) |
+| `finished`    | Yes, the archive | Admin only (corrections, see step 7)                       |
+
+"Pasar a borrador" takes an `in_progress` tournament back to `draft` (it
+stops being public; results are kept). Changing the scoring in a draft
+deletes every loaded result, behind a warning. Start, finish, back to draft,
+scoring and operator assignment are admin only.
+
+Public pages:
+
+| Page                                          | What                                                    |
+| --------------------------------------------- | ------------------------------------------------------- |
+| `/torneos/`, `/torneos/<slug>/`               | Torneos, the one in progress first ("En curso")         |
+| `/eventos/`, `/eventos/<slug>/`, `.../agenda` | Eventos (the URLs printed on QR codes)                  |
+| `/api/torneos/<slug>.json`, `/api/eventos/…`  | The data the pages fetch; refreshed every 120 s in play |
+| `/jugadores/`, `/estadisticas/`               | Players and stats, from finished torneos only           |
+
+Old `/torneo` links (the pre-D1 pages) redirect (301) to `/torneos/`.
+
+The header's live dot is on while a torneo is `in_progress` in D1, and links
+to its `/torneos/<slug>/` page. The browser reads it from
+`/api/torneo-en-juego.json` at most once a minute per tab, and a failed
+request keeps the last answer.
 
 ### Scoring and standings
 
-- Matches are best of three sets.
-- Regular sets are played to 12 points; a deciding set is played to 7.
+- Scoring is set per torneo, and per category in an evento (for example one
+  set to 21). The federation default is best of three sets: regular sets to
+  12 points, a deciding set to 7.
 - Zone ranking order is: match difference, set difference, then total-point
   difference.
 - There is no head-to-head tiebreaker. If all three differences are equal, pairs
@@ -50,15 +107,39 @@ draft in the admin turns it on or off with no redeploy.
 - Qualification to playoffs is entered manually. The site calculates zone
   tables but does not invent seeding rules between zones.
 
-## Archive a finished tournament
+## D1 databases and migrations
 
-A finished tournament is a D1 `tournaments` row with `status = 'finished'`,
-with its pairs and matches. There are no archive files: the archive JSON, its
-registry, `pnpm freeze` and the one-time import of the first four
-tournaments were deleted once production held them (issue 17; they stay in
-git history). Until the admin can enter and finish a tournament in D1
-(phase 4), a Sheets tournament cannot be archived; none runs during the
-federation recess.
+| Database                  | Used by                                       | Wrangler config              |
+| ------------------------- | --------------------------------------------- | ---------------------------- |
+| local (`.wrangler/state`) | `pnpm dev`, `pnpm db:*:local`                 | `wrangler.jsonc` (`--local`) |
+| `paleta-mendoza-preview`  | Worker Previews (every non-production branch) | `wrangler.preview-db.jsonc`  |
+| `paleta-mendoza`          | The production Worker                         | `wrangler.jsonc`             |
+
+The schema lives in `src/db/schema.ts`; migrations are SQL files in
+`drizzle/`. To change the schema, edit `schema.ts`, run `pnpm db:generate`,
+review the generated SQL, and apply it with `pnpm db:migrate:local`.
+Migrations reach D1 only through `wrangler d1 migrations apply`; never use
+`drizzle-kit push`.
+
+**Remote databases: backup first.** Before applying a migration (or any
+hand correction) to `paleta-mendoza-preview` or `paleta-mendoza`, export
+the database and write down a Time Travel bookmark. The export blocks every
+other request while it runs, so run it off-peak and never on a match day:
+
+```sh
+mkdir -p .wrangler/backups
+npx wrangler d1 export paleta-mendoza --remote --output .wrangler/backups/backup-paleta-mendoza-$(date +%Y%m%d-%H%M).sql
+npx wrangler d1 time-travel info paleta-mendoza   # write down the bookmark
+npx wrangler d1 migrations list paleta-mendoza --remote
+npx wrangler d1 migrations apply paleta-mendoza --remote
+```
+
+For the preview database use `paleta-mendoza-preview` with
+`--config wrangler.preview-db.jsonc` (`pnpm db:migrate:preview` applies its
+migrations). Apply to preview first, then production, then merge the code
+that needs the migration. `wrangler d1 time-travel restore` can return a
+database to an earlier point (it restores the whole database). How far back
+depends on the Cloudflare plan: 7 days on Workers Free, 30 on Workers Paid.
 
 ## Publish changes
 
@@ -228,8 +309,10 @@ rules live in `src/domain/club-validation.ts` (pure, unit-tested) and the
 request handling in `src/server/admin/clubs.ts`. The logo is chosen from the
 files already in `public/images/clubs/`, listed in `src/data/club-logos.ts`:
 a new logo still needs a commit that adds the file and lists it. Public pages
-still read `src/data/clubs.ts`, so admin edits do not show on the public site
-yet. To try it locally: `pnpm db:migrate:local`, `pnpm db:seed:local`, then
+read club names and logos from D1 (tournament headers, player pages), so an
+admin edit shows on the next load. The one exception is the round club mark
+in a tournament header (`src/components/tournament/ClubMark.tsx`), which
+still reads its logo and alt text from `src/data/clubs.ts` by club id. To try it locally: `pnpm db:migrate:local`, `pnpm db:seed:local`, then
 create your admin with `pnpm auth:admin -- --target local --email <you>` and
 sign in at `/ingresar` (see "Admin login").
 
@@ -322,7 +405,8 @@ the only source of finished tournaments. The first four were imported once
 per database from the archive JSON (issue 14; the production import is
 recorded in `.scratch/d1-migration/issues/14-import-archived-tournaments.md`),
 and the JSON and the import were deleted afterwards (issue 17). A fresh
-local D1 has no tournaments; insert them with SQL, as the tests do. The
+local D1 has no tournaments; create one in `/admin/torneos` (see "How a
+torneo or an evento is run") or insert rows with SQL, as the tests do. The
 stages (Grupo 10, Repechaje 20, Cuartos de final 30, Semifinal 40, Final 50)
 are inserted by a migration (`drizzle/0006_seed_stages.sql`), like the
 categories; a new stage between two others is one `INSERT`. The database
@@ -347,12 +431,12 @@ store of the public pages against the in-memory reference
 **Archive validation.** There are no archive files to validate. Each rule
 moved where it now belongs:
 
-| Rule                                                   | Now                                                                                                                                   |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Official categories                                    | Foreign keys `pairs.category_id`, `matches.category_id` and `player_categories.category_id` to `categories`                           |
-| Every pair has two registered players                  | Foreign keys `pairs.player_1_id` and `player_2_id` to `players`, NOT NULL                                                             |
-| Every match scored, valid scores, a final per category | The finish checks (`src/domain/tournament-finish.ts`, pure); phase 4 runs them when the admin finishes or edits a finished tournament |
-| No one below their official category                   | A diagnostic (`src/server/public/archive-player-problems.ts`)                                                                         |
+| Rule                                                   | Now                                                                                                                     |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| Official categories                                    | Foreign keys `pairs.category_id`, `matches.category_id` and `player_categories.category_id` to `categories`             |
+| Every pair has two registered players                  | Foreign keys `pairs.player_1_id` and `player_2_id` to `players`, NOT NULL                                               |
+| Every match scored, valid scores, a final per category | The finish checks (`src/domain/tournament-finish.ts`, pure), run when the admin finishes or edits a finished tournament |
+| No one below their official category                   | A diagnostic (`src/server/public/archive-player-problems.ts`)                                                           |
 
 No constraint can express the last rule: it depends on the player's category
 history on the tournament date (its first match date). It runs against D1 on
@@ -398,8 +482,8 @@ browser, with a retry on failure. The endpoint's error bodies are stable
 machine codes: 404 `{"error":"not-found"}`, which the island shows as a
 tournament no longer available, and 500 `{"error":"unavailable"}`.
 This keeps the Worker under the Free plan's CPU limit (issue 15). The list
-and its sitemap read only summaries (`summaries`). An unknown slug, a draft
-and a tournament in progress answer 404 (JSON for the endpoint). The page of the
+and its sitemap read only summaries (`summaries`). An unknown slug and a draft
+answer 404 (JSON for the endpoint); `finished` and `in_progress` are public. The page of the
 tournament in progress refreshes its data every 120 seconds while the tab is
 visible (none while hidden, once on return when stale), one at a time, and
 stops after 30 minutes with no interaction until the next one. A failed
@@ -407,12 +491,6 @@ refresh keeps the data on screen (after two in a row the page says so, with
 the time of the data shown), and a 404 (back to draft) stops it. Caching, the
 trailing-slash 301 and the error page work as for the player pages;
 `robots.txt` lists `/sitemap-torneos.xml`.
-
-**Never combine the bypass with `astro dev --host`** (or any other way of
-exposing the dev server on the network). The loopback check reads the
-hostname from the request's `Host` header, which anyone who can reach the dev
-server can set to `localhost`, so they would be signed in as the bypass
-email.
 
 ## Styling
 
@@ -431,14 +509,22 @@ behind club logos.
 
 ## Useful commands
 
-| Command             | Purpose                                   |
-| ------------------- | ----------------------------------------- |
-| `pnpm dev`          | Start the local development server        |
-| `pnpm test`         | Run tournament logic tests                |
-| `pnpm build`        | Type-check and build the production site  |
-| `pnpm preview`      | Preview the latest local production build |
-| `pnpm format:check` | Check formatting                          |
-| `pnpm lint`         | Run linting                               |
+| Command                   | Purpose                                             |
+| ------------------------- | --------------------------------------------------- |
+| `pnpm dev`                | Start the local development server                  |
+| `pnpm test`               | Run the tests                                       |
+| `pnpm build`              | Type-check and build the production site            |
+| `pnpm preview`            | Preview the latest local production build           |
+| `pnpm format:check`       | Check formatting                                    |
+| `pnpm lint`               | Run linting                                         |
+| `pnpm db:generate`        | Generate a migration from `src/db/schema.ts`        |
+| `pnpm db:migrate:local`   | Apply migrations to the local D1                    |
+| `pnpm db:migrate:preview` | Apply migrations to `paleta-mendoza-preview`        |
+| `pnpm db:seed:sql`        | Build the clubs seed SQL from `src/data/clubs.ts`   |
+| `pnpm db:seed:local`      | Load the clubs into the local D1                    |
+| `pnpm db:seed:preview`    | Load the clubs into `paleta-mendoza-preview`        |
+| `pnpm auth:schema`        | Generate the Better Auth tables (see "Auth schema") |
+| `pnpm auth:admin`         | Create or recover the admin account                 |
 
 ## Main project locations
 
@@ -448,18 +534,19 @@ behind club logos.
 | `src/data/`                                      | Match resolution, standings, and repositories         |
 | `src/data/repositories/d1.ts`                    | D1 repositories: players, clubs, finished tournaments |
 | `src/data/blog/`                                 | News and champion posts in Markdown                   |
-| `.env.example`                                   | Required active-tournament environment variables      |
+| `src/pages/admin/`, `src/server/admin/`          | Admin panel pages and their request handling          |
+| `src/db/schema.ts`, `drizzle/`                   | D1 schema and migrations                              |
 
 ## Before a tournament starts
 
-- [ ] Copy the tournament spreadsheet template.
-- [ ] Add categories, zones, pairs, and the initial fixture.
-- [ ] Check the live site on a phone.
+- [ ] Every player is in `/admin/jugadores` with the right category.
+- [ ] Create the torneo or evento, load its pairs and matches, and assign
+      its operators.
+- [ ] Start it ("Empezar torneo" / "Empezar evento") and check its public page on a phone.
 - [ ] Publish any registration or tournament announcement post.
 
 ## After a tournament ends
 
-- [ ] Confirm every match has a final score in the Sheet.
-- [ ] Finish the tournament in D1 (phase 4; until then it cannot be archived).
-- [ ] Verify the tournament page on `/torneos`.
-- [ ] Create the next active tournament spreadsheet.
+- [ ] Every match has a result; finish it ("Terminar torneo" / "Terminar evento").
+- [ ] Verify its page on `/torneos/` or `/eventos/`.
+- [ ] Publish the champions post.
