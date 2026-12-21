@@ -13,14 +13,14 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Filtering by a category lists only players whose category in effect today is that one
-- [ ] "Sin cargar" lists only players with no category row (or no position row), and a player whose position was set in an earlier year is not listed
-- [ ] Category, position and name combine; clearing them shows everyone again
-- [ ] The category options come from D1 in `sort_order`
-- [ ] The empty message shows when nothing matches
-- [ ] Selects are labeled, at least 44px tall, usable on a phone
+- [x] Filtering by a category lists only players whose category in effect today is that one
+- [x] "Sin cargar" lists only players with no category row (or no position row), and a player whose position was set in an earlier year is not listed
+- [x] Category, position and name combine; clearing them shows everyone again
+- [x] The category options come from D1 in `sort_order`
+- [x] The empty message shows when nothing matches
+- [x] Selects are labeled, at least 44px tall, usable on a phone
 - [ ] Checked by the owner on the Worker Preview on a phone
 
 **Out of scope:**
@@ -35,3 +35,6 @@
 - **PRs** target `feat/d1`; the body starts with "## Why this way" then "## Scenarios covered". Vitest runs with `--exclude '.claude/**'`.
 
 ## Comments
+- 2026-12-21 (resolved, PR #75): Categoría and Posición selects on `/admin/jugadores`, combined with the name search in the browser (`setUpPlayerFilter` in `src/components/admin/players/player-filter.ts`, tested with jsdom; pure `filterPlayerList` in `src/domain/player-search.ts`).
+  - The category filter is keyed by category id (`categorySlug(categoryOn(...))`); "Sin cargar" means no row at all. Positions are one more SELECT in the list's batch; the categories read degrades to an empty filter if it fails.
+  - Pending: the owner's check on a phone.
