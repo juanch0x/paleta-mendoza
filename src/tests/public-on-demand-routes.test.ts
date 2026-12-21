@@ -77,12 +77,6 @@ describe("public routes that read D1", () => {
     expect(files.filter(file => file.startsWith("data/torneos"))).toEqual([]);
   });
 
-  it("the diagnostics page renders on demand from D1 and is never cached", async () => {
-    const page = await source("../pages/torneo/diagnostico.astro");
-    expect(page).toContain("export const prerender = false;");
-    expect(page).toContain('"Cache-Control", "no-store"');
-  });
-
   it("caches public responses for one minute", () => {
     expect(PUBLIC_CACHE_CONTROL).toBe("public, max-age=60");
   });

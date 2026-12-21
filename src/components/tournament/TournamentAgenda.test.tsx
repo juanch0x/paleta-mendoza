@@ -164,26 +164,4 @@ describe("TournamentAgenda", () => {
     expect(html).toContain("Error de carga");
     expect(html).toContain("21-x");
   });
-
-  it("keeps the federation header and links when identity is omitted", () => {
-    const source = {
-      parejasUrl: "https://example.test/federation/parejas.csv",
-      partidosUrl: "https://example.test/federation/partidos.csv",
-    };
-    cacheActiveTournament(
-      source,
-      sampleTournament(todayInMendoza()),
-      new Date("2026-12-04T18:00:00-03:00")
-    );
-
-    const html = renderToStaticMarkup(
-      <TournamentAgenda
-        parejasUrl={source.parejasUrl}
-        partidosUrl={source.partidosUrl}
-      />
-    );
-
-    expect(html).toContain('href="/torneo/"');
-    expect(html).toContain("Federación de Paleta de Mendoza");
-  });
 });

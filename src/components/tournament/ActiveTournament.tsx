@@ -30,17 +30,22 @@ type Props = {
   scoringRule?: ScoringRule;
   /** Display order of categories; defaults to order of appearance. */
   categoryOrder?: readonly string[];
-  /** Header identity and links; defaults to the federation tournament. */
-  identity?: TournamentViewIdentity;
   initialTournament?: ActiveTournament;
   /**
    * The delay and notice of a D1 tournament in progress, shown under the
    * header (an evento page, issue 34).
    */
   live?: LiveStatus;
-  showHeader?: boolean;
   showSearch?: boolean;
-};
+} & (
+  | {
+      /** The header shows by default, and then needs its identity. */
+      showHeader?: true;
+      /** Header identity and links. */
+      identity: TournamentViewIdentity;
+    }
+  | { showHeader: false; identity?: undefined }
+);
 
 type TournamentState =
   | { status: "missing-source" }
@@ -391,12 +396,14 @@ export default function ActiveTournament({
   statusUrl,
   scoringRule = FEDERATION_SCORING_RULE,
   categoryOrder,
-  identity,
   initialTournament,
   live,
-  showHeader = true,
   showSearch = true,
+  ...header
 }: Props) {
+  // `header` keeps the props union, so a shown header has its identity.
+  const headerIdentity =
+    header.showHeader === false ? undefined : header.identity;
   const [searchQuery, setSearchQuery] = useState("");
   const [tournamentStatus, setTournamentStatus] = useState<TournamentStatus>();
   const [state, setState] = useState<TournamentState>(() => {
@@ -534,10 +541,8 @@ export default function ActiveTournament({
 
   return (
     <>
-      {showHeader && (
-        <>
-          <TournamentViewHeader activeView="general" identity={identity} />
-        </>
+      {headerIdentity && (
+        <TournamentViewHeader activeView="general" identity={headerIdentity} />
       )}
 
       <TournamentStatusNotice status={visibleTournamentStatus} live={live} />

@@ -2,8 +2,7 @@
 
 Tournament fixtures, standings, playoffs, and news for Federación de Paleta de Mendoza.
 
-The current tournament is read from a Google Sheet. Finished tournaments, the
-player registry and the clubs live in Cloudflare D1; players and clubs are
+Tournaments, the player registry and the clubs live in Cloudflare D1 and are
 edited in the admin panel (see `.scratch/d1-migration/spec.md`).
 
 ## Quick path: run the site locally
@@ -22,75 +21,29 @@ pnpm build
 
 ## How tournament data works
 
-| Tournament state | Source                                      | Purpose                                     |
-| ---------------- | ------------------------------------------- | ------------------------------------------- |
-| Active           | Google Sheets CSV URLs                      | Editable from a phone during the tournament |
-| Finished         | D1 `tournaments` with `status = 'finished'` | Historical record                           |
+| Tournament state | Source                                         | Purpose                       |
+| ---------------- | ---------------------------------------------- | ----------------------------- |
+| In progress      | D1 `tournaments` with `status = 'in_progress'` | Scores entered from the admin |
+| Finished         | D1 `tournaments` with `status = 'finished'`    | Historical record             |
 
-Only one tournament should be active at a time.
+Every federation tournament has its page at `/torneos/<slug>/`; `/torneos`
+lists the one in progress first. The old Sheets pages under `/torneo` (the
+active tournament, its agenda, the PDF export and the diagnostics) were
+removed in phase 6 of the D1 migration (issue 41), and every `/torneo` URL
+redirects (301) to `/torneos/`.
 
-### Configure the active tournament
-
-1. Create a new tournament spreadsheet by copying the base template.
-2. In Google Sheets, set sharing to **Anyone with the link — Viewer**.
-3. Copy the two required CSV endpoints, one for the `parejas` sheet and one for `partidos`. Optionally, publish an `estado` sheet for live operational notices.
-   The expected URL format is:
-
-   ```text
-   https://docs.google.com/spreadsheets/d/<SPREADSHEET_ID>/gviz/tq?tqx=out:csv&sheet=parejas
-   https://docs.google.com/spreadsheets/d/<SPREADSHEET_ID>/gviz/tq?tqx=out:csv&sheet=partidos
-   https://docs.google.com/spreadsheets/d/<SPREADSHEET_ID>/gviz/tq?tqx=out:csv&sheet=estado
-   ```
-
-4. Put them in `.env`. The tournament remains hidden until `PUBLIC_TOURNAMENT_ACTIVE` is explicitly `true`:
-
-   ```dotenv
-   PUBLIC_ACTIVE_TOURNAMENT_PAREJAS_CSV_URL="https://docs.google.com/...&sheet=parejas"
-   PUBLIC_ACTIVE_TOURNAMENT_PARTIDOS_CSV_URL="https://docs.google.com/...&sheet=partidos"
-   PUBLIC_ACTIVE_TOURNAMENT_STATUS_CSV_URL="https://docs.google.com/...&sheet=estado"
-   PUBLIC_TOURNAMENT_ACTIVE="true"
-   ```
-
-5. Keep `.env` for local development only. Configure the same variables in
-   Cloudflare Pages under **Settings → Environment variables**, then trigger a new
-   deployment. The CSV URLs are public read-only URLs, but the local `.env` file is
-   still not committed.
-
-Set `PUBLIC_TOURNAMENT_ACTIVE="false"` between editions. The site then keeps
-the historical tournaments available, hides the Sheets active-tournament cards
-on the home page and `/torneos`, and redirects the active-only `/torneo`,
-agenda, export, and diagnostics routes to `/torneos/`.
-
-The variable only drives these Sheets pages and cards, until they go in phase 6
-of the D1 migration. The header's live dot no longer reads it: the browser asks
+The header's live dot reads D1: the browser asks
 `/api/torneo-en-juego.json` (at most once a minute per tab; a failed request
 keeps the last answer), and the dot turns on while a
 federation tournament in D1 is in progress (`in_progress`), linking to its
 `/torneos/<slug>/` page. Starting, finishing or sending a tournament back to
 draft in the admin turns it on or off with no redeploy.
 
-### Configure tournament diagnostics
+The Sheet format below is still read by the evento import
+(`pnpm db:eventos:*`) until the Sheets code goes (issue 42).
 
-The `/torneo/diagnostico` route reads the same Sheet through the Google Sheets API
-to report physical coordinates such as `partidos!M354`. It requires these
-server-side variables locally and in Cloudflare Pages; never prefix them with
-`PUBLIC_`:
-
-```dotenv
-GOOGLE_SHEETS_API_KEY="..."
-GOOGLE_SHEETS_SPREADSHEET_ID="..."
-TOURNAMENT_DIAGNOSTICS_TOKEN="..."
-```
-
-- `GOOGLE_SHEETS_SPREADSHEET_ID` is the identifier between `/d/` and `/edit` in
-  the Google Sheets URL. It is required; the application does not embed a fallback
-  Sheet ID.
-- In Cloudflare, configure all three as encrypted secrets for Preview and
-  Production. The route returns a safe configuration error if the spreadsheet ID
-  or API key is missing, and remains hidden (`404`) without the diagnostics token.
-
-> The public Sheet is the operational panel. Do not put formulas or standings logic
-> in it: it contains raw data only, and TypeScript calculates the tournament.
+> The Sheet holds raw data only. Do not put formulas or standings logic in it:
+> TypeScript calculates the tournament.
 
 #### Optional `estado` sheet
 
@@ -437,16 +390,14 @@ moved where it now belongs:
 | No one below their official category                   | A diagnostic (`src/server/public/archive-player-problems.ts`)                                                                         |
 
 No constraint can express the last rule: it depends on the player's category
-history on the tournament date (its first match date). It runs against D1 in
-two places: the players admin list (`/admin/jugadores`) shows a banner naming
-each tournament and its problems, always, including between tournaments; and
-`/torneo/diagnostico` lists them while a tournament is active (it redirects
-to `/torneos/` otherwise). Until a problem is fixed, the annual tables
-silently skip that player.
+history on the tournament date (its first match date). It runs against D1 on
+the players admin list (`/admin/jugadores`), which shows a banner naming each
+tournament and its problems, always, including between tournaments. Until a
+problem is fixed, the annual tables silently skip that player.
 
 **Public player pages (on demand from D1).** `/jugadores`, every profile
 (`/jugadores/<slug>[/<periodo>]`), `/estadisticas[/<categoria>[/<periodo>]]`,
-`/jugadores/registro.json`, `/torneo/diagnostico` and
+`/jugadores/registro.json` and
 `/sitemap-jugadores.xml` render on demand in the Worker and read players,
 categories and the finished tournaments from D1 (`src/server/public/`), with
 no per-isolate memo, so a correction to a finished tournament shows without a
@@ -510,8 +461,8 @@ palette colors such as `text-red-700` or `dark:text-red-300`: every token
 already has a light and a dark value. A new color goes into `global.css` as a
 token, with both values and WCAG AA contrast for text.
 
-The exceptions are places that cannot read CSS variables: the react-pdf export
-(`TournamentExportPdf.tsx`), the OG image templates, the inline styles of the
+The exceptions are places that cannot read CSS variables: the OG image
+templates, the inline styles of the
 admin refusal pages (`src/server/access/responses.ts`), and the white plate
 behind club logos.
 

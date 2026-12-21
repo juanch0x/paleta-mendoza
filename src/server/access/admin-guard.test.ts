@@ -32,7 +32,6 @@ describe("adminRouteKind", () => {
     "/",
     "/administrador",
     "/torneos/admin",
-    "/api/torneo-diagnostico",
     "/api/torneos/clausura-regatas-2026.json",
     "/api/torneos/[slug].json",
   ])("leaves %s public", path => {
