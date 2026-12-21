@@ -53,22 +53,26 @@ Steps, the same for both:
 3. **Assign operators** (admin only, the tournament's "Operadores"). An
    operator account (`/admin/operadores`) sees only the torneos and eventos
    assigned to it, while in `draft` or `in_progress`.
-4. **Start it** ("Empezar"): needs at least one pair and one match, and
-   locks the scoring. The tournament becomes public.
+4. **Start it** ("Empezar torneo" / "Empezar evento"): needs at least one
+   pair and one match, and locks the scoring. The tournament becomes public.
 5. **During play,** the admin or an operator loads results (tap a match
    card) and may set a **delay** in minutes ("Los partidos vienen con ~20 min
    de demora") and a short **notice**, both shown on the public page. Pairs
    can no longer be edited by an operator.
-6. **Finish it** ("Terminar"): refused, with the problems listed, unless every
-   match has a result and every category has a final. Clears delay and
-   notice. A finished tournament is still corrected by the admin through the
-   same screens; each save re-runs the finish checks.
+6. **Finish it** ("Terminar torneo" / "Terminar evento"): refused, with the
+   problems listed, unless every match has a result and every category has
+   a final. Clears delay and notice.
+7. **Corrections after the finish:** the admin can still correct the pairs,
+   matches and results of a finished torneo or evento through the same
+   screens; each save re-runs the finish checks. No new match can be added,
+   and a result can be changed but not cleared. The name, club, scoring and
+   operators are locked.
 
-| Status        | Public           | Who can edit                         |
-| ------------- | ---------------- | ------------------------------------ |
-| `draft`       | No (404)         | Admin, assigned operators            |
-| `in_progress` | Yes, live        | Admin, assigned operators (no pairs) |
-| `finished`    | Yes, the archive | Admin only                           |
+| Status        | Public           | Who can edit                                               |
+| ------------- | ---------------- | ---------------------------------------------------------- |
+| `draft`       | No (404)         | Admin, assigned operators                                  |
+| `in_progress` | Yes, live        | Admin; assigned operators (matches and results, not pairs) |
+| `finished`    | Yes, the archive | Admin only (corrections, see step 7)                       |
 
 "Pasar a borrador" takes an `in_progress` tournament back to `draft` (it
 stops being public; results are kept). Changing the scoring in a draft
@@ -86,11 +90,10 @@ Public pages:
 
 Old `/torneo` links (the pre-D1 pages) redirect (301) to `/torneos/`.
 
-The header's live dot reads D1: the browser asks
-`/api/torneo-en-juego.json` (at most once a minute per tab; a failed request
-keeps the last answer), and the dot turns on while a
-federation tournament in D1 is in progress (`in_progress`), linking to its
-`/torneos/<slug>/` page.
+The header's live dot is on while a torneo is `in_progress` in D1, and links
+to its `/torneos/<slug>/` page. The browser reads it from
+`/api/torneo-en-juego.json` at most once a minute per tab, and a failed
+request keeps the last answer.
 
 ### Scoring and standings
 
@@ -135,7 +138,8 @@ For the preview database use `paleta-mendoza-preview` with
 `--config wrangler.preview-db.jsonc` (`pnpm db:migrate:preview` applies its
 migrations). Apply to preview first, then production, then merge the code
 that needs the migration. `wrangler d1 time-travel restore` can return a
-database to a point within the last 7 days (it restores the whole database).
+database to an earlier point (it restores the whole database). How far back
+depends on the Cloudflare plan: 7 days on Workers Free, 30 on Workers Paid.
 
 ## Publish changes
 
@@ -305,8 +309,10 @@ rules live in `src/domain/club-validation.ts` (pure, unit-tested) and the
 request handling in `src/server/admin/clubs.ts`. The logo is chosen from the
 files already in `public/images/clubs/`, listed in `src/data/club-logos.ts`:
 a new logo still needs a commit that adds the file and lists it. Public pages
-still read `src/data/clubs.ts`, so admin edits do not show on the public site
-yet. To try it locally: `pnpm db:migrate:local`, `pnpm db:seed:local`, then
+read club names and logos from D1 (tournament headers, player pages), so an
+admin edit shows on the next load. The one exception is the round club mark
+in a tournament header (`src/components/tournament/ClubMark.tsx`), which
+still reads its logo and alt text from `src/data/clubs.ts` by club id. To try it locally: `pnpm db:migrate:local`, `pnpm db:seed:local`, then
 create your admin with `pnpm auth:admin -- --target local --email <you>` and
 sign in at `/ingresar` (see "Admin login").
 
@@ -503,19 +509,22 @@ behind club logos.
 
 ## Useful commands
 
-| Command                   | Purpose                                      |
-| ------------------------- | -------------------------------------------- |
-| `pnpm dev`                | Start the local development server           |
-| `pnpm test`               | Run the tests                                |
-| `pnpm build`              | Type-check and build the production site     |
-| `pnpm preview`            | Preview the latest local production build    |
-| `pnpm format:check`       | Check formatting                             |
-| `pnpm lint`               | Run linting                                  |
-| `pnpm db:generate`        | Generate a migration from `src/db/schema.ts` |
-| `pnpm db:migrate:local`   | Apply migrations to the local D1             |
-| `pnpm db:migrate:preview` | Apply migrations to `paleta-mendoza-preview` |
-| `pnpm db:seed:local`      | Load the clubs into the local D1             |
-| `pnpm auth:admin`         | Create or recover the admin account          |
+| Command                   | Purpose                                             |
+| ------------------------- | --------------------------------------------------- |
+| `pnpm dev`                | Start the local development server                  |
+| `pnpm test`               | Run the tests                                       |
+| `pnpm build`              | Type-check and build the production site            |
+| `pnpm preview`            | Preview the latest local production build           |
+| `pnpm format:check`       | Check formatting                                    |
+| `pnpm lint`               | Run linting                                         |
+| `pnpm db:generate`        | Generate a migration from `src/db/schema.ts`        |
+| `pnpm db:migrate:local`   | Apply migrations to the local D1                    |
+| `pnpm db:migrate:preview` | Apply migrations to `paleta-mendoza-preview`        |
+| `pnpm db:seed:sql`        | Build the clubs seed SQL from `src/data/clubs.ts`   |
+| `pnpm db:seed:local`      | Load the clubs into the local D1                    |
+| `pnpm db:seed:preview`    | Load the clubs into `paleta-mendoza-preview`        |
+| `pnpm auth:schema`        | Generate the Better Auth tables (see "Auth schema") |
+| `pnpm auth:admin`         | Create or recover the admin account                 |
 
 ## Main project locations
 
@@ -533,11 +542,11 @@ behind club logos.
 - [ ] Every player is in `/admin/jugadores` with the right category.
 - [ ] Create the torneo or evento, load its pairs and matches, and assign
       its operators.
-- [ ] Start it ("Empezar") and check its public page on a phone.
+- [ ] Start it ("Empezar torneo" / "Empezar evento") and check its public page on a phone.
 - [ ] Publish any registration or tournament announcement post.
 
 ## After a tournament ends
 
-- [ ] Every match has a result; finish it ("Terminar").
+- [ ] Every match has a result; finish it ("Terminar torneo" / "Terminar evento").
 - [ ] Verify its page on `/torneos/` or `/eventos/`.
 - [ ] Publish the champions post.
