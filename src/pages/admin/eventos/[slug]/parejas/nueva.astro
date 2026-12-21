@@ -1,0 +1,126 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import PairForm from "@/components/admin/tournaments/PairForm.astro";
+import {
+  newPairPage,
+  newPairPath,
+  tournamentCategoryPath,
+} from "@/server/admin/tournament-pairs";
+import { eventoPlayRoute } from "@/server/admin/evento-route";
+import { tournamentPath } from "@/server/admin/tournaments";
+import { EVENTOS_PATH, EVENTO_FAILURES } from "@/server/admin/eventos";
+
+// "Agregar pareja": first the category (one link each, since the player
+// selector depends on it), then the pair form. Rendered on demand behind
+// src/middleware.ts (session, role, and the same-origin rule for POST). The
+// handler asks the permission helper first (the admin, and an assigned
+// operator in a draft; only the admin in a finished tournament, issue 30,
+// each save checked again). Only POST writes, then goes back to the
+// tournament's screen.
+// A copy of the federation page of the same path under /admin/torneos
+// (issue 37): the same handler and components, run by `eventoPlayRoute`
+// over the evento's tables, with its links and words for an evento.
+// Copied rather than shared because the federation page's markup is
+// pinned by its own tests. Admin only until issue 38.
+export const prerender = false;
+
+const slug = Astro.params.slug ?? "";
+// The evento's pages: every link stays under /admin/eventos.
+const at = { slug, kind: "evento" } as const;
+const outcome = await eventoPlayRoute(Astro, newPairPage);
+if (outcome.response) return outcome.response;
+const result = outcome.result;
+Astro.response.status = result.kind === "not-found" ? 404 : result.status;
+
+const view = result.kind === "render" ? result.view : undefined;
+const back =
+  view && "step" in view && view.step === "form"
+    ? tournamentCategoryPath(at, view.categoryId)
+    : view && "tournament" in view
+      ? tournamentPath(at)
+      : EVENTOS_PATH;
+---
+
+<AdminLayout
+  title={result.kind === "not-found"
+    ? "No encontramos ese evento"
+    : "Agregar pareja"}
+  backHref={back}
+  backLabel={view && "step" in view && view.step === "form"
+    ? view.categoryName
+    : back === EVENTOS_PATH
+      ? "Eventos"
+      : "Volver al evento"}
+>
+  {
+    !view ? (
+      <p class="mt-6">
+        No encontramos ese evento. Volvé a la lista y elegilo desde ahí.
+      </p>
+    ) : !("tournament" in view) ? (
+      <Alert
+        tone="danger"
+        id="load-failure"
+        title="No se pudo cargar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{EVENTO_FAILURES.load}</p>
+        <Button href={newPairPath(at)} class="mt-3">
+          Volver a intentar
+        </Button>
+      </Alert>
+    ) : "refused" in view ? (
+      <Alert
+        tone="warning"
+        id="refused"
+        title="No se pueden agregar parejas"
+        autofocus
+        class="mt-6"
+      >
+        <p>{view.refused}</p>
+        <Button href={tournamentPath(at)} class="mt-3">
+          Volver al evento
+        </Button>
+      </Alert>
+    ) : view.step === "choose-category" ? (
+      <>
+        <p class="mt-4 break-words">Evento: {view.tournament.name}</p>
+        {view.error && (
+          <Alert
+            tone="danger"
+            id="category-error"
+            title={view.error}
+            autofocus
+            class="mt-6"
+          />
+        )}
+        <h2 class="mt-6 text-xl font-semibold">¿En qué categoría?</h2>
+        <ul class="border-border divide-border mt-3 divide-y-2 rounded-lg border-2">
+          {view.categories.map(category => (
+            <li>
+              <a
+                href={category.href}
+                class="hover:bg-muted flex min-h-12 items-center justify-between gap-3 px-4 py-3 text-xl font-semibold no-underline"
+              >
+                <span>{category.name}</span>
+                <span class="text-foreground/75 text-base font-normal">
+                  {category.count === 1
+                    ? "1 pareja"
+                    : `${category.count} parejas`}
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </>
+    ) : (
+      <>
+        <p class="mt-4 break-words">Evento: {view.tournament.name}</p>
+        <PairForm view={view} />
+      </>
+    )
+  }
+</AdminLayout>

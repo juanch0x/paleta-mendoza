@@ -1,4 +1,5 @@
 ---
+import type { TournamentKind } from "@/domain/tournament-kind";
 import { DEFAULT_SCORING, MAX_BEST_OF } from "@/domain/tournament-scoring";
 import type { TournamentFieldError } from "@/domain/tournament-validation";
 import { targetFieldName } from "@/server/admin/tournaments";
@@ -16,13 +17,32 @@ import { targetFieldName } from "@/server/admin/tournaments";
 // gets the federation default for its set (12, 12, 7). The server renders
 // all five fields: hiding them on the server would leave a user without
 // JavaScript unable to fill a set after raising "Mejor de".
+//
+// The same fields serve an evento category's scoring (issue 36, `kind`
+// "evento"): only the hints and the defaults differ. An evento has no
+// federation rule to quote, and a set shown again gets 21.
 
 export interface Props {
   values: { bestOf: string; targets: readonly string[] };
   errors: readonly TournamentFieldError[];
+  kind?: TournamentKind;
 }
 
-const { values, errors } = Astro.props;
+const { values, errors, kind = "federation" } = Astro.props;
+const COPY = {
+  federation: {
+    bestOf: "A cuántos sets se juega cada partido. La federación juega a 3.",
+    targets:
+      "Los tantos que hay que hacer para ganar cada set. La federación juega 12, 12 y 7.",
+    defaults: DEFAULT_SCORING.targets,
+  },
+  evento: {
+    bestOf: "A cuántos sets se juega cada partido de esta categoría.",
+    targets:
+      "Los tantos que hay que hacer para ganar cada set. Por ejemplo, 21.",
+    defaults: Array.from({ length: MAX_BEST_OF }, () => 21),
+  },
+}[kind];
 const bestOfError = errors.find(error => error.field === "bestOf")?.message;
 const targetErrors = errors
   .filter(error => error.field === "targets")
@@ -35,7 +55,7 @@ const bestOfOptions = Array.from({ length: MAX_BEST_OF }, (_, i) => i + 1);
     Mejor de
   </label>
   <p id="field-bestOf-hint" class="text-foreground/75 mt-1 text-base">
-    A cuántos sets se juega cada partido. La federación juega a 3.
+    {COPY.bestOf}
   </p>
   {
     bestOfError && (
@@ -89,8 +109,7 @@ const bestOfOptions = Array.from({ length: MAX_BEST_OF }, (_, i) => i + 1);
 >
   <legend class="text-lg font-semibold">Tantos de cada set</legend>
   <p id="field-targets-hint" class="text-foreground/75 mt-1 text-base">
-    Los tantos que hay que hacer para ganar cada set. La federación juega 12, 12
-    y 7.
+    {COPY.targets}
     <noscript>Completá uno por set y dejá vacíos los que sobran.</noscript>
   </p>
   {
@@ -134,10 +153,7 @@ const bestOfOptions = Array.from({ length: MAX_BEST_OF }, (_, i) => i + 1);
   </div>
 </fieldset>
 
-<script
-  is:inline
-  define:vars={{ max: MAX_BEST_OF, defaults: DEFAULT_SCORING.targets }}
->
+<script is:inline define:vars={{ max: MAX_BEST_OF, defaults: COPY.defaults }}>
   (function () {
     const select = document.getElementById("field-bestOf");
     const fieldset = document.getElementById("field-targets");

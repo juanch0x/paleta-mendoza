@@ -2,17 +2,18 @@
 import AdminLayout from "@/components/admin/AdminLayout.astro";
 import Alert from "@/components/admin/Alert.astro";
 import Button from "@/components/admin/Button.astro";
+import { forKind, type TournamentKind } from "@/domain/tournament-kind";
 import {
   LIFECYCLE_MESSAGES,
-  LIFECYCLE_TEXTS,
   lifecyclePath,
+  lifecycleTexts,
   type LifecycleView,
   type Transition,
 } from "@/server/admin/tournament-lifecycle";
 import type { PageResult } from "@/server/admin/tournaments";
 import {
+  KIND_ADMIN_PATHS,
   TOURNAMENT_FAILURES,
-  TOURNAMENTS_PATH,
   tournamentPath,
 } from "@/server/admin/tournaments";
 
@@ -21,6 +22,8 @@ import {
 // only button confirms it; nothing is written until that POST. When the
 // change does not apply now, the page says why instead (the finish
 // problems one per line, each with a link to fix it) and offers no button.
+// Shared by both kinds (issue 39): `kind` words it "evento" and keeps its
+// links in Eventos.
 
 export interface Props {
   result: Exclude<
@@ -29,25 +32,32 @@ export interface Props {
   >;
   transition: Transition;
   slug: string;
+  kind?: TournamentKind;
 }
 
-const { result, transition, slug } = Astro.props;
-const texts = LIFECYCLE_TEXTS[transition];
+const { result, transition, slug, kind = "federation" } = Astro.props;
+const texts = lifecycleTexts(kind)[transition];
 const view = result.kind === "render" ? result.view : undefined;
-const back = view && "tournament" in view ? tournamentPath(slug) : undefined;
+const at = { slug, kind };
+const listPath = KIND_ADMIN_PATHS[kind];
+const words = (text: string) => forKind(text, kind);
+const noun = words("Torneo");
+const back = view && "tournament" in view ? tournamentPath(at) : undefined;
 ---
 
 <AdminLayout
   title={result.kind === "not-found"
-    ? "No encontramos ese torneo"
+    ? words("No encontramos ese torneo")
     : texts.label}
-  backHref={back ?? TOURNAMENTS_PATH}
-  backLabel={back ? "Volver al torneo" : "Torneos"}
+  backHref={back ?? listPath}
+  backLabel={back ? words("Volver al torneo") : words("Torneos")}
 >
   {
     !view ? (
       <p class="mt-6">
-        No encontramos ese torneo. Volvé a la lista y elegilo desde ahí.
+        {words(
+          "No encontramos ese torneo. Volvé a la lista y elegilo desde ahí."
+        )}
       </p>
     ) : !("tournament" in view) ? (
       <Alert
@@ -57,14 +67,16 @@ const back = view && "tournament" in view ? tournamentPath(slug) : undefined;
         autofocus
         class="mt-6"
       >
-        <p>{TOURNAMENT_FAILURES.load}</p>
-        <Button href={lifecyclePath(slug, transition)} class="mt-3">
+        <p>{words(TOURNAMENT_FAILURES.load)}</p>
+        <Button href={lifecyclePath(at, transition)} class="mt-3">
           Volver a intentar
         </Button>
       </Alert>
     ) : view.step === "refused" ? (
       <>
-        <p class="mt-4 break-words">Torneo: {view.tournament.name}</p>
+        <p class="mt-4 break-words">
+          {noun}: {view.tournament.name}
+        </p>
         <Alert
           tone="warning"
           id="refused"
@@ -89,13 +101,15 @@ const back = view && "tournament" in view ? tournamentPath(slug) : undefined;
             </ul>
           )}
         </Alert>
-        <Button href={tournamentPath(slug)} variant="secondary" class="mt-6">
-          Volver al torneo
+        <Button href={tournamentPath(at)} variant="secondary" class="mt-6">
+          {words("Volver al torneo")}
         </Button>
       </>
     ) : (
       <>
-        <p class="mt-4 break-words">Torneo: {view.tournament.name}</p>
+        <p class="mt-4 break-words">
+          {noun}: {view.tournament.name}
+        </p>
         {view.failure && (
           <Alert
             tone="danger"
@@ -104,7 +118,7 @@ const back = view && "tournament" in view ? tournamentPath(slug) : undefined;
             autofocus
             class="mt-6"
           >
-            <p>{LIFECYCLE_MESSAGES[view.failure]}</p>
+            <p>{words(LIFECYCLE_MESSAGES[view.failure])}</p>
           </Alert>
         )}
         <h2 class="mt-6 text-2xl font-semibold">{texts.question}</h2>
@@ -116,7 +130,7 @@ const back = view && "tournament" in view ? tournamentPath(slug) : undefined;
         <form method="post" data-astro-reload class="mt-8">
           <div class="flex flex-col gap-3 sm:flex-row">
             <Button type="submit">{texts.confirm}</Button>
-            <Button variant="secondary" href={tournamentPath(slug)}>
+            <Button variant="secondary" href={tournamentPath(at)}>
               Cancelar
             </Button>
           </div>

@@ -5,10 +5,7 @@ import {
 import {
   DEFAULT_SCORING,
   scoringSummary,
-  MAX_BEST_OF,
   scoringFormValues,
-  validateScoring,
-  type TournamentScoring,
 } from "../../domain/tournament-scoring";
 import {
   TOURNAMENT_MESSAGES,
@@ -26,10 +23,9 @@ import type {
   TournamentAdminRepository,
   TournamentListEntry,
 } from "../../data/repositories/types";
+import type { TournamentKind } from "../../domain/tournament-kind";
 import {
-  buttonState,
   can,
-  type ButtonState,
   type FixtureFacts,
   type MatchFacts,
   type PanelAction,
@@ -40,7 +36,15 @@ import {
   tournamentLock,
 } from "../access/permissions";
 import type { SignedInUser } from "../auth/session";
-import { rowEdit, type EditableRowModel } from "./editable-row";
+import type { EditableRowModel } from "./editable-row";
+import { settingsRows } from "./settings-rows";
+import {
+  readScoring,
+  RESULTS_CONFIRM_FIELDS,
+  resultsWarning,
+  submitScoring,
+  targetFieldName,
+} from "./scoring-change";
 import {
   categoriesSummary,
   editPairPage,
@@ -91,8 +95,29 @@ import {
 
 export const TOURNAMENTS_PATH = "/admin/torneos";
 export const NEW_TOURNAMENT_PATH = `${TOURNAMENTS_PATH}/nuevo`;
-export const tournamentPath = (slug: string) =>
-  `${TOURNAMENTS_PATH}/${encodeURIComponent(slug)}`;
+
+/** Where the admin pages of each kind live. */
+export const KIND_ADMIN_PATHS: Record<TournamentKind, string> = {
+  federation: TOURNAMENTS_PATH,
+  evento: "/admin/eventos",
+};
+
+/**
+ * Which tournament a path is for: its slug (a federation tournament), or
+ * the tournament itself (its `kind` says where its pages live). The pairs,
+ * matches and results screens, shared by both kinds (issue 37), pass the
+ * tournament they read, so their links stay in its own section.
+ */
+export type TournamentRef = string | { slug: string; kind?: TournamentKind };
+
+/** The kind of a reference: federation unless it says otherwise. */
+export const kindOf = (ref: TournamentRef): TournamentKind =>
+  typeof ref === "string" ? "federation" : (ref.kind ?? "federation");
+
+export const tournamentPath = (ref: TournamentRef) =>
+  `${KIND_ADMIN_PATHS[kindOf(ref)]}/${encodeURIComponent(
+    typeof ref === "string" ? ref : ref.slug
+  )}`;
 export const editTournamentDetailsPath = (slug: string) =>
   `${tournamentPath(slug)}/editar`;
 export const editTournamentScoringPath = (slug: string) =>
@@ -173,10 +198,44 @@ export type TournamentPageOptions = {
   log?: Logger;
 };
 
+/**
+ * What the pairs, matches and results handlers (issues 22 to 24) receive,
+ * for either kind of tournament (issue 37): the tournament is only read
+ * (`get`), and the record's `kind` says which kind it is. A federation
+ * route passes its {@link TournamentPageOptions}; an evento route builds
+ * its own over the evento's repositories (./evento-route.ts).
+ */
+export type PlayPageOptions = Omit<
+  TournamentPageOptions,
+  "tournaments" | "clubs" | "operators"
+> & {
+  tournaments: Pick<TournamentAdminRepository, "get">;
+};
+
+/**
+ * What a handler shared by both kinds receives besides its tournament
+ * store (issue 39: the lifecycle, the delay and notice): a federation route
+ * passes its {@link TournamentPageOptions}; an evento route builds its own
+ * over the evento's repositories, with no clubs.
+ */
+export type KindPageOptions = Omit<
+  TournamentPageOptions,
+  "tournaments" | "clubs"
+> & { clubs?: TournamentPageOptions["clubs"] };
+
 /** The operator accounts as the tournament pages read them. */
 export type OperatorDirectory = {
   list(): Promise<OperatorAccountSummary[]>;
 };
+
+/**
+ * What {@link permissionFor} reads of a tournament (either kind): its
+ * status, results and operators, and its kind for the wording.
+ */
+export type TournamentFactsRecord = Pick<
+  TournamentAdminRecord,
+  "status" | "hasResults" | "operatorIds" | "kind"
+>;
 
 /**
  * Whether the panel user may do `action`; no user is never allowed. An
@@ -186,12 +245,13 @@ export type OperatorDirectory = {
 export function permissionFor(
   panel: Panel | undefined,
   action: PanelAction,
-  tournament?: TournamentAdminRecord,
+  tournament?: TournamentFactsRecord,
   match?: MatchFacts,
   fixture?: FixtureFacts
 ): Permission {
   if (!panel) return { allowed: false, kind: "never", reason: "" };
   return can(panel.user, action, {
+    ...(tournament?.kind && { kind: tournament.kind }),
     ...(tournament && {
       tournament: {
         status: tournament.status,
@@ -223,20 +283,12 @@ export async function readForm(
   };
 }
 
-/** The name of the set target fields: `target1` to `target5`. */
-export const targetFieldName = (index: number) => `target${index + 1}`;
-
-const readScoring = (field: (name: string) => string) => ({
-  bestOf: field("bestOf"),
-  targets: Array.from({ length: MAX_BEST_OF }, (_, index) =>
-    field(targetFieldName(index))
-  ),
-});
+export { targetFieldName, RESULTS_CONFIRM_FIELDS };
 
 /** A club as a select option. */
 export type ClubOption = { value: string; label: string };
 
-const clubOptions = (clubs: readonly Club[]): ClubOption[] =>
+export const clubOptions = (clubs: readonly Club[]): ClubOption[] =>
   [...clubs]
     .sort((a, b) => a.name.localeCompare(b.name, "es"))
     .map(club => ({ value: club.id, label: club.name }));
@@ -416,12 +468,6 @@ export async function newTournamentPage(
 
 // ---------------------------------------------------------------- screen
 
-/** How the screen shows a tournament action: the button rule. */
-export type TournamentActions = {
-  editDetails: ButtonState;
-  editScoring: ButtonState;
-};
-
 /**
  * The tournament screen's header: the name, the status badge, the public
  * address and, once the tournament is locked, the one notice that says so.
@@ -508,39 +554,44 @@ const NOTICES = {
   "aviso-borrado": "notice-cleared",
 } as const satisfies Record<string, TournamentNotice>;
 
-/** The tournament screen with a notice, after a write. */
+/** The tournament screen's query keys, each the notice it asks for. */
+export const TOURNAMENT_NOTICE_KEYS = NOTICES;
+
+/**
+ * A screen's address with a notice: `base?<key>=1`, the key of `notice` in
+ * `keys` (a screen's fixed query keys, each the notice it asks for).
+ */
+export function noticePath<Notice extends string>(
+  base: string,
+  keys: Readonly<Record<string, Notice>>,
+  notice: Notice
+): string {
+  const key = Object.keys(keys).find(key => keys[key] === notice);
+  return key ? `${base}?${key}=1` : base;
+}
+
+/** The notice a screen URL asks for among `keys`, if any. */
+export function noticeIn<Notice extends string>(
+  keys: Readonly<Record<string, Notice>>,
+  query: URLSearchParams
+): Notice | undefined {
+  const key = Object.keys(keys).find(key => query.has(key));
+  return key === undefined ? undefined : keys[key];
+}
+
+/**
+ * The tournament screen with a notice, after a write; an evento's screen
+ * (issue 39) reads the same keys for its lifecycle and delay notices.
+ */
 export function tournamentNoticePath(
-  slug: string,
+  ref: TournamentRef,
   notice: TournamentNotice
 ): string {
-  const key = (Object.keys(NOTICES) as (keyof typeof NOTICES)[]).find(
-    key => NOTICES[key] === notice
-  );
-  return `${tournamentPath(slug)}?${key}=1`;
+  return noticePath(tournamentPath(ref), NOTICES, notice);
 }
 
 /** The notice a screen URL asks for, if any. */
-function noticeOf(query: URLSearchParams): TournamentNotice | undefined {
-  const key = (Object.keys(NOTICES) as (keyof typeof NOTICES)[]).find(key =>
-    query.has(key)
-  );
-  return key && NOTICES[key];
-}
-
-/** What the screen shows of the action, with its permission. */
-function actionsFor(
-  panel: Panel | undefined,
-  tournament: TournamentAdminRecord
-): TournamentActions {
-  return {
-    editDetails: buttonState(
-      permissionFor(panel, { type: "edit-tournament-details" }, tournament)
-    ),
-    editScoring: buttonState(
-      permissionFor(panel, { type: "edit-tournament-scoring" }, tournament)
-    ),
-  };
-}
+const noticeOf = (query: URLSearchParams) => noticeIn(NOTICES, query);
 
 /**
  * The tournament screen's header, for a user of panel role `role` (the
@@ -550,8 +601,8 @@ export function tournamentScreen(
   tournament: TournamentAdminRecord,
   role?: PanelRole
 ): TournamentScreen {
-  const lockNotice = tournamentLock(tournament, role);
-  const note = finishedNote(tournament, role);
+  const lockNotice = tournamentLock(tournament, kindOf(tournament), role);
+  const note = finishedNote(tournament, kindOf(tournament), role);
   return {
     name: tournament.name,
     status: tournament.status,
@@ -584,33 +635,29 @@ export function tournamentSettingsRows(
   panel: Panel | undefined,
   tournament: TournamentAdminRecord
 ): EditableRowModel[] {
-  const actions = actionsFor(panel, tournament);
-  const locked = tournamentLock(tournament) !== undefined;
   const summary = tournament.scoring && scoringSummary(tournament.scoring);
-  return [
+  return settingsRows("federation", panel, tournament, [
     {
       label: "Nombre y club",
       value: tournament.name,
       detail: tournament.clubName,
       editName: "nombre y club",
-      edit: rowEdit(
-        actions.editDetails,
-        editTournamentDetailsPath(tournament.slug),
-        locked
-      ),
+      edit: {
+        action: { type: "edit-tournament-details" },
+        href: editTournamentDetailsPath(tournament.slug),
+      },
     },
     {
       label: "Puntuación",
       value: summary?.sets ?? TOURNAMENT_FAILURES.scoringUnreadable,
       ...(summary && { detail: summary.targets }),
       editName: "puntuación",
-      edit: rowEdit(
-        actions.editScoring,
-        editTournamentScoringPath(tournament.slug),
-        locked
-      ),
+      edit: {
+        action: { type: "edit-tournament-scoring" },
+        href: editTournamentScoringPath(tournament.slug),
+      },
     },
-  ];
+  ]);
 }
 
 /** "1 asignado", "3 asignados", "Ninguno asignado". */
@@ -622,7 +669,7 @@ export function operatorsCountLabel(count: number): string {
 /** The "Operadores" row for the panel user, or `undefined` for an operator. */
 export function operatorsRow(
   panel: Panel | undefined,
-  tournament: TournamentAdminRecord
+  tournament: TournamentFactsRecord & { slug: string }
 ): OperatorsRow | undefined {
   const permission = permissionFor(
     panel,
@@ -633,7 +680,7 @@ export function operatorsRow(
   return {
     countLabel: operatorsCountLabel(new Set(tournament.operatorIds).size),
     ...(permission.allowed && {
-      href: tournamentOperatorsPath(tournament.slug),
+      href: tournamentOperatorsPath(tournament),
     }),
   };
 }
@@ -645,7 +692,7 @@ export function operatorsRow(
  * query) or could not be read (503, with a way to retry).
  */
 export async function loadTournament(
-  options: TournamentPageOptions,
+  options: Pick<PlayPageOptions, "panel" | "slug" | "tournaments" | "log">,
   action: string
 ): Promise<
   | { found: TournamentAdminRecord }
@@ -708,7 +755,7 @@ export async function tournamentPage(
   try {
     [counts, categories, matchCounts] = await Promise.all([
       options.pairs.categoryCounts(tournament.slug),
-      options.pairs.categories(),
+      options.pairs.categories(tournament.slug),
       options.matches.counts(tournament.slug),
     ]);
   } catch (error) {
@@ -777,28 +824,7 @@ export type ResultsWarning = {
   problem?: "missing" | "changed";
 };
 
-/** The posted fields of the results confirmation on the scoring form. */
-export const RESULTS_CONFIRM_FIELDS = {
-  /** The checkbox, posted as `si` when ticked. */
-  confirm: "borrarResultados",
-  /** The count the warning showed, as a hidden field. */
-  count: "resultadosABorrar",
-} as const;
-
-export const RESULTS_WARNING = {
-  title: (count: number) =>
-    count === 1
-      ? "Cambiar la puntuación borra el resultado cargado de este torneo. No se puede deshacer."
-      : `Cambiar la puntuación borra los ${count} resultados cargados de este torneo. No se puede deshacer.`,
-  confirm: (count: number) =>
-    count === 1
-      ? "Sí, quiero borrar el resultado cargado"
-      : `Sí, quiero borrar los ${count} resultados cargados`,
-  missing:
-    "Para guardar, marcá la casilla que confirma que se borran los resultados.",
-  changed: (count: number) =>
-    `Mientras tanto cambiaron los resultados cargados: ahora ${count === 1 ? "hay 1" : `son ${count}`}. No se guardó nada: confirmá de nuevo.`,
-} as const;
+export const RESULTS_WARNING = resultsWarning("este torneo");
 
 /** The common start of an edit page: permission, tournament, refusal. */
 async function startEdit(
@@ -925,11 +951,6 @@ const scoringFailure = (
     `Tournaments admin: scoring (${step}) of ${slug} failed (${errorKind(error)}).`
   );
 
-const sameScoring = (a: TournamentScoring, b: TournamentScoring) =>
-  a.bestOf === b.bestOf &&
-  a.targets.length === b.targets.length &&
-  a.targets.every((target, index) => target === b.targets[index]);
-
 /** How many results the tournament has: its matches with `sets`. */
 async function resultCount(
   options: TournamentPageOptions,
@@ -994,71 +1015,61 @@ export async function editTournamentScoringPage(
     status,
     view: { tournament, values, errors, clubs: [], ...warning(), ...extra },
   });
-
-  const validation = validateScoring(values);
-  if (!validation.ok) return render(422, validation.errors);
   const saved = (notice: TournamentNotice): PageResult<never> => ({
     kind: "redirect",
     location: tournamentNoticePath(tournament.slug, notice),
   });
-  // Nothing to change, so nothing is deleted either.
-  if (tournament.scoring && sameScoring(tournament.scoring, validation.value)) {
-    return saved("scoring");
-  }
 
-  if (results > 0) {
-    const confirmed =
-      field(RESULTS_CONFIRM_FIELDS.confirm) === "si" &&
-      field(RESULTS_CONFIRM_FIELDS.count) === String(results);
-    if (!confirmed) {
-      // A tick for another count is the count changing since the form.
-      const ticked = field(RESULTS_CONFIRM_FIELDS.confirm) === "si";
-      return render(409, [], warning(ticked ? "changed" : "missing"));
-    }
+  const outcome = await submitScoring<PageResult<EditView<never>>>({
+    field,
+    current: tournament.scoring,
+    results,
+    write: (scoring, expectedResults) =>
+      options.tournaments.updateScoring({
+        slug: tournament.slug,
+        scoring,
+        expectedResults,
+        updatedBy: options.panel?.user.id ?? "",
+      }),
+    async recheck() {
+      const again = await startEdit(options, "edit-tournament-scoring");
+      if (again.done) return { done: again.done };
+      return {
+        results: again.tournament.hasResults
+          ? await resultCount(options, tournament.slug)
+          : 0,
+      };
+    },
+    failed: (step, error) => scoringFailure(log, step, tournament.slug, error),
+  });
+  switch (outcome.kind) {
+    case "invalid":
+      return render(422, outcome.errors);
+    case "unchanged":
+      return saved("scoring");
+    case "unconfirmed":
+      return render(409, [], warning(outcome.problem));
+    case "failed":
+      return render(503, [], { failure: "save" });
+    case "saved":
+      // Results the admin confirmed may already be gone: then nothing was
+      // deleted and the notice says only that the scoring was saved.
+      if (outcome.deleted === 0) return saved("scoring");
+      log(
+        `Tournaments admin: scoring-cleared slug=${tournament.slug} deleted=${outcome.deleted} user=${options.panel?.user.id ?? ""}`
+      );
+      return saved("scoring-cleared");
+    case "refused":
+      return outcome.done;
+    case "results-changed":
+      return render(409, [], {
+        ...warning("changed", outcome.count),
+        // No results left: no warning, only that it changed.
+        ...(outcome.count === 0 && { results: undefined, failure: "changed" }),
+      });
+    case "changed":
+      return render(409, [], { failure: "changed" });
   }
-
-  let outcome: { deleted: number } | "not-editable";
-  try {
-    outcome = await options.tournaments.updateScoring({
-      slug: tournament.slug,
-      scoring: validation.value,
-      expectedResults: results,
-      updatedBy: options.panel?.user.id ?? "",
-    });
-  } catch (error) {
-    scoringFailure(log, "write", tournament.slug, error);
-    return render(503, [], { failure: "save" });
-  }
-  if (outcome !== "not-editable") {
-    // Results the admin confirmed may already be gone: then nothing was
-    // deleted and the notice says only that the scoring was saved.
-    if (outcome.deleted === 0) return saved("scoring");
-    log(
-      `Tournaments admin: scoring-cleared slug=${tournament.slug} deleted=${outcome.deleted} user=${options.panel?.user.id ?? ""}`
-    );
-    return saved("scoring-cleared");
-  }
-
-  // Refused: the tournament left draft, or its results changed meanwhile.
-  const again = await startEdit(options, "edit-tournament-scoring");
-  if (again.done) return again.done;
-  let now: number;
-  try {
-    now = again.tournament.hasResults
-      ? await resultCount(options, tournament.slug)
-      : 0;
-  } catch (error) {
-    scoringFailure(log, "counting results", tournament.slug, error);
-    return render(503, [], { failure: "save" });
-  }
-  if (now !== results) {
-    return render(409, [], {
-      ...warning("changed", now),
-      // No results left: no warning, only that it changed.
-      ...(now === 0 && { results: undefined, failure: "changed" }),
-    });
-  }
-  return render(409, [], { failure: "changed" });
 }
 
 // ---------------------------------------------------------------- routes

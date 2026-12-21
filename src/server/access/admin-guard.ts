@@ -86,6 +86,7 @@ const SECTION_SEGMENTS: Readonly<Record<string, PanelSection>> = {
   clubes: "clubs",
   jugadores: "players",
   operadores: "operators",
+  eventos: "eventos",
 };
 
 /**

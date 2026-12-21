@@ -79,49 +79,49 @@ export type RouteOutcome<View> =
     };
 
 /**
+ * What a panel route of one kind tells an operator it refuses: that the
+ * tournament (`not-your-tournament`) or the evento (`not-your-evento`) is
+ * not theirs, or the action is the admin's, with a way back to their list.
+ */
+export type OperatorRefusal = "not-your-tournament" | "not-your-evento";
+
+/**
  * The 403. An operator is told the tournament is not theirs (or the action
  * is the admin's), with a way back to their list; anyone else, that the
  * section is the admin's.
  */
-function forbidden(request: Request, panel: Panel | undefined): Response {
+function forbidden(
+  request: Request,
+  panel: Panel | undefined,
+  operatorRefusal: OperatorRefusal
+): Response {
   const isApi = adminRouteKind(new URL(request.url).pathname) === "api";
   return refuseAdminRequest(
-    {
-      status: panel?.role === "operator" ? "not-your-tournament" : "admin-only",
-    },
+    { status: panel?.role === "operator" ? operatorRefusal : "admin-only" },
     isApi
   );
 }
 
-/** Runs a tournament route's handler for the signed-in panel user. */
-export async function tournamentRoute<View>(
+/**
+ * The common run of a panel route of one kind (tournaments, eventos):
+ * `allowed` refuses a user who may not use the section at all, before
+ * `options` builds any repository; then the handler, and its `forbidden`
+ * (403) and `redirect` (303) as the response the route returns as is.
+ * `operatorRefusal`: what the 403 tells an operator (their tournaments,
+ * or their eventos).
+ */
+export async function panelRoute<Options, View>(
   context: RouteContext,
-  handler: (options: TournamentPageOptions) => Promise<PageResult<View>>,
-  repositories: RouteRepositories = workerRepositories
+  allowed: (panel: Panel) => boolean,
+  options: (panel: Panel) => Promise<Options>,
+  handler: (options: Options) => Promise<PageResult<View>>,
+  operatorRefusal: OperatorRefusal = "not-your-tournament"
 ): Promise<RouteOutcome<View>> {
   const { panel } = context.locals;
-  // The least any tournament route needs; each handler checks its own action.
-  if (!panel || !can(panel.user, { type: "view-tournament-list" }).allowed) {
-    return { response: forbidden(context.request, panel) };
-  }
-
-  const result = await handler({
-    panel,
-    request: context.request,
-    slug: context.params.slug,
-    pairId: context.params.pair,
-    categoryId: context.params.category,
-    matchId: context.params.match,
-    tournaments: await repositories.tournaments(),
-    clubs: await repositories.clubs(),
-    pairs: await repositories.pairs(),
-    matches: await repositories.matches(),
-    // Lazily: only the pages that show or change the assignment load it.
-    operators: () => repositories.operators(context.request),
-  });
-  if (result.kind === "forbidden") {
-    return { response: forbidden(context.request, panel) };
-  }
+  const refuse = () => forbidden(context.request, panel, operatorRefusal);
+  if (!panel || !allowed(panel)) return { response: refuse() };
+  const result = await handler(await options(panel));
+  if (result.kind === "forbidden") return { response: refuse() };
   if (result.kind === "redirect") {
     return {
       response: new Response(null, {
@@ -131,4 +131,32 @@ export async function tournamentRoute<View>(
     };
   }
   return { result };
+}
+
+/** Runs a tournament route's handler for the signed-in panel user. */
+export async function tournamentRoute<View>(
+  context: RouteContext,
+  handler: (options: TournamentPageOptions) => Promise<PageResult<View>>,
+  repositories: RouteRepositories = workerRepositories
+): Promise<RouteOutcome<View>> {
+  return panelRoute(
+    context,
+    // The least any tournament route needs; each handler checks its own action.
+    panel => can(panel.user, { type: "view-tournament-list" }).allowed,
+    async panel => ({
+      panel,
+      request: context.request,
+      slug: context.params.slug,
+      pairId: context.params.pair,
+      categoryId: context.params.category,
+      matchId: context.params.match,
+      tournaments: await repositories.tournaments(),
+      clubs: await repositories.clubs(),
+      pairs: await repositories.pairs(),
+      matches: await repositories.matches(),
+      // Lazily: only the pages that show or change the assignment load it.
+      operators: () => repositories.operators(context.request),
+    }),
+    handler
+  );
 }

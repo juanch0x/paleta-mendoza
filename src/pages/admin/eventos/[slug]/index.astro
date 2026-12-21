@@ -1,0 +1,255 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import EditableRow from "@/components/admin/EditableRow.astro";
+import FinishedNote from "@/components/admin/tournaments/FinishedNote.astro";
+import LifecycleBar from "@/components/admin/tournaments/LifecycleBar.astro";
+import LinkRow from "@/components/admin/LinkRow.astro";
+import ListSection from "@/components/admin/ListSection.astro";
+import StatusBadge from "@/components/admin/tournaments/StatusBadge.astro";
+import { eventoViewRoute } from "@/server/admin/evento-route";
+import {
+  EVENTO_FAILURES,
+  eventoPage,
+  eventoPath,
+  EVENTOS_PATH,
+  type EventoNotice,
+} from "@/server/admin/eventos";
+
+// An evento's screen (issue 36), with the tournament screen's layout: the
+// header (name, status badge, public address), then sections of one width,
+// each an `h2` with a list card under it. "Parejas" (one row per category
+// with its pair count, to its pairs) and "Partidos" (issue 37), as on a
+// federation tournament's screen. "Datos": Nombre and Club with
+// "Editar" by the refined button rule, and the fixed address. "Categorías":
+// one row per category in its order ("Núcleo A", "al mejor de 1 a 21 · 6
+// parejas", "›"), each a link to the category's screen, and under the card
+// "Agregar categoría" (outline) while the evento is a draft, or the reason.
+// "Operadores": the count, a link to the evento's operators screen (issue
+// 38). Issue 39, as the tournament screen: while in progress, "Demora y
+// aviso" comes first (the admin and the assigned operators); the step
+// forward (start, finish) is the screen's only filled button, in the bar
+// fixed to the bottom (`LifecycleBar`), and the step back ("Pasar a
+// borrador") a quiet row at the end of "Datos", both the admin's only. A
+// finished evento shows the admin its note (corrections are checked again)
+// and anyone else its lock. An assigned operator sees only "Demora y
+// aviso", "Parejas" and "Partidos" (the handler builds nothing else for
+// them); anyone else gets 403. Rendered on demand behind
+// src/middleware.ts. No JavaScript.
+export const prerender = false;
+
+const slug = Astro.params.slug ?? "";
+const outcome = await eventoViewRoute(Astro, eventoPage);
+if (outcome.response) return outcome.response;
+const result = outcome.result;
+Astro.response.status = result.kind === "not-found" ? 404 : result.status;
+
+const NOTICES: Record<EventoNotice, string> = {
+  created: "Se creó el evento, en borrador. Ahora agregale las categorías.",
+  details: "Se guardaron el nombre y el club",
+  "category-added": "Se agregó la categoría",
+  "category-removed": "Se quitó la categoría",
+  started: "Empezó el evento. Ya se ve en el sitio.",
+  finished: "Se terminó el evento",
+  returned: "El evento volvió a borrador. Ya no se ve en el sitio.",
+  "live-status-saved":
+    "Se guardaron la demora y el aviso. Ya se ven en el sitio.",
+  "live-status-cleared":
+    "Se guardó sin demora ni aviso. En el sitio ya no se muestran.",
+  "notice-cleared": "Se borró el aviso. Ya no se ve en el sitio.",
+};
+---
+
+{
+  result.kind === "not-found" ? (
+    <AdminLayout
+      title="No encontramos ese evento"
+      backHref={EVENTOS_PATH}
+      backLabel="Eventos"
+    >
+      <p class="mt-6">
+        No encontramos ese evento. Volvé a la lista y elegilo desde ahí.
+      </p>
+    </AdminLayout>
+  ) : "failure" in result.view ? (
+    <AdminLayout title="Evento" backHref={EVENTOS_PATH} backLabel="Eventos">
+      <Alert
+        tone="danger"
+        id="load-failure"
+        title="No se pudo cargar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{EVENTO_FAILURES.load}</p>
+        <Button href={eventoPath(slug)} class="mt-3">
+          Volver a intentar
+        </Button>
+      </Alert>
+    </AdminLayout>
+  ) : (
+    <AdminLayout
+      title={result.view.screen.name}
+      backHref={EVENTOS_PATH}
+      backLabel="Eventos"
+    >
+      <Fragment slot="heading">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h1 class="text-3xl font-semibold break-words">
+            {result.view.screen.name}
+          </h1>
+          <StatusBadge
+            status={result.view.screen.status}
+            label={result.view.screen.statusLabel}
+          />
+        </div>
+        {result.view.screen.draft && (
+          <p class="text-foreground/75 mt-1 text-base">
+            La página se ve en el sitio cuando el evento empieza.
+          </p>
+        )}
+      </Fragment>
+
+      {result.view.notice && (
+        <Alert
+          tone="success"
+          title={NOTICES[result.view.notice]}
+          id="aviso"
+          class="mt-6"
+        />
+      )}
+
+      {result.view.screen.finishedNote && (
+        <FinishedNote note={result.view.screen.finishedNote} kind="evento" />
+      )}
+
+      {result.view.screen.lockNotice && (
+        <Alert
+          tone="warning"
+          title={result.view.screen.lockNotice}
+          class="mt-6"
+        />
+      )}
+
+      {result.view.liveStatus && (
+        <ListSection id="demora" title="Demora y aviso">
+          <LinkRow
+            href={result.view.liveStatus.href}
+            value={result.view.liveStatus.summary}
+            truncate
+          />
+        </ListSection>
+      )}
+
+      {result.view.pairs.length > 0 && (
+        <ListSection id="parejas" title="Parejas">
+          {result.view.pairs.map(category => (
+            <LinkRow
+              href={category.href}
+              value={category.name}
+              detail={category.countLabel}
+            />
+          ))}
+        </ListSection>
+      )}
+
+      <ListSection id="partidos" title="Partidos">
+        <LinkRow
+          href={result.view.matches.href}
+          value="Ver partidos"
+          detail={result.view.matches.countLabel}
+        />
+      </ListSection>
+
+      {result.view.settings && (
+        <>
+          <ListSection id="datos" title="Datos">
+            {result.view.rows.map(row => (
+              <EditableRow row={row} />
+            ))}
+            {result.view.backward?.map(action => (
+              <li class="px-4 py-3">
+                {action.state.state === "enabled" ? (
+                  <a
+                    href={action.href}
+                    class="text-accent inline-flex min-h-11 items-center text-lg font-semibold underline underline-offset-4"
+                  >
+                    {action.label}
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    aria-disabled="true"
+                    aria-describedby={`accion-${action.transition}-razon`}
+                    class="text-foreground/50 inline-flex min-h-11 cursor-not-allowed items-center text-lg font-semibold"
+                  >
+                    {action.label}
+                  </button>
+                )}
+                <p
+                  id={
+                    action.state.state === "disabled"
+                      ? `accion-${action.transition}-razon`
+                      : undefined
+                  }
+                  class="text-foreground/75 text-base"
+                >
+                  {action.state.state === "disabled"
+                    ? action.state.reason
+                    : action.hint}
+                </p>
+              </li>
+            ))}
+          </ListSection>
+
+          {result.view.operators && (
+            <ListSection id="operadores" title="Operadores">
+              <LinkRow
+                href={result.view.operators.href}
+                value={result.view.operators.countLabel}
+              />
+            </ListSection>
+          )}
+
+          <ListSection
+            id="categorias"
+            title="Categorías"
+            list={result.view.categories.length > 0}
+          >
+            {result.view.categories.map(category => (
+              <LinkRow
+                href={category.href}
+                value={category.name}
+                sub={category.detail}
+              />
+            ))}
+            <Fragment slot="after">
+              {result.view.categoriesEmpty && (
+                <p class="mt-3 text-xl" data-testid="categories-empty">
+                  {result.view.categoriesEmpty}
+                </p>
+              )}
+              {result.view.addCategory.state === "enabled" ? (
+                <Button
+                  variant="secondary"
+                  href={result.view.addCategory.href}
+                  class="mt-4 w-full sm:w-auto"
+                >
+                  <span aria-hidden="true">+</span> Agregar categoría
+                </Button>
+              ) : result.view.addCategory.state === "disabled" ? (
+                <p class="text-foreground/75 mt-3 text-base">
+                  {result.view.addCategory.reason}
+                </p>
+              ) : null}
+            </Fragment>
+          </ListSection>
+        </>
+      )}
+
+      {result.view.bar && (
+        <LifecycleBar slot="bar" action={result.view.bar} kind="evento" />
+      )}
+    </AdminLayout>
+  )
+}

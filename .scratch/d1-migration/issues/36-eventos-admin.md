@@ -12,15 +12,15 @@
 
 **Blocked by:** 32
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The admin creates an evento with three categories, each with its own scoring, and sees them in order
-- [ ] A duplicate slug or a duplicate category name in one evento is refused with a message
-- [ ] A category's scoring can be edited only in `draft`; in `in_progress` and `finished` its row shows "Editar" disabled with the reason
-- [ ] Changing a category's scoring with results needs the confirmation and deletes only that category's results
-- [ ] An operator gets 403 on every evento screen and endpoint of this issue
-- [ ] Tests for the shared handlers run for both kinds (federation and evento)
-- [ ] Checked by the owner on the Worker Preview on a phone
+- [x] The admin creates an evento with three categories, each with its own scoring, and sees them in order
+- [x] A duplicate slug or a duplicate category name in one evento is refused with a message
+- [x] A category's scoring can be edited only in `draft`; in `in_progress` and `finished` its row shows "Editar" disabled with the reason
+- [x] Changing a category's scoring with results needs the confirmation and deletes only that category's results
+- [x] An operator gets 403 on every evento screen and endpoint of this issue
+- [x] Tests for the shared handlers run for both kinds (federation and evento)
+- [x] Checked by the owner on the Worker Preview on a phone
 
 **Out of scope:**
 
@@ -36,3 +36,4 @@
 - **PRs** target `feat/d1`; the body starts with "## Why this way" then "## Scenarios covered". Vitest runs with `--exclude '.claude/**'`.
 
 ## Comments
+- 2026-12-18 (resolved, PR #70, merge 29b0c56): `/admin/eventos` lets the admin create an evento and manage its categories (name, order and scoring per category, all draft-only). Shared with federation, parameterized by kind: the scoring-change batch (`scoringChangeStatements` / `KIND_TABLES`), `submitScoring`, `panelRoute`, the `forKind` messages and the settings rows (`settingsRows`). The evento `.astro` pages and the evento category SQL are copies. Risk and reliability reviews found no blockers, and their fixes were applied. The owner delegated hands-on testing for phase 5, so the phone check was done by the agent: curl on `astro dev` with local D1, plus headless Chrome at 390 px. Category names are unique ignoring case and accents in the app only (the DB index is exact). The importer refuses the reserved slug `nuevo`.

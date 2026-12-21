@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { FEDERATION_SCORING_RULE } from "./parse-sets.js";
+import { FEDERATION_SCORING_RULE, type ScoringRule } from "./parse-sets.js";
 import {
   findFinishProblems,
   finishProblems,
@@ -215,5 +215,54 @@ describe("finishProblems", () => {
     expect(finishProblems({ partidos: [] }, FEDERATION_SCORING_RULE)).toEqual([
       { kind: "no-matches" },
     ]);
+  });
+});
+
+describe("finishProblems with a scoring per category (an evento's, issue 39)", () => {
+  const TO_21: ScoringRule = { mejorDe: 1, tantos: [21] };
+  const final = (
+    id: string,
+    categoria: string,
+    sets: [number, number][]
+  ): FinishCheckMatch => ({ id, categoria, fase: "final", sets });
+  const rules: Record<string, ScoringRule> = {
+    "100": TO_21,
+    "101": FEDERATION_SCORING_RULE,
+  };
+  const byCategory = (categoria: string) => rules[categoria];
+
+  it("reads each result with its own category's rule: one set to 21 passes in one category and fails in the other", () => {
+    const toTwentyOneInA = final("1", "100", [[21, 15]]);
+    const toTwentyOneInB = final("2", "101", [[21, 15]]);
+    expect(
+      finishProblems({ partidos: [toTwentyOneInA, toTwentyOneInB] }, byCategory)
+    ).toEqual([{ kind: "invalid-result", match: toTwentyOneInB }]);
+  });
+
+  it("passes both when each result fits its own category's rule", () => {
+    expect(
+      finishProblems(
+        {
+          partidos: [
+            final("1", "100", [[21, 15]]),
+            final("2", "101", [
+              [12, 5],
+              [12, 7],
+            ]),
+          ],
+        },
+        byCategory
+      )
+    ).toEqual([]);
+  });
+
+  it("reads every result of a category with no scoring as invalid", () => {
+    const unknown = final("3", "999", [[21, 15]]);
+    expect(
+      finishProblems(
+        { partidos: [final("1", "100", [[21, 15]]), unknown] },
+        byCategory
+      )
+    ).toEqual([{ kind: "invalid-result", match: unknown }]);
   });
 });

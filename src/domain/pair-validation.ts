@@ -51,6 +51,12 @@ export type PairState = {
   existingPairs: readonly ExistingPair[];
   /** The pair being edited, when editing (it is among `existingPairs`). */
   editing?: ExistingPair;
+  /**
+   * Whether a player may be in only one pair of a category: the
+   * federation's rule (the default). An evento's player may be in several
+   * (issue 37, `ONE_PAIR_PER_PLAYER`).
+   */
+  onePairPerPlayer?: boolean;
 };
 
 export const PAIR_MESSAGES = {
@@ -220,8 +226,8 @@ const sameTwo = (a: PairInput, b: PairInput) =>
  * may be written. Checks: a known category, and on an edit a category
  * change only while no match uses the pair; two different, known players;
  * not the same two players as another pair of the category (in either
- * order); neither player already in another pair of the category; a zone of
- * one letter or digit.
+ * order); neither player already in another pair of the category, unless
+ * `onePairPerPlayer` is off (an evento); a zone of one letter or digit.
  */
 export function pairProblems(
   input: PairInput,
@@ -286,6 +292,7 @@ export function pairProblems(
     });
     return errors;
   }
+  if (state.onePairPerPlayer === false) return errors;
   for (const position of [1, 2] as const) {
     const field = `player${position}` as const;
     const slug = input[field];
@@ -311,8 +318,11 @@ export function selectablePlayers<T extends PairPlayer>(
   players: readonly T[],
   existingPairs: readonly ExistingPair[],
   categoryId: string,
-  editingId?: number
+  editingId?: number,
+  onePairPerPlayer = true
 ): T[] {
+  // Where a player may be in several pairs (an evento), every one is offered.
+  if (!onePairPerPlayer) return [...players];
   const taken = new Set(
     existingPairs
       .filter(pair => pair.categoryId === categoryId && pair.id !== editingId)

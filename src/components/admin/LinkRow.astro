@@ -12,11 +12,13 @@ export interface Props {
   value: string;
   /** Shown after the value, smaller: a count. */
   detail?: string;
+  /** Shown under the value, smaller: a longer fact, such as a scoring. */
+  sub?: string;
   /** Keep the value on one line, cut with "…" (a long free text). */
   truncate?: boolean;
 }
 
-const { href, label, value, detail, truncate = false } = Astro.props;
+const { href, label, value, detail, sub, truncate = false } = Astro.props;
 const Tag = href ? "a" : "div";
 ---
 
@@ -42,8 +44,17 @@ const Tag = href ? "a" : "div";
           truncate ? "truncate" : "break-words",
         ]}>{value}</span
       >
+      {sub && <span class="text-foreground/75 block text-base">{sub}</span>}
     </span>
-    {detail && <span class="text-foreground/75 text-base">{detail}</span>}
+    {
+      // At most 45% of the row, wrapping inside it: a long count ("4 · 2
+      // sin resultado") must not squeeze the value to one letter a line.
+      detail && (
+        <span class="text-foreground/75 max-w-[45%] text-right text-base">
+          {detail}
+        </span>
+      )
+    }
     {
       href && (
         <span aria-hidden="true" class="text-foreground/75 text-2xl">

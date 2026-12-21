@@ -30,6 +30,11 @@ import {
 } from "../access/permissions";
 import { checkFinishedChange } from "./finished-edit";
 import { RESERVED_TOURNAMENT_SECTIONS } from "../../domain/tournament-validation";
+import {
+  forKind,
+  ONE_PAIR_PER_PLAYER,
+  type TournamentKind,
+} from "../../domain/tournament-kind";
 import { rowEdit, type EditableRowModel, type RowEdit } from "./editable-row";
 import {
   defaultLog,
@@ -41,7 +46,9 @@ import {
   tournamentPath,
   type PageResult,
   type Panel,
-  type TournamentPageOptions,
+  type PlayPageOptions,
+  type TournamentRef,
+  kindOf,
 } from "./tournaments";
 
 // The pairs of a tournament (issue 22): the "Categorías" card of the
@@ -56,18 +63,18 @@ import {
 // (issue 26), which the store checks again in the write (`onlyInDraft`).
 
 /** Whether this user's pair write must still find the tournament in draft. */
-const onlyInDraft = (options: TournamentPageOptions) =>
+const onlyInDraft = (options: PlayPageOptions) =>
   !options.panel || pairWritesNeedDraft(options.panel.role);
 
-export const newPairPath = (slug: string, categoryId?: string) =>
-  `${tournamentPath(slug)}/parejas/nueva${
+export const newPairPath = (at: TournamentRef, categoryId?: string) =>
+  `${tournamentPath(at)}/parejas/nueva${
     categoryId ? `?categoria=${encodeURIComponent(categoryId)}` : ""
   }`;
-export const editPairPath = (slug: string, id: number | string) =>
-  `${tournamentPath(slug)}/parejas/${encodeURIComponent(String(id))}`;
+export const editPairPath = (at: TournamentRef, id: number | string) =>
+  `${tournamentPath(at)}/parejas/${encodeURIComponent(String(id))}`;
 /** A category's page in a tournament, by the category's slug (its id). */
-export const tournamentCategoryPath = (slug: string, categoryId: string) =>
-  `${tournamentPath(slug)}/${encodeURIComponent(categoryId)}`;
+export const tournamentCategoryPath = (at: TournamentRef, categoryId: string) =>
+  `${tournamentPath(at)}/${encodeURIComponent(categoryId)}`;
 
 export const PAIR_FAILURES = {
   load: "No pudimos cargar las parejas. Revisá tu conexión y volvé a intentar.",
@@ -108,7 +115,7 @@ export const pairCountLabel = (count: number) =>
  * its pair count in this tournament. Pure.
  */
 export function categoriesSummary(
-  slug: string,
+  slug: TournamentRef,
   categories: readonly Category[],
   counts: readonly { categoryId: string; count: number }[]
 ): CategorySummaryRow[] {
@@ -154,13 +161,14 @@ const byZone = (a: string | null, b: string | null) =>
  * role `role` (a finished tournament is locked but for the admin). Pure.
  */
 export function categoryPairs(
-  tournament: Pick<TournamentAdminRecord, "slug" | "status">,
+  tournament: Pick<TournamentAdminRecord, "slug" | "status" | "kind">,
   categoryId: string,
   pairs: readonly PairAdminEntry[],
   actions: PairActions,
   role?: PanelRole
 ): CategoryPairs {
-  const finished = tournamentLock(tournament, role) !== undefined;
+  const finished =
+    tournamentLock(tournament, kindOf(tournament), role) !== undefined;
   // A limit on every pair at once (the tournament finished, or an
   // operator's pairs while it is in progress) is one notice on the page,
   // never a disabled "Editar" on each row (the button rule).
@@ -176,21 +184,13 @@ export function categoryPairs(
       label: "",
       value: name,
       editName: `pareja ${name}`,
-      edit: rowEdit(
-        actions.edit,
-        editPairPath(tournament.slug, pair.id),
-        locked
-      ),
+      edit: rowEdit(actions.edit, editPairPath(tournament, pair.id), locked),
     };
   };
 
   return {
     // Shown disabled, with its reason, unless the whole tournament is locked.
-    add: rowEdit(
-      actions.add,
-      newPairPath(tournament.slug, categoryId),
-      finished
-    ),
+    add: rowEdit(actions.add, newPairPath(tournament, categoryId), finished),
     count: inCategory.length,
     zones: zones.map(zone => ({
       ...(zoned && { heading: zone === null ? "Sin zona" : `Zona ${zone}` }),
@@ -235,7 +235,7 @@ const CATEGORY_NOTICES: Record<string, CategoryNotice> = {
  * a federation category (or is one of the reserved segments) is not found.
  */
 export async function tournamentCategoryPage(
-  options: TournamentPageOptions
+  options: PlayPageOptions
 ): Promise<PageResult<TournamentCategoryView>> {
   const { panel } = options;
   if (!permissionFor(panel, { type: "view-tournament-list" }).allowed) {
@@ -253,7 +253,7 @@ export async function tournamentCategoryPage(
   let categories: Category[];
   let pairs: PairAdminEntry[];
   try {
-    categories = await options.pairs.categories();
+    categories = await options.pairs.categories(tournament.slug);
     const category = categories.find(c => c.id === categoryId);
     if (!category) return { kind: "not-found" };
     pairs = await options.pairs.list(tournament.slug, category.id);
@@ -275,8 +275,12 @@ export async function tournamentCategoryPage(
     CATEGORY_NOTICES[
       new URL(options.request.url).searchParams.get("pareja") ?? ""
     ];
-  const lockNotice = tournamentLock(tournament, panel?.role);
-  const note = finishedNote(tournament, panel?.role);
+  const lockNotice = tournamentLock(
+    tournament,
+    kindOf(tournament),
+    panel?.role
+  );
+  const note = finishedNote(tournament, kindOf(tournament), panel?.role);
   const pairsLock =
     !lockNotice && actions.edit.state === "disabled"
       ? actions.edit.reason
@@ -371,23 +375,36 @@ export type PairPageView =
 
 /** What the pair pages read besides the tournament, in parallel. */
 type PairData = {
+  /** The tournament's kind: which pair rules apply (issue 37). */
+  kind: TournamentKind;
   pairs: PairAdminEntry[];
   players: PairPlayerOption[];
+  /** The official categories, or an evento's own, in their order. */
   categories: Category[];
 };
 
-async function loadPairData(options: TournamentPageOptions, slug: string) {
+async function loadPairData(
+  options: PlayPageOptions,
+  tournament: TournamentAdminRecord
+): Promise<PairData> {
   const [pairs, players, categories] = await Promise.all([
-    options.pairs.list(slug),
+    options.pairs.list(tournament.slug),
     options.pairs.players(),
-    options.pairs.categories(),
+    options.pairs.categories(tournament.slug),
   ]);
-  return { pairs, players, categories };
+  return { kind: tournament.kind ?? "federation", pairs, players, categories };
 }
+
+/** The field errors in the words of the tournament's kind. */
+const inKindWords = (
+  errors: readonly PairFieldError[],
+  kind: TournamentKind
+): PairFieldError[] =>
+  errors.map(error => ({ ...error, message: forKind(error.message, kind) }));
 
 /** The common start of a pair page: permission, tournament, refusal, data. */
 async function startPairPage(
-  options: TournamentPageOptions,
+  options: PlayPageOptions,
   type: "add-pair" | "edit-pair"
 ): Promise<
   | { done: PageResult<PairPageView> }
@@ -413,7 +430,7 @@ async function startPairPage(
   }
 
   try {
-    return { tournament, data: await loadPairData(options, tournament.slug) };
+    return { tournament, data: await loadPairData(options, tournament) };
   } catch (error) {
     logFailure(options.log ?? defaultLog, `${type} (reading pairs)`, error);
     return {
@@ -427,6 +444,7 @@ const stateOf = (data: PairData, editing?: ExistingPair): PairState => ({
   categories: data.categories,
   existingPairs: data.pairs.map(existingOf),
   editing,
+  onePairPerPlayer: ONE_PAIR_PER_PLAYER[data.kind],
 });
 
 /** The selector's labels: the registry less the players paired in the category. */
@@ -440,7 +458,8 @@ function offeredPlayers(
     data.players,
     data.pairs.map(existingOf),
     categoryId,
-    editingId
+    editingId,
+    ONE_PAIR_PER_PLAYER[data.kind]
   ).map(player => labels.get(player.slug) ?? player.name);
 }
 
@@ -472,7 +491,7 @@ const readPairPost = async (
  * since the request's copy is what passed the checks.
  */
 async function conflictErrors(
-  options: TournamentPageOptions,
+  options: PlayPageOptions,
   tournament: TournamentAdminRecord,
   data: PairData,
   values: PairFormValues,
@@ -493,7 +512,7 @@ async function conflictErrors(
 
 /** The pair as stored now, or `undefined` if gone or unreadable. */
 async function currentPair(
-  options: TournamentPageOptions,
+  options: PlayPageOptions,
   tournament: TournamentAdminRecord,
   pairId: number
 ): Promise<PairAdminEntry | undefined> {
@@ -535,7 +554,7 @@ function lockErrors(
  * tournament screen.
  */
 export async function newPairPage(
-  options: TournamentPageOptions
+  options: PlayPageOptions
 ): Promise<PageResult<PairPageView>> {
   const { request, log = defaultLog } = options;
   const start = await startPairPage(options, "add-pair");
@@ -552,7 +571,7 @@ export async function newPairPage(
       categories: data.categories.map(category => ({
         id: category.id,
         name: category.name,
-        href: newPairPath(tournament.slug, category.id),
+        href: newPairPath(tournament, category.id),
         count: data.pairs.filter(pair => pair.categoryId === category.id)
           .length,
       })),
@@ -590,7 +609,7 @@ export async function newPairPage(
       categoryName: category.name,
       players: offeredPlayers(data, category.id),
       values,
-      errors,
+      errors: inKindWords(errors, data.kind),
       failure,
       ...(finishProblems && { finishProblems }),
     },
@@ -629,7 +648,7 @@ export async function newPairPage(
   }
   return {
     kind: "redirect",
-    location: `${tournamentCategoryPath(tournament.slug, category.id)}?pareja=agregada`,
+    location: `${tournamentCategoryPath(tournament, category.id)}?pareja=agregada`,
   };
 }
 
@@ -642,7 +661,7 @@ export async function newPairPage(
  * changed in between (a result loaded meanwhile) warns again.
  */
 export async function editPairPage(
-  options: TournamentPageOptions
+  options: PlayPageOptions
 ): Promise<PageResult<PairPageView>> {
   const { request, log = defaultLog } = options;
   const start = await startPairPage(options, "edit-pair");
@@ -697,7 +716,7 @@ export async function editPairPage(
       }),
       players: offeredPlayers(data, pair.categoryId, pair.id),
       values,
-      errors,
+      errors: inKindWords(errors, data.kind),
       failure,
     },
   });
@@ -768,7 +787,7 @@ export async function editPairPage(
   }
   return {
     kind: "redirect",
-    location: `${tournamentCategoryPath(tournament.slug, check.value.categoryId)}?pareja=guardada`,
+    location: `${tournamentCategoryPath(tournament, check.value.categoryId)}?pareja=guardada`,
   };
 }
 

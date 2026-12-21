@@ -166,6 +166,14 @@ describe("readEventoSheet (snapshot quirks)", () => {
     ]);
   });
 
+  it("refuses a slug reserved for an admin page, as the admin form does", () => {
+    const { problems } = readEventoSheet({ ...EVENT, slug: "nuevo" }, SNAPSHOT);
+
+    expect(problems).toEqual([
+      'The evento slug "nuevo" is reserved for an admin page (/admin/eventos/nuevo).',
+    ]);
+  });
+
   it("imports nothing from the estado tab's default row", () => {
     expect(sheet().warnings).toEqual([]);
     const { warnings } = sheet({

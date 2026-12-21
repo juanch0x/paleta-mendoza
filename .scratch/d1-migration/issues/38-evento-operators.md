@@ -12,15 +12,15 @@
 
 **Blocked by:** 37
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The admin assigns two operators to an evento and removes one; the picker offers only active operators
-- [ ] An operator sees only their assigned eventos in `draft` or `in_progress`; a finished one disappears and its screen answers 403
-- [ ] An operator gets the same 403 for an unknown slug, an unassigned evento and a finished one, and nothing is written
-- [ ] In `in_progress` pair edits are refused for the operator (409) and allowed for the admin
-- [ ] An operator assigned to a torneo only gets 403 on every evento, and the other way round
-- [ ] Permission helper tests cover every evento action by role and status
-- [ ] Checked by the owner on the Worker Preview on a phone, as admin and as operator
+- [x] The admin assigns two operators to an evento and removes one; the picker offers only active operators
+- [x] An operator sees only their assigned eventos in `draft` or `in_progress`; a finished one disappears and its screen answers 403
+- [x] An operator gets the same 403 for an unknown slug, an unassigned evento and a finished one, and nothing is written
+- [x] In `in_progress` pair edits are refused for the operator (409) and allowed for the admin
+- [x] An operator assigned to a torneo only gets 403 on every evento, and the other way round
+- [x] Permission helper tests cover every evento action by role and status
+- [x] Checked by the owner on the Worker Preview on a phone, as admin and as operator
 
 **Out of scope:**
 
@@ -36,3 +36,12 @@
 - **PRs** target `feat/d1`; the body starts with "## Why this way" then "## Scenarios covered". Vitest runs with `--exclude '.claude/**'`.
 
 ## Comments
+- 2026-12-18 (resolved, PR #72): the admin assigns Better Auth operator accounts to an evento from its Operadores screen, which is shared with the torneo's (`OperatorsScreen.astro`). The repository statements are parameterized by kind (`createD1OperatorAssignments(db, kind)`). An assigned operator sees the evento list and evento screen (`eventoViewRoute`) and the play routes only. The evento's settings, categories, scoring and operator screens stay admin-only (`eventoRoute`).
+  - Unknown, unassigned and finished eventos give an operator the same 403; only the admin sees 404.
+  - A torneo assignment grants nothing on an evento, and an evento assignment nothing on a torneo.
+  - `operator-access-matrix.test.ts` runs every route × role × status for both kinds, asserts exact statuses and the store method reached, and fails if a route is unclassified.
+  - A banned operator who is still assigned is refused at the middleware.
+  - The page view no longer carries other operators' ids.
+  - Also fixed: "Ver partidos" wrapping one letter per line at 390px.
+  - Risk and reliability reviews found no blockers; their fixes were applied.
+  - Checked by the agent on local D1 (curl and headless Chrome at 390px), since the owner delegated hands-on testing for phase 5.

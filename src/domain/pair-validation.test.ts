@@ -412,3 +412,40 @@ describe("playersChangeToConfirm (new players for a pair with results)", () => {
     );
   });
 });
+
+describe("a player in several pairs of one category (evento, issue 37)", () => {
+  const evento = (existingPairs: ExistingPair[]): PairState => ({
+    ...state(existingPairs),
+    onePairPerPlayer: false,
+  });
+
+  it("accepts a player already in another pair of the category", () => {
+    expect(
+      pairProblems(
+        input("ana-diaz", "eva-ruiz"),
+        evento([pair(1, "ana-diaz", "beto-paz")])
+      )
+    ).toEqual([]);
+  });
+
+  it("still refuses the same two players in either order", () => {
+    expect(
+      pairProblems(
+        input("beto-paz", "ana-diaz"),
+        evento([pair(1, "ana-diaz", "beto-paz")])
+      )
+    ).toEqual([
+      { field: "player1", message: PAIR_MESSAGES.pairTaken("Tercera") },
+    ]);
+  });
+
+  it("offers every player in the selector", () => {
+    const taken = [pair(1, "ana-diaz", "beto-paz")];
+    expect(
+      selectablePlayers(PLAYERS, taken, "tercera", undefined, false)
+    ).toEqual(PLAYERS);
+    expect(
+      selectablePlayers(PLAYERS, taken, "tercera").map(p => p.slug)
+    ).toEqual(["caro-sosa", "dani-gil", "eva-ruiz"]);
+  });
+});
