@@ -1,4 +1,9 @@
-import { parseSets, type ScoringRule } from "./parse-sets.js";
+import {
+  isFinishedSet,
+  parseSets,
+  setsProblem,
+  type ScoringRule,
+} from "./parse-sets.js";
 import type {
   InvalidResult,
   Pareja,
@@ -87,12 +92,53 @@ export function construirPartidos(
  * a typed result is: the sets when they are valid under `rule`, otherwise no
  * sets and the result flagged as invalid. An evento reads each match under
  * its own category's rule (issue 34).
+ *
+ * With `partialIsPending` (an evento in progress, issue 39), a partial
+ * result, one still being played, reads as pending (no sets, counted by no
+ * standing) instead of "Error de carga": the torneo page never shows a
+ * result that is not final either, since its admin stores final results
+ * only. A broken result (a tie, a set past its target, a set after the
+ * winner) is still flagged.
  */
 export function resultUnderScoring(
   sets: readonly SetScore[],
-  rule: ScoringRule
+  rule: ScoringRule,
+  { partialIsPending = false }: { partialIsPending?: boolean } = {}
 ): { sets: SetScore[]; resultadoInvalido?: InvalidResult } {
-  return interpretarSets(sets.map(([a, b]) => `${a}-${b}`).join(" "), rule);
+  const read = interpretarSets(
+    sets.map(([a, b]) => `${a}-${b}`).join(" "),
+    rule
+  );
+  if (partialIsPending && read.resultadoInvalido && isPartialResult(sets, rule))
+    return { sets: [] };
+  return read;
+}
+
+/**
+ * Whether stored sets are a result still being played under `rule`: no side
+ * has won yet, every set but the last is finished, and the last is either
+ * finished or under its target. A tie is allowed only in the last set,
+ * which may be in play (`4-4`).
+ */
+export function isPartialResult(
+  sets: readonly SetScore[],
+  rule: ScoringRule
+): boolean {
+  if (sets.length === 0 || sets.length > rule.mejorDe) return false;
+  if (rule.tantos.length !== rule.mejorDe) return false;
+  const last = sets.length - 1;
+  const playing = sets.every(([a, b], index) => {
+    const target = rule.tantos[index];
+    if (a < 0 || b < 0 || !Number.isInteger(a) || !Number.isInteger(b))
+      return false;
+    if (index < last) return isFinishedSet([a, b], target);
+    return isFinishedSet([a, b], target) || Math.max(a, b) < target;
+  });
+  if (!playing) return false;
+  const finished = sets.filter((score, index) =>
+    isFinishedSet(score, rule.tantos[index])
+  );
+  return setsProblem(finished, rule)?.kind === "missing";
 }
 
 /**

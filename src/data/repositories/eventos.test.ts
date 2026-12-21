@@ -6,11 +6,15 @@ import {
   EVENTO_PLAYERS_SQL,
   EVENTOS_SQL,
   STORED_EVENTOS,
+  eventosSql,
+  storedEventos,
+  type FixtureEvento,
 } from "../../tests/evento-fixtures";
 import { createMigratedLocalD1 } from "../../tests/local-d1";
 import { createD1EventoRepository } from "./d1-eventos";
 import { createInMemoryEventoRepository } from "./memory";
 import { buildStandings } from "../../domain/standings";
+import { tournamentDataResponse } from "../../server/public/tournament-api";
 import type { PublishedEventoRepository } from "./types";
 
 // The contract of `PublishedEventoRepository` (issue 34). Every adapter
@@ -194,5 +198,139 @@ describe("D1 evento reads", () => {
       [0, 0],
       [0, 0],
     ]);
+  });
+});
+
+// A result still being played (issue 39): on an evento in progress it reads
+// as pending, as the torneo page shows a match without a final result, never
+// as "Error de carga"; a broken one is still flagged, and a finished evento
+// keeps flagging an incomplete result.
+const BEST_OF_THREE = { bestOf: 3, targets: [12, 12, 7] };
+const partialEvento = (
+  id: number,
+  slug: string,
+  status: FixtureEvento["status"]
+): FixtureEvento => ({
+  id,
+  slug,
+  nombre: slug,
+  status,
+  categories: [
+    { id: id * 10, nombre: "Primera", scoring: BEST_OF_THREE, sortOrder: 10 },
+  ],
+  pairs: [
+    { id: id * 10 + 1, category: id * 10, zona: "A", players: [1, 2] },
+    { id: id * 10 + 2, category: id * 10, zona: "A", players: [3, 4] },
+  ],
+  matches: [
+    [[12, 8]],
+    [
+      [12, 8],
+      [5, 5],
+    ],
+    [
+      [12, 8],
+      [8, 12],
+      [3, 2],
+    ],
+    [[12, 12]],
+    [[14, 8]],
+    [
+      [12, 8],
+      [12, 10],
+    ],
+  ].map((sets, index) => ({
+    number: index + 1,
+    category: id * 10,
+    fase: "grupo",
+    zona: "A",
+    sets: sets as [number, number][],
+    sides: [id * 10 + 1, id * 10 + 2] as [number, number],
+  })),
+});
+const PARTIAL_EVENTOS = [
+  partialEvento(6, "en-juego", "in_progress"),
+  partialEvento(7, "terminado-incompleto", "finished"),
+];
+
+describe("a partial result", () => {
+  beforeAll(async () => {
+    for (const sql of eventosSql(PARTIAL_EVENTOS))
+      await proxy.env.DB.prepare(sql).run();
+  });
+
+  describe.each([
+    ["D1", () => createD1EventoRepository(proxy.env.DB)],
+    [
+      "in-memory",
+      () => createInMemoryEventoRepository(storedEventos(PARTIAL_EVENTOS)),
+    ],
+  ] as [string, () => PublishedEventoRepository][])("(%s)", (_, create) => {
+    it("reads as pending on an evento in progress, never as an error", async () => {
+      const evento = await create().get("en-juego");
+      const [one, inPlay, third, tie, overTarget, done] = evento!.partidos;
+      for (const partial of [one, inPlay, third]) {
+        expect(partial.sets).toEqual([]);
+        expect(partial.resultadoInvalido).toBeUndefined();
+      }
+      // A broken result is still flagged.
+      expect(tie.resultadoInvalido).toMatchObject({ raw: "12-12" });
+      expect(overTarget.resultadoInvalido).toMatchObject({ raw: "14-8" });
+      expect(done.sets).toEqual([
+        [12, 8],
+        [12, 10],
+      ]);
+      // Only the final result counts in the standings.
+      const standings = buildStandings(evento!.parejas, evento!.partidos);
+      expect(standings.map(row => [row.pg, row.pp])).toEqual([
+        [1, 0],
+        [0, 1],
+      ]);
+    });
+
+    it("is still flagged on a finished evento", async () => {
+      const evento = await create().get("terminado-incompleto");
+      expect(evento!.partidos[0].resultadoInvalido).toMatchObject({
+        raw: "12-8",
+      });
+    });
+  });
+});
+
+// The body the evento page polls (issue 39): while in progress it carries
+// the delay and the notice, so each refresh updates them; a finished
+// evento's has none, which is what keeps its page from polling.
+describe("/api/eventos/<slug>.json", () => {
+  const answer = async (slug: string) =>
+    (await tournamentDataResponse(
+      { tournaments: createD1EventoRepository(proxy.env.DB) },
+      slug
+    ).then(response => response.json())) as Record<string, unknown>;
+
+  it("an evento in progress carries its delay and notice", async () => {
+    const body = await answer("torneo-otono");
+    expect(body.status).toEqual({
+      delayMinutes: 15,
+      notice: "Se juega en la cancha 2",
+      noticeUpdatedAt: "2027-03-07T13:00:00.000Z",
+    });
+    expect(body).toHaveProperty("parejas");
+    expect(body).toHaveProperty("partidos");
+    expect(body).toHaveProperty("categorias");
+  });
+
+  // `en-juego` is seeded by "a partial result" above.
+  it("an evento in progress with neither serves both as null", async () => {
+    const body = await answer("en-juego");
+    expect(body.status).toEqual({
+      delayMinutes: null,
+      notice: null,
+      noticeUpdatedAt: null,
+    });
+  });
+
+  it("a finished evento has no status", async () => {
+    const body = await answer("copa-verano");
+    expect(body).not.toHaveProperty("status");
   });
 });

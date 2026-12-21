@@ -26,8 +26,8 @@ type Props = {
   /**
    * Set on an evento page (`/api/eventos/<slug>.json`): the island renders
    * the evento as its Sheets page did, with its header, the search and its
-   * categories in their order, or its agenda. It never polls: polling an
-   * evento in progress is issue 39.
+   * categories in their order, or its agenda. An evento in progress polls
+   * like a tournament in progress (issue 39).
    */
   evento?: EventoView;
 };
@@ -115,8 +115,9 @@ export function TournamentStaleNotice({ loadedAt }: { loadedAt: number }) {
  * renders with `ActiveTournament` as a finished tournament page always did.
  * The states and their order live in `createTournamentLoader`.
  *
- * While the tournament is in progress (the payload has a `status`), it
- * refreshes every 120 seconds while the tab is visible (issue 28), so a
+ * While the tournament or evento is in progress (the payload has a
+ * `status`), it refreshes every 120 seconds while the tab is visible
+ * (issue 28; eventos, issue 39), so a
  * result loaded in the admin shows without a reload. A finished tournament
  * never polls, and neither does one that answered 404 (back to draft).
  * After two failed refreshes in a row it says the data is stale, until the
@@ -145,14 +146,16 @@ export default function TournamentFromEndpoint({ src, evento }: Props) {
     return () => created.dispose();
   }, [src]);
 
+  // Both kinds poll while in progress (issue 28; eventos, issue 39): the
+  // payload has a `status` only then.
   const live =
-    !evento &&
-    state.status === "ready" &&
-    state.tournament.status !== undefined;
+    state.status === "ready" && state.tournament.status !== undefined;
   useEffect(() => {
     if (!live || !loader) return;
     return startLivePolling(async () => {
-      if ((await loader.refresh()) === "failed") setFailures(n => n + 1);
+      const outcome = await loader.refresh();
+      if (outcome === "failed") setFailures(n => n + 1);
+      return outcome; // "failed" backs the polling off
     });
   }, [live, loader]);
 
@@ -163,9 +166,14 @@ export default function TournamentFromEndpoint({ src, evento }: Props) {
     loader?.load();
   };
 
+  const stale = failures >= STALE_AFTER_FAILURES && loadedAt !== undefined && (
+    <TournamentStaleNotice loadedAt={loadedAt} />
+  );
+
   if (evento)
     return (
       <div ref={container} tabIndex={-1} className="outline-none">
+        {state.status === "ready" && stale}
         {state.status !== "ready" && (
           <div className="mt-8">
             {state.status === "loading" && <TournamentSkeleton />}
@@ -202,9 +210,7 @@ export default function TournamentFromEndpoint({ src, evento }: Props) {
       {state.status === "gone" && <TournamentGone />}
       {state.status === "ready" && (
         <>
-          {failures >= STALE_AFTER_FAILURES && loadedAt !== undefined && (
-            <TournamentStaleNotice loadedAt={loadedAt} />
-          )}
+          {stale}
           {/* The delay and the notice of the tournament in progress. */}
           {state.tournament.status && (
             <TournamentStatusNotice live={state.tournament.status} />

@@ -182,7 +182,7 @@ export default function TournamentAgenda({
   initialTournament,
   live,
 }: Props) {
-  const today = useMemo(() => localDate(new Date()), []);
+  const [today, setToday] = useState(() => localDate(new Date()));
   const [selectedDate, setSelectedDate] = useState(today);
   const [tournamentStatus, setTournamentStatus] = useState<TournamentStatus>();
   const [state, setState] = useState<TournamentState>(() => {
@@ -204,6 +204,25 @@ export default function TournamentAgenda({
     }
     return { status: "missing-source" };
   });
+
+  // A refreshed evento (the polling of one in progress, issue 39) replaces
+  // the one on screen, as in `ActiveTournament`; adjusted while rendering.
+  const [shownTournament, setShownTournament] = useState(initialTournament);
+  if (initialTournament && initialTournament !== shownTournament) {
+    setShownTournament(initialTournament);
+    // A page left open past midnight moves to the new day, unless the
+    // reader chose another one.
+    const now = localDate(new Date());
+    if (now !== today) {
+      setToday(now);
+      if (selectedDate === today) setSelectedDate(now);
+    }
+    setState({
+      status: "ready",
+      tournament: initialTournament,
+      updatedAt: new Date(),
+    });
+  }
 
   useEffect(() => {
     if (initialTournament || !parejasUrl || !partidosUrl) return;

@@ -1486,6 +1486,12 @@ export function toArchiveRecords(
       : { tipo: "label", label: "A definir" };
   };
 
+  // A partial result of an evento in progress reads as pending (issue 39).
+  const inProgress = new Set(
+    tournamentRows
+      .filter(row => row.status === "in_progress")
+      .map(row => row.id)
+  );
   const partidosBy = new Map<number, PartidoResuelto[]>();
   for (const row of matchRows) {
     const [fecha, hora] = row.scheduledAt?.split("T") ?? [];
@@ -1502,7 +1508,9 @@ export function toArchiveRecords(
       rule === null
         ? resultUnderUnreadableScoring(stored)
         : rule
-          ? resultUnderScoring(stored, rule)
+          ? resultUnderScoring(stored, rule, {
+              partialIsPending: inProgress.has(row.tournamentId),
+            })
           : { sets: stored };
     const partido: PartidoResuelto = {
       id: String(row.number),
