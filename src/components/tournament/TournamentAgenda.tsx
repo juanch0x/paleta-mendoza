@@ -205,6 +205,18 @@ export default function TournamentAgenda({
     return { status: "missing-source" };
   });
 
+  // A refreshed evento (the polling of one in progress, issue 39) replaces
+  // the one on screen, as in `ActiveTournament`; adjusted while rendering.
+  const [shownTournament, setShownTournament] = useState(initialTournament);
+  if (initialTournament && initialTournament !== shownTournament) {
+    setShownTournament(initialTournament);
+    setState({
+      status: "ready",
+      tournament: initialTournament,
+      updatedAt: new Date(),
+    });
+  }
+
   useEffect(() => {
     if (initialTournament || !parejasUrl || !partidosUrl) return;
     const source = { parejasUrl, partidosUrl };

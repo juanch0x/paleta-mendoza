@@ -168,7 +168,8 @@ export function createInMemoryEventoRepository(
       if (!rule) return { ...partido };
       const { sets, resultadoInvalido } = resultUnderScoring(
         partido.sets,
-        rule
+        rule,
+        { partialIsPending: evento.status === "in_progress" }
       );
       return {
         ...partido,

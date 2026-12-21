@@ -102,11 +102,23 @@ describe("TournamentFromEndpoint on an evento page", () => {
     expect(text).toContain("Copa Verano");
   });
 
-  it("shows the delay and notice of an evento in progress, and does not poll", async () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "setTimeout", "Date"] });
+  it("shows the delay and notice of an evento in progress, and refreshes them with the poll", async () => {
+    vi.useFakeTimers({
+      toFake: ["setInterval", "setTimeout", "clearTimeout", "Date"],
+    });
+    const first = await payloadOf("torneo-otono");
+    const later = {
+      ...first,
+      status: {
+        delayMinutes: 30,
+        notice: "Pasamos a la cancha 3",
+        noticeUpdatedAt: "2027-03-07T14:00:00.000Z",
+      },
+    };
+    let call = 0;
     const fetch = vi.fn(
       async () =>
-        new Response(JSON.stringify(await payloadOf("torneo-otono")), {
+        new Response(JSON.stringify(call++ === 0 ? first : later), {
           status: 200,
         })
     );
@@ -123,9 +135,45 @@ describe("TournamentFromEndpoint on an evento page", () => {
       await vi.advanceTimersByTimeAsync(10);
     });
     expect(container.textContent).toContain("Se juega en la cancha 2");
+    expect(container.textContent).toContain(
+      "Los partidos vienen con ~15 min de demora"
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(120_000);
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(container.textContent).toContain("Pasamos a la cancha 3");
+    expect(container.textContent).toContain(
+      "Los partidos vienen con ~30 min de demora"
+    );
+    expect(container.textContent).not.toContain("Se juega en la cancha 2");
+
+    // No live dot for eventos (issue 39): the island asks only its own
+    // endpoint, never the header's /api/torneo-en-juego.json.
+    for (const [url] of fetch.mock.calls as unknown as [string][])
+      expect(url).toBe("/api/eventos/torneo-otono.json");
+  });
+
+  it("a finished evento does not poll", async () => {
+    vi.useFakeTimers({
+      toFake: ["setInterval", "setTimeout", "clearTimeout", "Date"],
+    });
+    const body = await payloadOf("copa-verano");
+    const fetch = vi.fn(async () => ok(body)());
+    vi.stubGlobal("fetch", fetch);
+    await act(async () => {
+      root.render(
+        <TournamentFromEndpoint
+          src="/api/eventos/copa-verano.json"
+          evento={{ view: "general", identity }}
+        />
+      );
+    });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10 * 60_000);
     });
+    expect(container.textContent).toContain("Copa Verano");
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
