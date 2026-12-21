@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { PlatformProxy } from "wrangler";
 
-import { createD1EventoRepository } from "../../data/repositories/d1";
+import { createD1EventoRepository } from "../../data/repositories/d1-eventos";
 import { createInMemoryEventoRepository } from "../../data/repositories/memory";
 import {
   EVENTO_CLUB,
