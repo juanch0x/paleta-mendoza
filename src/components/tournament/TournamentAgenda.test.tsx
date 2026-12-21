@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ActiveTournament } from "@/data/tournament-data";
 import { clubs } from "@/data/clubs";
@@ -77,6 +77,32 @@ const sampleTournament = (
 });
 
 describe("TournamentAgenda", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('shows "Actualizado" with the time the data was loaded', () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const loadedAt = new Date(2026, 11, 4, 18, 5);
+    vi.setSystemTime(loadedAt);
+
+    const html = renderToStaticMarkup(
+      <TournamentAgenda
+        tournament={sampleTournament("2026-12-04")}
+        identity={nucleoIdentity}
+      />
+    );
+
+    // The runtime's es-AR medium date and short time (12 or 24 hours
+    // depending on its ICU data).
+    const expected = new Intl.DateTimeFormat("es-AR", {
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(loadedAt);
+    expect(html).toContain(`Actualizado: ${expected}`);
+    expect(expected).toMatch(/4 dic 2026/);
+  });
+
   it("renders the event identity and links back to the event page, never to /torneo", () => {
     const tournament = sampleTournament(todayInMendoza());
 

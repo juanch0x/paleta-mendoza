@@ -114,6 +114,22 @@ describe("Núcleo GYE snapshot: the D1 evento view", () => {
     expect(names).not.toContain("Rocio Piperno");
   });
 
+  it("has the Núcleo A standings computed by hand from its six results", () => {
+    // Núcleo A, zone A (one set to 21): Sol Moran / Claudia Sibecas won
+    // 21-19, 21-15 and 21-11; Gemma Moiso / Rocío Piperno lost 19-21 and won
+    // 21-18 and 21-14; Angelina Torti / Josefina Lopez lost 14-21, 15-21
+    // and 15-21. Checked apart from the snapshot file.
+    const rows = viewOf(body).standings["Núcleo A|A"];
+    expect(rows[0]).toBe("1. Sol Moran / Claudia Sibecas PG 3 PP 0 DS 3 DT 18");
+    expect(rows[1]).toBe("2. Gemma Moiso / Rocío Piperno PG 2 PP 1 DS 1 DT 8");
+    expect(rows[3]).toBe(
+      "4. Angelina Torti / Josefina Lopez PG 0 PP 3 DS -3 DT -19"
+    );
+  });
+
+  // Updating this snapshot (`vitest -u`) needs a human review of the
+  // diff, above all of its "standings" block: a wrong standings change
+  // would otherwise be frozen as the new truth.
   it("matches the frozen view: pairs, matches, results and standings", async () => {
     await expect(
       JSON.stringify(viewOf(body), null, 2) + "\n"
