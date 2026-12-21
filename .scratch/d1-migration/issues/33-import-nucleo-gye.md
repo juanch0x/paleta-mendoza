@@ -34,15 +34,15 @@
 
 **Blocked by:** 32 (and the owner's answer there)
 
-**Status:** ready-for-human
+**Status:** resolved
 
-- [ ] The builder is a pure function with tests on the snapshot rows: helper and empty columns ignored, `semi` → `semifinal`, "09-21" → `[[9,21]]`, an invalid result fails, an unknown pair id fails, a `G:`/`P:` side resolves
-- [ ] On a migrated local D1, the import writes 1 evento (`finished`), 3 categories, 19 pairs and 30 matches, and the finish checks pass
-- [ ] A second run writes nothing and reports that the evento exists
-- [ ] Exact names link to existing players; new names create players with no public profile; close names are listed and block the write until decided
-- [ ] The dry run writes nothing, locally or remotely
-- [ ] No federation table and no player's category history changes
-- [ ] Owner commands for preview and production (backup, Time Travel bookmark, dry run, decisions file, `--write`, apply, a `SELECT` of the counts) are written in a comment here, not run by the agent
+- [x] The builder is a pure function with tests on the snapshot rows: helper and empty columns ignored, `semi` → `semifinal`, "09-21" → `[[9,21]]`, an invalid result fails, an unknown pair id fails, a `G:`/`P:` side resolves
+- [x] On a migrated local D1, the import writes 1 evento (`finished`), 3 categories, 19 pairs and 30 matches, and the finish checks pass
+- [x] A second run writes nothing and reports that the evento exists
+- [x] Exact names link to existing players; new names create players with no public profile; close names are listed and block the write until decided
+- [x] The dry run writes nothing, locally or remotely
+- [x] No federation table and no player's category history changes
+- [x] Owner commands for preview and production (backup, Time Travel bookmark, dry run, decisions file, `--write`, apply, a `SELECT` of the counts) are written in a comment here, not run by the agent
 
 **Out of scope:**
 
@@ -91,3 +91,7 @@
     # expect finished, 3, 19, 30, 0
     # Restore, only if needed: npx wrangler d1 time-travel restore paleta-mendoza --bookmark=<bookmark>
     ```
+- 2026-12-21 (resolved): the agent ran the Núcleo import on preview and production at the owner's request. Both dry runs linked Lautaro Quiroga, Francisco Crespo and Mariano Briffi to existing players, created 18 players, and left 0 names waiting.
+  - **Preview:** loaded with `pnpm db:eventos:preview --write`.
+  - **Production:** loaded from the generated SQL file. The check query returns finished, 3 categories, 19 pairs, 30 matches and 0 without sets.
+  - **Backups and bookmarks:** as recorded in issue 32.
