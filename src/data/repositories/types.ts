@@ -2,7 +2,11 @@ import type { ClubId } from "../clubs.js";
 import type { ArchivedTournament } from "../../domain/archived-tournament.js";
 import type { AnnualTableEntry } from "../../domain/annual-table.js";
 import type { PairRecord } from "../../domain/player-record.js";
-import type { CategoriaOficial, Player } from "../../domain/player.js";
+import type {
+  CategoriaOficial,
+  Player,
+  PosicionAnual,
+} from "../../domain/player.js";
 import type {
   CategoryRow,
   OfficialWrites,
@@ -90,9 +94,13 @@ export type PlayerRecord = {
   clubId: string | null;
 };
 
-/** A player in the admin list, with their category history (by `desde`). */
+/**
+ * A player in the admin list, with their category history (by `desde`) and
+ * positions (by `anio`).
+ */
 export type PlayerListEntry = PlayerRecord & {
   categorias: CategoriaOficial[];
+  posiciones: PosicionAnual[];
 };
 
 /** A player's stored category history and positions, in any order. */

@@ -1,5 +1,6 @@
 import { isoYear } from "../../domain/archived-tournament";
-import { categoryOn } from "../../domain/player-official";
+import { categorySlug } from "../../domain/categories";
+import { categoryOn, positionIn } from "../../domain/player-official";
 import {
   latestCategoryRow,
   confirmationParagraphs,
@@ -8,6 +9,7 @@ import {
   type CategoryOption,
   type OfficialField,
   type OfficialInput,
+  type PositionValue,
 } from "../../domain/player-official-change";
 import {
   PLAYER_MESSAGES,
@@ -201,8 +203,15 @@ export type PlayerListItem = {
   /** The player's name, under the field name `filterPlayers` reads. */
   nombreOficial: string;
   clubName?: string;
-  /** The official category in effect today. */
+  /** The official category in effect today, by name. */
   categoria?: string;
+  /**
+   * That category's id (`categorySlug` of the name, as stored ids are), the
+   * key of the category filter.
+   */
+  categoryId?: string;
+  /** The position for this year (the latest earlier year carries forward). */
+  posicion?: PositionValue;
 };
 
 /**
@@ -217,6 +226,11 @@ export type ArchiveCheckView =
 export type PlayerListView =
   | {
       players: PlayerListItem[];
+      /**
+       * The categories, highest first (`sort_order`), for the filter. Empty
+       * if they could not be read: the list still shows.
+       */
+      categories: Pick<CategoryOption, "id" | "name">[];
       savedSlug?: string;
       createdSlug?: string;
       archiveCheck?: ArchiveCheckView;
@@ -244,6 +258,22 @@ async function runArchiveCheck(
 }
 
 /**
+ * The categories the list filter offers. Their failure never fails the
+ * list: the filter then offers only "Todas" and "Sin cargar".
+ */
+async function listCategories(
+  categories: Pick<CategoryRepository, "list">,
+  log: Logger
+): Promise<CategoryOption[]> {
+  try {
+    return await categoryOptions(categories);
+  } catch (error) {
+    logFailure(log, "category list", error);
+    return [];
+  }
+}
+
+/**
  * The list of players by name, with their club and the category in effect on
  * `today`, a confirmation after a save, and the archived pairs that break the
  * below-category diagnostic (`archiveCheck`; during the recess no other page
@@ -254,6 +284,7 @@ export async function playerListPage(options: {
   url: URL;
   players: Pick<PlayerAdminRepository, "list">;
   clubs: Pick<ClubRepository, "list">;
+  categories: Pick<CategoryRepository, "list">;
   /** The archive player check (`listArchivePlayerProblems` on D1). */
   archiveCheck?: () => Promise<ArchivePlayerProblems[]>;
   today?: string;
@@ -262,11 +293,13 @@ export async function playerListPage(options: {
   const { url, today = mendozaToday(), log = defaultLog } = options;
   let players: PlayerListEntry[];
   let clubs: Club[];
+  let categories: CategoryOption[];
   let archiveCheck: ArchiveCheckView | undefined;
   try {
-    [players, clubs, archiveCheck] = await Promise.all([
+    [players, clubs, categories, archiveCheck] = await Promise.all([
       options.players.list(),
       options.clubs.list(),
+      listCategories(options.categories, log),
       runArchiveCheck(options.archiveCheck, log),
     ]);
   } catch (error) {
@@ -275,12 +308,17 @@ export async function playerListPage(options: {
   }
 
   const clubNames = new Map(clubs.map(club => [club.id, club.name]));
-  const items = players.map(player => ({
-    slug: player.slug,
-    nombreOficial: player.name,
-    clubName: player.clubId ? clubNames.get(player.clubId) : undefined,
-    categoria: categoryOn(player, today)?.categoria,
-  }));
+  const items = players.map(player => {
+    const categoria = categoryOn(player, today)?.categoria;
+    return {
+      slug: player.slug,
+      nombreOficial: player.name,
+      clubName: player.clubId ? clubNames.get(player.clubId) : undefined,
+      categoria,
+      categoryId: categoria === undefined ? undefined : categorySlug(categoria),
+      posicion: positionIn(player, isoYear(today))?.posicion,
+    };
+  });
   // The confirmation names a player only if they exist, so a crafted link
   // cannot make the page claim something was saved.
   const known = (slug: string | null) =>
@@ -290,6 +328,7 @@ export async function playerListPage(options: {
     status: 200,
     view: {
       players: items,
+      categories: categories.map(({ id, name }) => ({ id, name })),
       createdSlug: known(url.searchParams.get("creado")),
       savedSlug: known(url.searchParams.get("guardado")),
       archiveCheck,

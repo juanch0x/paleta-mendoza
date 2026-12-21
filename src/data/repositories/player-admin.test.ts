@@ -49,7 +49,10 @@ describe("D1 PlayerAdminRepository", () => {
     ]);
   });
 
-  it("lists players by name with their category history by date", async () => {
+  it("lists players by name with their category history by date and positions by year", async () => {
+    await proxy.env.DB.prepare(
+      "INSERT INTO player_positions (player_id, year, position) VALUES (1, 2026, 'delantero'), (1, 2025, 'zaguero')"
+    ).run();
     const repository = createD1PlayerAdminRepository(proxy.env.DB);
 
     await expect(repository.list()).resolves.toEqual([
@@ -59,8 +62,12 @@ describe("D1 PlayerAdminRepository", () => {
           { desde: "2026-01-01", categoria: "Cuarta" },
           { desde: "2026-08-28", categoria: "Tercera" },
         ],
+        posiciones: [
+          { anio: 2025, posicion: "zaguero" },
+          { anio: 2026, posicion: "delantero" },
+        ],
       },
-      { ...astesiano, categorias: [] },
+      { ...astesiano, categorias: [], posiciones: [] },
     ]);
   });
 

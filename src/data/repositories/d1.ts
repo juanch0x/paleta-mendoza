@@ -1162,8 +1162,9 @@ export function createD1MatchAdminRepository(
 /**
  * Players as the admin reads and writes them in the D1 `players` table, with
  * their category history (`player_categories`) and positions
- * (`player_positions`). The list carries each player's category history, so
- * the admin can show the category in effect today. An update writes the
+ * (`player_positions`). The list carries each player's category history and
+ * positions, so the admin can show and filter by the category in effect
+ * today and this year's position. An update writes the
  * player and the planned history rows (see `planOfficialChange`) in one
  * batch, so they change together or not at all.
  */
@@ -1293,7 +1294,7 @@ export function createD1PlayerAdminRepository(
 
   return {
     async list() {
-      const [playerRows, categoryRows] = await db.batch([
+      const [playerRows, categoryRows, positionRows] = await db.batch([
         db.select({ id: players.id, ...record }).from(players),
         db
           .select({
@@ -1304,6 +1305,10 @@ export function createD1PlayerAdminRepository(
           .from(playerCategories)
           .innerJoin(categories, eq(categories.id, playerCategories.categoryId))
           .orderBy(asc(playerCategories.playerId), asc(playerCategories.since)),
+        db
+          .select()
+          .from(playerPositions)
+          .orderBy(asc(playerPositions.playerId), asc(playerPositions.year)),
       ]);
 
       const categoriasBy = new Map<number, CategoriaOficial[]>();
@@ -1312,11 +1317,18 @@ export function createD1PlayerAdminRepository(
         list.push({ desde, categoria });
         categoriasBy.set(playerId, list);
       }
+      const posicionesBy = new Map<number, PosicionAnual[]>();
+      for (const { playerId, year, position } of positionRows) {
+        const list = posicionesBy.get(playerId) ?? [];
+        list.push({ anio: year, posicion: position });
+        posicionesBy.set(playerId, list);
+      }
 
       return playerRows
         .map(({ id, ...player }) => ({
           ...player,
           categorias: categoriasBy.get(id) ?? [],
+          posiciones: posicionesBy.get(id) ?? [],
         }))
         .sort((a, b) => a.name.localeCompare(b.name, "es"));
     },

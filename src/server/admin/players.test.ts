@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { OFFICIAL_MESSAGES } from "../../domain/player-official-change";
 import type { OfficialWrites } from "../../domain/player-official-change";
+import { filterPlayerList, NOT_LOADED } from "../../domain/player-search";
 import { PLAYER_MESSAGES } from "../../domain/player-validation";
 import type {
   Category,
@@ -49,6 +50,7 @@ const FLORES: PlayerListEntry = {
     { desde: "2026-01-01", categoria: "Cuarta" },
     { desde: "2026-08-28", categoria: "Tercera" },
   ],
+  posiciones: [{ anio: 2025, posicion: "zaguero" }],
 };
 /** Cuarta, promoted to Tercera; zaguero since 2025. */
 const FLORES_ROWS: PlayerOfficialRows = {
@@ -63,6 +65,7 @@ const ASTESIANO: PlayerListEntry = {
   name: "Alma Astesiano",
   clubId: null,
   categorias: [],
+  posiciones: [],
 };
 /**
  * Flores's official fields as the edit form loads them: the latest category
@@ -109,7 +112,7 @@ function fakeDb(
       writes.push(`create ${player.slug}`);
       guard();
       if (rows.has(player.slug)) return "duplicate";
-      rows.set(player.slug, { ...player, categorias: [] });
+      rows.set(player.slug, { ...player, categorias: [], posiciones: [] });
       officialWrites[player.slug] = writesOf;
       return "created";
     },
@@ -908,7 +911,7 @@ describe("editPlayerPage", () => {
 });
 
 describe("playerListPage", () => {
-  it("lists players by name with their club and today's category", async () => {
+  it("lists players by name with their club, today's category and this year's position", async () => {
     const db = fakeDb();
 
     await expect(
@@ -929,13 +932,23 @@ describe("playerListPage", () => {
             nombreOficial: "Agustín Flores",
             clubName: "Regatas",
             categoria: "Cuarta",
+            categoryId: "cuarta",
+            posicion: "zaguero",
           },
           {
             slug: "alma-astesiano",
             nombreOficial: "Alma Astesiano",
             clubName: undefined,
             categoria: undefined,
+            categoryId: undefined,
+            posicion: undefined,
           },
+        ],
+        categories: [
+          { id: "primera", name: "Primera" },
+          { id: "segunda", name: "Segunda" },
+          { id: "tercera", name: "Tercera" },
+          { id: "cuarta", name: "Cuarta" },
         ],
         savedSlug: "agustin-flores",
         createdSlug: undefined,
@@ -955,6 +968,122 @@ describe("playerListPage", () => {
     expect(result).toMatchObject({
       view: { players: [{ categoria: "Tercera" }, {}] },
     });
+  });
+
+  it("carries the position of an earlier year into this year", async () => {
+    // Flores's only position row is from 2025; the list is read in 2026.
+    const result = await playerListPage({
+      url: new URL(`${ORIGIN}/admin/jugadores`),
+      ...fakeDb(),
+      today: "2026-12-21",
+    });
+
+    expect(result).toMatchObject({
+      view: { players: [{ posicion: "zaguero" }, { posicion: undefined }] },
+    });
+  });
+
+  it("offers the categories from the database, highest first", async () => {
+    const result = await playerListPage({
+      url: new URL(`${ORIGIN}/admin/jugadores`),
+      ...fakeDb(),
+    });
+
+    expect(result).toMatchObject({
+      view: {
+        categories: [
+          { id: "primera", name: "Primera" },
+          { id: "segunda", name: "Segunda" },
+          { id: "tercera", name: "Tercera" },
+          { id: "cuarta", name: "Cuarta" },
+        ],
+      },
+    });
+  });
+
+  it("still lists the players, with no category options, when the categories cannot be read", async () => {
+    logs.length = 0;
+    const result = await playerListPage({
+      url: new URL(`${ORIGIN}/admin/jugadores`),
+      ...fakeDb(),
+      categories: {
+        async list() {
+          throw new Error("D1_ERROR: SELECT secret FROM categories");
+        },
+      },
+      today: "2026-08-28",
+      log,
+    });
+
+    expect(result).toMatchObject({
+      status: 200,
+      view: {
+        players: [
+          { slug: "agustin-flores", categoryId: "tercera" },
+          { slug: "alma-astesiano" },
+        ],
+        categories: [],
+      },
+    });
+    expect(logs).toEqual(["Players admin: category list failed (Error)."]);
+  });
+
+  it("filters a promoted player by today's category only", async () => {
+    // Flores was Cuarta and is Tercera since 2026-08-28.
+    const result = await playerListPage({
+      url: new URL(`${ORIGIN}/admin/jugadores`),
+      ...fakeDb(),
+      today: "2026-09-01",
+    });
+    if (result.kind !== "render" || !("players" in result.view)) {
+      throw new Error("expected the list");
+    }
+    const players = result.view.players;
+    const slugsIn = (categoryId: string) =>
+      filterPlayerList(players, { query: "", categoryId, posicion: "" }).map(
+        p => p.slug
+      );
+
+    expect(slugsIn("cuarta")).toEqual([]);
+    expect(slugsIn("tercera")).toEqual(["agustin-flores"]);
+  });
+
+  it("does not list as Sin cargar a player whose only rows are dated in the future", async () => {
+    // `categoryOn` and `positionIn` fall back to the first entry: "Sin
+    // cargar" means no row at all.
+    const futuro: PlayerListEntry = {
+      slug: "bruno-futuro",
+      name: "Bruno Futuro",
+      clubId: null,
+      categorias: [{ desde: "2027-03-01", categoria: "Segunda" }],
+      posiciones: [{ anio: 2027, posicion: "delantero" }],
+    };
+    const result = await playerListPage({
+      url: new URL(`${ORIGIN}/admin/jugadores`),
+      ...fakeDb([futuro]),
+      today: "2026-12-21",
+    });
+
+    expect(result).toMatchObject({
+      view: {
+        players: [
+          {
+            slug: "bruno-futuro",
+            categoria: "Segunda",
+            categoryId: "segunda",
+            posicion: "delantero",
+          },
+        ],
+      },
+    });
+    if (result.kind !== "render" || !("players" in result.view)) return;
+    expect(
+      filterPlayerList(result.view.players, {
+        query: "",
+        categoryId: NOT_LOADED,
+        posicion: NOT_LOADED,
+      })
+    ).toEqual([]);
   });
 
   describe("archive player check", () => {
