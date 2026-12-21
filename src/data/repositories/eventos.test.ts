@@ -79,8 +79,8 @@ describe.each(ADAPTERS)("PublishedEventoRepository (%s)", (_, create) => {
     // "21-15" ends a Goma match (one set to 21)...
     expect(match("3")).toMatchObject({ categoria: "Goma", sets: [[21, 15]] });
     expect(match("3")?.resultadoInvalido).toBeUndefined();
-    // ...and breaks Primera's (12, 12, 7): flagged, as a mistyped Sheets
-    // result was, and counted by no standing.
+    // ...and breaks Primera's (12, 12, 7): flagged as an invalid result and
+    // counted by no standing.
     expect(match("2")).toMatchObject({
       categoria: "Primera",
       sets: [],

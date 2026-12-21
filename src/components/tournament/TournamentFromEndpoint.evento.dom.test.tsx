@@ -11,8 +11,8 @@ import TournamentFromEndpoint, {
 } from "./TournamentFromEndpoint";
 
 // The island on an evento page (issue 34): the endpoint's evento rendered
-// as its Sheets page did, with its header, search and categories in their
-// order, each result under its own category's scoring.
+// with its header, search and categories in their order, each result under
+// its own category's scoring.
 
 const identity = {
   eyebrow: "Torneo",

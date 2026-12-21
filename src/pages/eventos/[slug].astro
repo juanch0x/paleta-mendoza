@@ -13,8 +13,8 @@ import { trailingSlashRedirect } from "@/server/public/urls";
 // An evento (unofficial tournament) rendered on demand from D1 (issue 34),
 // at the URL printed on its QR codes. The server reads only the evento's
 // summary (one query) for the title and header; the island fetches the
-// fixture from /api/eventos/<slug>.json and renders it as the Sheets page
-// did. A draft or an unknown slug answers 404.
+// fixture from /api/eventos/<slug>.json and renders it like a torneo page.
+// A draft or an unknown slug answers 404.
 export const prerender = false;
 
 const slashed = trailingSlashRedirect(Astro.url);

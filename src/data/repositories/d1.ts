@@ -1460,8 +1460,8 @@ const newestFirst = (
  * eventos, which read the same columns from their own tables. When
  * `scoringOf` gives a rule for a match's tournament and category, its stored
  * result is read under that rule (an evento's category scoring, issue 34):
- * one that breaks it is shown as an invalid result, as a mistyped Sheets
- * result was. `null` means the category's scoring cannot be read: its
+ * a stored result that breaks it (possible in imported data) is shown as
+ * an invalid result. `null` means the category's scoring cannot be read: its
  * results fail closed, each shown as invalid and counted by no standing.
  * Federation reads pass no rule: their results were validated on write
  * under the tournament's scoring.
