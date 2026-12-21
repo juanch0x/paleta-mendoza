@@ -267,6 +267,30 @@ Resolved (owner, 2026-12-18): in an evento a player may be in several pairs of t
 - Importing eventos other than Núcleo GYE.
 - Removing `csv.ts` and the `sheet` loader (phase 6).
 
+## Issues for phase 6 (no more Google Sheets)
+
+40. [40 Category and position filters on the admin player list](issues/40-admin-player-filters.md)
+41. [41 Remove `/torneo` and its pages](issues/41-remove-torneo-pages.md)
+42. [42 Remove the Sheets code](issues/42-remove-sheets-code.md)
+43. [43 Docs and the fixture skill describe D1](issues/43-docs-without-sheets.md)
+
+Order: 40 → 41 → 42 → 43. No migration and no production D1 step. Cutover (`feat/d1` into `main`, the domain move) comes after 43, on a day with no tournament.
+
+## Decisions for phase 6
+
+Owner, 2026-12-21:
+
+- **`/torneo/export` (the PDF) is removed,** not ported: it was unused.
+- **`/torneo/diagnostico` is removed whole.** The sheet checks (`diagnoseTournamentSheets`) are enforced by the D1 constraints and the admin validation. The likely-promotions check (three consecutive titles in a category with no promotion) is dropped; it may come back later as its own feature. The missing category or position check is replaced by filters on the admin player list (issue 40), with a "Sin cargar" option.
+- A player's position carries forward from the latest year with one (`positionIn`), and a category holds until the next change, so nothing is lost at the start of a year: only a player with no category or no position at all is "Sin cargar".
+- Old `/torneo` links redirect to `/torneos/`.
+
+## Out of scope for phase 6
+
+- Porting the PDF export.
+- A likely-promotions check on D1.
+- The `semi` → `semifinal` rename.
+
 ## Out of scope for the clubs tramo
 
 - Any table other than `clubs` and `admins`.
