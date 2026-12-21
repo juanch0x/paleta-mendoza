@@ -16,8 +16,8 @@
 - [x] Start, finish and back to draft work on an evento with the issue 25 rules, and each repeated POST is a no-op with the transition's notice
 - [x] An evento starts while another evento and a torneo are `in_progress`
 - [x] Finishing is refused with the problems listed when a match has no result or a category has no final, checked with each category's scoring
-- [ ] Delay and notice show on the public page while in progress and are cleared on finish and on back to draft
-- [ ] The public page of an evento in progress shows a result loaded in the admin within about 120 seconds; a finished one does not poll
+- [x] Delay and notice show on the public page while in progress and are cleared on finish and on back to draft
+- [x] The public page of an evento in progress shows a result loaded in the admin within about 120 seconds; a finished one does not poll
 - [x] An evento in progress never lights the header dot
 - [x] The admin corrects a result of a finished evento; a save that would fail the finish checks is refused and writes nothing
 - [x] The lifecycle statements and the finished-edit stamp have tests on both kinds
@@ -46,3 +46,4 @@
   - **Reviews:** risk and reliability found no blockers; their fixes were applied.
   - **Checked by the agent** on local D1 (curl and headless Chrome at 390px), since the owner delegated hands-on testing for phase 5.
   - **Remaining (part 2), after #68 merges:** polling on `/eventos/<slug>` and showing delay and notice there. That clears the "Known limits" in PR #68. Then the owner's phone check.
+- 2026-12-21 (part 2, public side): `/eventos/<slug>` and its agenda poll `/api/eventos/<slug>.json` every 120 s while in progress, through the same `TournamentFromEndpoint` + `startLivePolling` as torneos (same pause, 15 s timeout, stale line, 30-minute idle stop, stop on 404); a finished evento does not poll. The delay and notice were already in the JSON and render through `TournamentStatusNotice`; they now refresh with the poll, and the agenda now replaces its data on refresh too. No live dot: the island only asks its own endpoint (pinned in a test). A result still being played on an evento in progress reads as pending instead of "Error de carga" (a broken one is still flagged; a finished evento is unchanged). Same four statements, so the read stays at about 166 rows for Núcleo. Checked by the agent on local D1 at 390 px (poll interval shortened locally, not committed). Remaining: the owner's phone check on the Worker Preview.
