@@ -44,6 +44,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -106,6 +107,7 @@ describe("TournamentFromEndpoint on an evento page", () => {
     vi.useFakeTimers({
       toFake: ["setInterval", "setTimeout", "clearTimeout", "Date"],
     });
+    vi.spyOn(Math, "random").mockReturnValue(0.5); // no jitter
     const first = await payloadOf("torneo-otono");
     const later = {
       ...first,
@@ -153,6 +155,37 @@ describe("TournamentFromEndpoint on an evento page", () => {
     // endpoint, never the header's /api/torneo-en-juego.json.
     for (const [url] of fetch.mock.calls as unknown as [string][])
       expect(url).toBe("/api/eventos/torneo-otono.json");
+  });
+
+  it("an agenda left open past midnight moves to the new day on the next poll", async () => {
+    vi.useFakeTimers({
+      toFake: ["setInterval", "setTimeout", "clearTimeout", "Date"],
+    });
+    vi.spyOn(Math, "random").mockReturnValue(0.5); // no jitter
+    // 23:59 on Thursday 17 December in Mendoza (UTC-3).
+    vi.setSystemTime(new Date("2026-12-18T02:59:00.000Z"));
+    const body = await payloadOf("torneo-otono");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify(body), { status: 200 }))
+    );
+    await act(async () => {
+      root.render(
+        <TournamentFromEndpoint
+          src="/api/eventos/torneo-otono.json"
+          evento={{ view: "agenda", identity }}
+        />
+      );
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(container.textContent).toContain("jueves, 17 de diciembre");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(120_000);
+    });
+    expect(container.textContent).toContain("viernes, 18 de diciembre");
   });
 
   it("a finished evento does not poll", async () => {
