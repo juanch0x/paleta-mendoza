@@ -1,4 +1,4 @@
-import { createD1EventoRepository } from "../../data/repositories/d1";
+import { createD1EventoRepository } from "../../data/repositories/d1-eventos";
 import type { EventoRecord } from "../../data/repositories/types";
 import type { TournamentSources } from "./tournaments";
 

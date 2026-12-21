@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PlatformProxy } from "wrangler";
 
 import { loadActiveTournament } from "../data/active-tournament";
-import { createD1EventoRepository } from "../data/repositories/d1";
+import { createD1EventoRepository } from "../data/repositories/d1-eventos";
 import { isTournamentData } from "../data/tournament-data";
 import {
   buildEventoImportStatements,

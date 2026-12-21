@@ -4,10 +4,10 @@ import type { PlatformProxy } from "wrangler";
 import {
   createD1ArchivedTournamentRepository,
   createD1CategoryRepository,
-  createD1EventoRepository,
   createD1PlayerRepository,
   createD1PublicReads,
 } from "../data/repositories/d1";
+import { createD1EventoRepository } from "../data/repositories/d1-eventos";
 import {
   listOnDemandPaths,
   listPublicPlayers,
