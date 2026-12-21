@@ -1,14 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { ActiveTournament } from "@/data/active-tournament";
-import { cacheActiveTournament } from "@/data/active-tournament-cache";
+import type { ActiveTournament } from "@/data/tournament-data";
 import { clubs } from "@/data/clubs";
 import TournamentAgenda from "./TournamentAgenda";
 import type { TournamentViewIdentity } from "./TournamentViewHeader";
 
-/** Núcleo GYE, as its evento page renders it: one set to 21. */
-const NUCLEO_SCORING = { mejorDe: 1, tantos: [21] };
 const nucleoIdentity: TournamentViewIdentity = {
   eyebrow: "Torneo",
   name: "Torneo Núcleo GYE",
@@ -27,26 +24,6 @@ const todayInMendoza = () => {
   }).formatToParts(new Date());
   const value = (type: string) => parts.find(part => part.type === type)?.value;
   return [value("year"), value("month"), value("day")].join("-");
-};
-
-const createMemoryStorage = () => {
-  const store = new Map<string, string>();
-  return {
-    getItem: (key: string) => store.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      store.set(key, value);
-    },
-    removeItem: (key: string) => {
-      store.delete(key);
-    },
-    clear: () => {
-      store.clear();
-    },
-    get length() {
-      return store.size;
-    },
-    key: (index: number) => Array.from(store.keys())[index] ?? null,
-  };
 };
 
 const sampleTournament = (
@@ -100,32 +77,37 @@ const sampleTournament = (
 });
 
 describe("TournamentAgenda", () => {
-  beforeEach(() => {
-    vi.stubGlobal("sessionStorage", createMemoryStorage());
-  });
-
   afterEach(() => {
-    vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
-  it("renders the event identity and links back to the event page, never to /torneo", () => {
-    const source = {
-      parejasUrl: "https://example.test/nucleo/parejas.csv",
-      partidosUrl: "https://example.test/nucleo/partidos.csv",
-    };
-    cacheActiveTournament(
-      source,
-      sampleTournament(todayInMendoza()),
-      new Date("2026-12-04T18:00:00-03:00")
-    );
+  it('shows "Actualizado" with the time the data was loaded', () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const loadedAt = new Date(2026, 11, 4, 18, 5);
+    vi.setSystemTime(loadedAt);
 
     const html = renderToStaticMarkup(
       <TournamentAgenda
-        parejasUrl={source.parejasUrl}
-        partidosUrl={source.partidosUrl}
-        scoringRule={NUCLEO_SCORING}
+        tournament={sampleTournament("2026-12-04")}
         identity={nucleoIdentity}
       />
+    );
+
+    // The runtime's es-AR medium date and short time (12 or 24 hours
+    // depending on its ICU data).
+    const expected = new Intl.DateTimeFormat("es-AR", {
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(loadedAt);
+    expect(html).toContain(`Actualizado: ${expected}`);
+    expect(expected).toMatch(/4 dic 2026/);
+  });
+
+  it("renders the event identity and links back to the event page, never to /torneo", () => {
+    const tournament = sampleTournament(todayInMendoza());
+
+    const html = renderToStaticMarkup(
+      <TournamentAgenda tournament={tournament} identity={nucleoIdentity} />
     );
 
     expect(html).toContain("Torneo Núcleo GYE");
@@ -139,26 +121,13 @@ describe("TournamentAgenda", () => {
   });
 
   it('shows "Error de carga" for an invalid result in the event agenda', () => {
-    const source = {
-      parejasUrl: "https://example.test/invalid/parejas.csv",
-      partidosUrl: "https://example.test/invalid/partidos.csv",
-    };
-    cacheActiveTournament(
-      source,
-      sampleTournament(todayInMendoza(), {
-        raw: "21-x",
-        reason: "unparseable",
-      }),
-      new Date("2026-12-04T18:00:00-03:00")
-    );
+    const tournament = sampleTournament(todayInMendoza(), {
+      raw: "21-x",
+      reason: "unparseable",
+    });
 
     const html = renderToStaticMarkup(
-      <TournamentAgenda
-        parejasUrl={source.parejasUrl}
-        partidosUrl={source.partidosUrl}
-        scoringRule={NUCLEO_SCORING}
-        identity={nucleoIdentity}
-      />
+      <TournamentAgenda tournament={tournament} identity={nucleoIdentity} />
     );
 
     expect(html).toContain("Error de carga");

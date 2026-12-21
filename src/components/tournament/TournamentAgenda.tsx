@@ -1,20 +1,9 @@
 import InvalidResultNotice from "./InvalidResultNotice";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
-import {
-  loadActiveTournament,
-  type ActiveTournament,
-} from "@/data/active-tournament";
-import {
-  cacheActiveTournament,
-  getCachedActiveTournament,
-  wasPageReloaded,
-} from "@/data/active-tournament-cache";
-import type { TournamentStatus } from "@/data/csv";
-import { loadTournamentStatus } from "@/data/tournament-status";
+import type { ActiveTournament } from "@/data/tournament-data";
 import type { Participante, PartidoResuelto } from "@/domain/types";
 import type { LiveStatus } from "@/domain/live-status";
-import { FEDERATION_SCORING_RULE, type ScoringRule } from "@/domain/parse-sets";
 import { estimateTournamentTime } from "@/utils/tournament-time";
 import TournamentStatusNotice from "./TournamentStatusNotice";
 import TournamentViewHeader, {
@@ -22,28 +11,13 @@ import TournamentViewHeader, {
 } from "./TournamentViewHeader";
 
 type Props = {
-  parejasUrl?: string;
-  partidosUrl?: string;
-  statusUrl?: string;
-  /** Defaults to the federation rule. */
-  scoringRule?: ScoringRule;
   /** Header identity and links. */
   identity: TournamentViewIdentity;
-  /** Already loaded (an evento from D1, issue 34): no Sheets fetch. */
-  initialTournament?: ActiveTournament;
+  /** The pairs and resolved matches, loaded from D1 by the island. */
+  tournament: ActiveTournament;
   /** The delay and notice of a D1 tournament in progress. */
   live?: LiveStatus;
 };
-
-type TournamentState =
-  | { status: "missing-source" }
-  | { status: "loading" }
-  | { status: "error" }
-  | {
-      status: "ready";
-      tournament: ActiveTournament;
-      updatedAt: Date;
-    };
 
 const DATE_SHORTCUTS = [
   [-1, "Ayer"],
@@ -174,42 +148,19 @@ function AgendaMatchCard({
 }
 
 export default function TournamentAgenda({
-  parejasUrl,
-  partidosUrl,
-  statusUrl,
-  scoringRule = FEDERATION_SCORING_RULE,
   identity,
-  initialTournament,
+  tournament,
   live,
 }: Props) {
   const [today, setToday] = useState(() => localDate(new Date()));
   const [selectedDate, setSelectedDate] = useState(today);
-  const [tournamentStatus, setTournamentStatus] = useState<TournamentStatus>();
-  const [state, setState] = useState<TournamentState>(() => {
-    if (initialTournament)
-      return {
-        status: "ready",
-        tournament: initialTournament,
-        updatedAt: new Date(),
-      };
-    if (parejasUrl && partidosUrl) {
-      const cached = getCachedActiveTournament({ parejasUrl, partidosUrl });
-      if (cached)
-        return {
-          status: "ready",
-          tournament: cached.tournament,
-          updatedAt: cached.updatedAt,
-        };
-      return { status: "loading" };
-    }
-    return { status: "missing-source" };
-  });
+  const [updatedAt, setUpdatedAt] = useState(() => new Date());
 
   // A refreshed evento (the polling of one in progress, issue 39) replaces
   // the one on screen, as in `ActiveTournament`; adjusted while rendering.
-  const [shownTournament, setShownTournament] = useState(initialTournament);
-  if (initialTournament && initialTournament !== shownTournament) {
-    setShownTournament(initialTournament);
+  const [shownTournament, setShownTournament] = useState(tournament);
+  if (tournament !== shownTournament) {
+    setShownTournament(tournament);
     // A page left open past midnight moves to the new day, unless the
     // reader chose another one.
     const now = localDate(new Date());
@@ -217,90 +168,23 @@ export default function TournamentAgenda({
       setToday(now);
       if (selectedDate === today) setSelectedDate(now);
     }
-    setState({
-      status: "ready",
-      tournament: initialTournament,
-      updatedAt: new Date(),
-    });
+    setUpdatedAt(new Date());
   }
-
-  useEffect(() => {
-    if (initialTournament || !parejasUrl || !partidosUrl) return;
-    const source = { parejasUrl, partidosUrl };
-    const cached = getCachedActiveTournament(source);
-    if (cached?.isFresh && !wasPageReloaded()) return;
-
-    let cancelled = false;
-    loadActiveTournament(source, scoringRule)
-      .then(tournament => {
-        if (cancelled) return;
-
-        const updatedAt = new Date();
-        cacheActiveTournament(source, tournament, updatedAt);
-        setState({ status: "ready", tournament, updatedAt });
-      })
-      .catch(() => {
-        if (!cancelled && !cached) setState({ status: "error" });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [initialTournament, parejasUrl, partidosUrl, scoringRule]);
-
-  useEffect(() => {
-    if (!statusUrl) return;
-
-    let cancelled = false;
-    loadTournamentStatus(statusUrl)
-      .then(status => {
-        if (!cancelled) setTournamentStatus(status);
-      })
-      .catch(() => {
-        if (!cancelled) setTournamentStatus(undefined);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [statusUrl]);
 
   const matches = useMemo(
     () =>
-      state.status !== "ready"
-        ? []
-        : state.tournament.partidos
-            .filter(visible)
-            .filter(partido => partido.fecha === selectedDate)
-            .sort((a, b) =>
-              (a.hora ?? "23:59").localeCompare(b.hora ?? "23:59")
-            ),
-    [selectedDate, state]
+      tournament.partidos
+        .filter(visible)
+        .filter(partido => partido.fecha === selectedDate)
+        .sort((a, b) => (a.hora ?? "23:59").localeCompare(b.hora ?? "23:59")),
+    [selectedDate, tournament]
   );
-  const visibleTournamentStatus = tournamentStatus;
-  const delayMinutes =
-    live?.delayMinutes ?? visibleTournamentStatus?.delayMinutes;
-
-  if (state.status === "missing-source")
-    return (
-      <p className="border-border rounded-lg border border-dashed p-5">
-        El torneo activo todavía no está configurado.
-      </p>
-    );
-  if (state.status === "loading")
-    return (
-      <p className="border-border rounded-lg border p-5">Cargando agenda…</p>
-    );
-  if (state.status === "error")
-    return (
-      <p className="border-border rounded-lg border p-5">
-        No pudimos cargar la agenda. Probá de nuevo en unos minutos.
-      </p>
-    );
+  const delayMinutes = live?.delayMinutes ?? undefined;
 
   return (
     <>
       <TournamentViewHeader activeView="agenda" identity={identity} />
-      <TournamentStatusNotice status={visibleTournamentStatus} live={live} />
+      <TournamentStatusNotice live={live} />
       <section
         className="border-border bg-muted/25 mt-8 rounded-2xl border p-5 sm:p-6"
         aria-labelledby="agenda-title"
@@ -312,7 +196,7 @@ export default function TournamentAgenda({
             </h2>
           </div>
           <p className="text-foreground/70 text-sm">
-            Actualizado: {formatUpdatedAt(state.updatedAt)}
+            Actualizado: {formatUpdatedAt(updatedAt)}
           </p>
         </div>
         <div className="mt-6 grid grid-cols-3 gap-2">

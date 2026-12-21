@@ -39,41 +39,6 @@ federation tournament in D1 is in progress (`in_progress`), linking to its
 `/torneos/<slug>/` page. Starting, finishing or sending a tournament back to
 draft in the admin turns it on or off with no redeploy.
 
-The Sheet format below is still read by the evento import
-(`pnpm db:eventos:*`) until the Sheets code goes (issue 42).
-
-> The Sheet holds raw data only. Do not put formulas or standings logic in it:
-> TypeScript calculates the tournament.
-
-#### Optional `estado` sheet
-
-Use one row with these headers:
-
-| demora_minutos | mensaje_importante                          | actualizado_en |
-| -------------: | ------------------------------------------- | -------------- |
-|             30 | Presentarse con 15 minutos de anticipación. | 19:42          |
-
-- `demora_minutos` is a non-negative whole number. A value greater than zero adds an estimated time to pending matches with a published time.
-- `mensaje_importante` and `actualizado_en` are optional.
-- Leave the sheet empty, or set delay to `0` with no message, to hide the notice.
-- The status sheet is optional and isolated: if it is missing, invalid, or unreachable, the fixture, scores, and standings keep their current behavior.
-
-### Daily Sheet workflow
-
-- Add every pair once in `parejas`, using a stable unique ID such as `3B-2`.
-- Use pair IDs in `partidos`; the helper columns in the template display names for
-  easier score entry.
-- Leave `sets` blank while a match is pending. A match with a result is treated as
-  played; there is no `estado` column.
-- Record withdrawals as `12-0 12-0` directly in `sets`.
-- Leave `fecha` blank to hide an unannounced or rescheduled match from the site.
-- Use `G:<match-id>` or `P:<match-id>` in a playoff participant cell to reference
-  the winner or loser of an earlier match. Plain text labels are allowed before the
-  participant is known.
-
-The site accepts incomplete data: pending group games and unresolved playoff
-references remain visible without breaking the tournament view.
-
 ### Scoring and standings
 
 - Matches are best of three sets.
@@ -82,8 +47,8 @@ references remain visible without breaking the tournament view.
   difference.
 - There is no head-to-head tiebreaker. If all three differences are equal, pairs
   share the same position.
-- Qualification to playoffs is entered manually in the Sheet. The site calculates
-  zone tables but does not invent seeding rules between zones.
+- Qualification to playoffs is entered manually. The site calculates zone
+  tables but does not invent seeding rules between zones.
 
 ## Archive a finished tournament
 
@@ -434,9 +399,7 @@ machine codes: 404 `{"error":"not-found"}`, which the island shows as a
 tournament no longer available, and 500 `{"error":"unavailable"}`.
 This keeps the Worker under the Free plan's CPU limit (issue 15). The list
 and its sitemap read only summaries (`summaries`). An unknown slug, a draft
-and a tournament in progress answer 404 (JSON for the endpoint). The
-active-tournament card on `/torneos` still reads the Sheets configuration
-(`activeTournamentConfig`, `hasActiveTournament()`). The page of the
+and a tournament in progress answer 404 (JSON for the endpoint). The page of the
 tournament in progress refreshes its data every 120 seconds while the tab is
 visible (none while hidden, once on return when stale), one at a time, and
 stops after 30 minutes with no interaction until the next one. A failed
@@ -479,20 +442,18 @@ behind club logos.
 
 ## Main project locations
 
-| Path                                             | Responsibility                                             |
-| ------------------------------------------------ | ---------------------------------------------------------- |
-| `src/components/tournament/ActiveTournament.tsx` | Tournament UI, fixture search, zones, and playoffs         |
-| `src/data/`                                      | CSV parsing, match resolution, standings, and repositories |
-| `src/data/repositories/d1.ts`                    | D1 repositories: players, clubs, finished tournaments      |
-| `src/data/blog/`                                 | News and champion posts in Markdown                        |
-| `.env.example`                                   | Required active-tournament environment variables           |
+| Path                                             | Responsibility                                        |
+| ------------------------------------------------ | ----------------------------------------------------- |
+| `src/components/tournament/ActiveTournament.tsx` | Tournament UI, fixture search, zones, and playoffs    |
+| `src/data/`                                      | Match resolution, standings, and repositories         |
+| `src/data/repositories/d1.ts`                    | D1 repositories: players, clubs, finished tournaments |
+| `src/data/blog/`                                 | News and champion posts in Markdown                   |
+| `.env.example`                                   | Required active-tournament environment variables      |
 
 ## Before a tournament starts
 
 - [ ] Copy the tournament spreadsheet template.
 - [ ] Add categories, zones, pairs, and the initial fixture.
-- [ ] Set Google Sheet sharing to anyone-with-link viewer.
-- [ ] Set both active CSV URLs in Cloudflare Pages environment variables.
 - [ ] Check the live site on a phone.
 - [ ] Publish any registration or tournament announcement post.
 

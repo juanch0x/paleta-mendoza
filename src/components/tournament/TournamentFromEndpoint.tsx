@@ -11,10 +11,7 @@ import TournamentAgenda from "./TournamentAgenda";
 import TournamentStatusNotice from "./TournamentStatusNotice";
 import type { TournamentViewIdentity } from "./TournamentViewHeader";
 
-/**
- * An evento page (issue 34): the view, and the header identity its Sheets
- * page showed.
- */
+/** An evento page (issue 34): the view, and its header identity. */
 export type EventoView = {
   view: "general" | "agenda";
   identity: TournamentViewIdentity;
@@ -25,8 +22,8 @@ type Props = {
   src: string;
   /**
    * Set on an evento page (`/api/eventos/<slug>.json`): the island renders
-   * the evento as its Sheets page did, with its header, the search and its
-   * categories in their order, or its agenda. An evento in progress polls
+   * the evento with its header, the search and its categories in their
+   * order, or its agenda. An evento in progress polls
    * like a tournament in progress (issue 39).
    */
   evento?: EventoView;
@@ -186,13 +183,13 @@ export default function TournamentFromEndpoint({ src, evento }: Props) {
         {state.status === "ready" &&
           (evento.view === "agenda" ? (
             <TournamentAgenda
-              initialTournament={state.tournament}
+              tournament={state.tournament}
               identity={evento.identity}
               live={state.tournament.status}
             />
           ) : (
             <ActiveTournament
-              initialTournament={state.tournament}
+              tournament={state.tournament}
               identity={evento.identity}
               categoryOrder={state.tournament.categorias?.map(
                 categoria => categoria.nombre
@@ -216,7 +213,7 @@ export default function TournamentFromEndpoint({ src, evento }: Props) {
             <TournamentStatusNotice live={state.tournament.status} />
           )}
           <ActiveTournament
-            initialTournament={state.tournament}
+            tournament={state.tournament}
             showHeader={false}
             showSearch={false}
           />

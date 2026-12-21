@@ -1,20 +1,9 @@
 import InvalidResultNotice from "./InvalidResultNotice";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
-import {
-  loadActiveTournament,
-  type ActiveTournament,
-} from "@/data/active-tournament";
-import {
-  cacheActiveTournament,
-  getCachedActiveTournament,
-  wasPageReloaded,
-} from "@/data/active-tournament-cache";
-import type { TournamentStatus } from "@/data/csv";
-import { loadTournamentStatus } from "@/data/tournament-status";
+import type { ActiveTournament } from "@/data/tournament-data";
 import { buildStandings, type StandingRow } from "@/domain/standings";
 import type { LiveStatus } from "@/domain/live-status";
-import { FEDERATION_SCORING_RULE, type ScoringRule } from "@/domain/parse-sets";
 import type { Pareja, Participante, PartidoResuelto } from "@/domain/types";
 import { estimateTournamentTime } from "@/utils/tournament-time";
 import TournamentStatusNotice from "./TournamentStatusNotice";
@@ -23,14 +12,10 @@ import TournamentViewHeader, {
 } from "./TournamentViewHeader";
 
 type Props = {
-  parejasUrl?: string;
-  partidosUrl?: string;
-  statusUrl?: string;
-  /** Defaults to the federation rule. */
-  scoringRule?: ScoringRule;
   /** Display order of categories; defaults to order of appearance. */
   categoryOrder?: readonly string[];
-  initialTournament?: ActiveTournament;
+  /** The pairs and resolved matches, loaded from D1 by the island. */
+  tournament: ActiveTournament;
   /**
    * The delay and notice of a D1 tournament in progress, shown under the
    * header (an evento page, issue 34).
@@ -46,17 +31,6 @@ type Props = {
     }
   | { showHeader: false; identity?: undefined }
 );
-
-type TournamentState =
-  | { status: "missing-source" }
-  | { status: "loading" }
-  | { status: "error" }
-  | {
-      status: "ready";
-      tournament: ActiveTournament;
-      updatedAt: Date;
-      source: "live" | "archive";
-    };
 
 const PHASE_ORDER: Record<string, number> = {
   final: 0,
@@ -391,12 +365,8 @@ function groupByPhase(partidos: PartidoResuelto[]) {
 }
 
 export default function ActiveTournament({
-  parejasUrl,
-  partidosUrl,
-  statusUrl,
-  scoringRule = FEDERATION_SCORING_RULE,
   categoryOrder,
-  initialTournament,
+  tournament,
   live,
   showSearch = true,
   ...header
@@ -405,91 +375,10 @@ export default function ActiveTournament({
   const headerIdentity =
     header.showHeader === false ? undefined : header.identity;
   const [searchQuery, setSearchQuery] = useState("");
-  const [tournamentStatus, setTournamentStatus] = useState<TournamentStatus>();
-  const [state, setState] = useState<TournamentState>(() => {
-    if (initialTournament)
-      return {
-        status: "ready",
-        tournament: initialTournament,
-        updatedAt: new Date(),
-        source: "archive",
-      };
-    if (parejasUrl && partidosUrl) {
-      const cached = getCachedActiveTournament({ parejasUrl, partidosUrl });
-      if (cached)
-        return {
-          status: "ready",
-          tournament: cached.tournament,
-          updatedAt: cached.updatedAt,
-          source: "live",
-        };
-      return { status: "loading" };
-    }
-    return { status: "missing-source" };
-  });
-
-  // A refreshed tournament (the polling of the one in progress, issue 28)
-  // replaces the one on screen; adjusted while rendering, not in an effect.
-  const [shownTournament, setShownTournament] = useState(initialTournament);
-  if (initialTournament && initialTournament !== shownTournament) {
-    setShownTournament(initialTournament);
-    setState({
-      status: "ready",
-      tournament: initialTournament,
-      updatedAt: new Date(),
-      source: "archive",
-    });
-  }
-
-  useEffect(() => {
-    if (initialTournament || !parejasUrl || !partidosUrl) return;
-
-    const source = { parejasUrl, partidosUrl };
-    const cached = getCachedActiveTournament(source);
-    if (cached?.isFresh && !wasPageReloaded()) return;
-
-    let cancelled = false;
-    loadActiveTournament(source, scoringRule)
-      .then(tournament => {
-        if (cancelled) return;
-
-        const updatedAt = new Date();
-        cacheActiveTournament(source, tournament, updatedAt);
-        setState({ status: "ready", tournament, updatedAt, source: "live" });
-      })
-      .catch(() => {
-        if (!cancelled && !cached) setState({ status: "error" });
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [initialTournament, parejasUrl, partidosUrl, scoringRule]);
-
-  useEffect(() => {
-    if (!statusUrl) return;
-
-    let cancelled = false;
-    loadTournamentStatus(statusUrl)
-      .then(status => {
-        if (!cancelled) setTournamentStatus(status);
-      })
-      .catch(() => {
-        if (!cancelled) setTournamentStatus(undefined);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [statusUrl]);
-
-  const tournament = state.status === "ready" ? state.tournament : undefined;
-  const visibleTournamentStatus = tournamentStatus;
-  const delayMinutes =
-    live?.delayMinutes ?? visibleTournamentStatus?.delayMinutes;
+  const delayMinutes = live?.delayMinutes ?? undefined;
   const matchesForSearch = useMemo(() => {
     const query = normalizeSearch(searchQuery.trim());
-    if (!tournament || !query) return [];
+    if (!query) return [];
 
     return tournament.partidos
       .filter(visible)
@@ -501,32 +390,11 @@ export default function ActiveTournament({
       .sort(sortByDate);
   }, [searchQuery, tournament]);
 
-  if (state.status === "missing-source") {
-    return (
-      <p className="border-border rounded-lg border border-dashed p-5">
-        El torneo activo todavía no está configurado.
-      </p>
-    );
-  }
-
-  if (state.status === "loading")
-    return (
-      <p className="border-border rounded-lg border p-5">Cargando torneo…</p>
-    );
-
-  if (state.status === "error") {
-    return (
-      <p className="border-border rounded-lg border p-5">
-        No pudimos cargar el torneo. Probá de nuevo en unos minutos.
-      </p>
-    );
-  }
-
   const categories = orderCategories(
     Array.from(
       new Set([
-        ...state.tournament.parejas.map(pareja => pareja.categoria),
-        ...state.tournament.partidos.map(partido => partido.categoria),
+        ...tournament.parejas.map(pareja => pareja.categoria),
+        ...tournament.partidos.map(partido => partido.categoria),
       ])
     ),
     categoryOrder
@@ -545,7 +413,7 @@ export default function ActiveTournament({
         <TournamentViewHeader activeView="general" identity={headerIdentity} />
       )}
 
-      <TournamentStatusNotice status={visibleTournamentStatus} live={live} />
+      <TournamentStatusNotice live={live} />
 
       {showSearch && (
         <section
@@ -604,10 +472,10 @@ export default function ActiveTournament({
         <Category
           key={categoria}
           categoria={categoria}
-          parejas={state.tournament.parejas.filter(
+          parejas={tournament.parejas.filter(
             pareja => pareja.categoria === categoria
           )}
-          partidos={state.tournament.partidos.filter(
+          partidos={tournament.partidos.filter(
             partido => partido.categoria === categoria
           )}
           delayMinutes={delayMinutes}
