@@ -31,7 +31,7 @@ const player = (id: number) => PLAYERS.find(p => p.id === id)!;
 const GOMA = { bestOf: 1, targets: [21] };
 const FEDERATION = { bestOf: 3, targets: [12, 12, 7] };
 
-type FixtureEvento = {
+export type FixtureEvento = {
   id: number;
   slug: string;
   nombre: string;
@@ -65,7 +65,7 @@ type FixtureEvento = {
   }[];
 };
 
-const EVENTOS: FixtureEvento[] = [
+export const EVENTOS: FixtureEvento[] = [
   {
     id: 1,
     slug: "copa-verano",
@@ -163,70 +163,80 @@ const q = (value: string | number | undefined | null) =>
 /** The players, as SQL (they may already exist: `INSERT OR IGNORE`). */
 export const EVENTO_PLAYERS_SQL = `INSERT OR IGNORE INTO players (id, slug, name) VALUES ${PLAYERS.map(p => `(${p.id}, ${q(p.slug)}, ${q(p.name)})`).join(", ")}`;
 
-/** The eventos, as SQL statements (the club and players must exist). */
-export const EVENTOS_SQL: string[] = EVENTOS.flatMap(evento => [
-  `INSERT INTO unofficial_tournaments (id, slug, name, club_id, status, delay_minutes, notice, notice_updated_at) VALUES (${evento.id}, ${q(evento.slug)}, ${q(evento.nombre)}, ${q(EVENTO_CLUB.id)}, ${q(evento.status)}, ${q(evento.live?.delayMinutes)}, ${q(evento.live?.notice)}, ${q(evento.live?.noticeUpdatedAt)})`,
-  ...evento.categories.map(
-    c =>
-      `INSERT INTO unofficial_categories (id, tournament_id, name, scoring, sort_order) VALUES (${c.id}, ${evento.id}, ${q(c.nombre)}, ${q(serializeScoring(c.scoring))}, ${c.sortOrder})`
-  ),
-  ...evento.pairs.map(
-    p =>
-      `INSERT INTO unofficial_pairs (id, tournament_id, category_id, zone, player_1_id, player_2_id) VALUES (${p.id}, ${evento.id}, ${p.category}, ${q(p.zona)}, ${p.players[0]}, ${p.players[1]})`
-  ),
-  ...evento.matches.map(
-    m =>
-      `INSERT INTO unofficial_matches (tournament_id, category_id, stage_id, number, zone, scheduled_at, note, sets, side_a_pair_id, side_b_pair_id) VALUES (${evento.id}, ${m.category}, ${q(stageIdOfFase(m.fase))}, ${m.number}, ${q(m.zona)}, ${q(m.scheduledAt)}, ${q(m.nota)}, ${q(m.sets && JSON.stringify(m.sets))}, ${q(m.sides?.[0])}, ${q(m.sides?.[1])})`
-  ),
-]);
+/** Eventos as SQL statements (the club and players must exist). */
+export const eventosSql = (eventos: readonly FixtureEvento[]): string[] =>
+  eventos.flatMap(evento => [
+    `INSERT INTO unofficial_tournaments (id, slug, name, club_id, status, delay_minutes, notice, notice_updated_at) VALUES (${evento.id}, ${q(evento.slug)}, ${q(evento.nombre)}, ${q(EVENTO_CLUB.id)}, ${q(evento.status)}, ${q(evento.live?.delayMinutes)}, ${q(evento.live?.notice)}, ${q(evento.live?.noticeUpdatedAt)})`,
+    ...evento.categories.map(
+      c =>
+        `INSERT INTO unofficial_categories (id, tournament_id, name, scoring, sort_order) VALUES (${c.id}, ${evento.id}, ${q(c.nombre)}, ${q(serializeScoring(c.scoring))}, ${c.sortOrder})`
+    ),
+    ...evento.pairs.map(
+      p =>
+        `INSERT INTO unofficial_pairs (id, tournament_id, category_id, zone, player_1_id, player_2_id) VALUES (${p.id}, ${evento.id}, ${p.category}, ${q(p.zona)}, ${p.players[0]}, ${p.players[1]})`
+    ),
+    ...evento.matches.map(
+      m =>
+        `INSERT INTO unofficial_matches (tournament_id, category_id, stage_id, number, zone, scheduled_at, note, sets, side_a_pair_id, side_b_pair_id) VALUES (${evento.id}, ${m.category}, ${q(stageIdOfFase(m.fase))}, ${m.number}, ${q(m.zona)}, ${q(m.scheduledAt)}, ${q(m.nota)}, ${q(m.sets && JSON.stringify(m.sets))}, ${q(m.sides?.[0])}, ${q(m.sides?.[1])})`
+    ),
+  ]);
 
-/** The same eventos as the in-memory adapter's documents. */
-export const STORED_EVENTOS: StoredEvento[] = EVENTOS.map(evento => {
-  const categoria = (id: number) =>
-    evento.categories.find(c => c.id === id)!.nombre;
-  const pareja = (id: number) => {
-    const pair = evento.pairs.find(p => p.id === id)!;
-    return {
-      id: String(pair.id),
-      categoria: categoria(pair.category),
-      ...(pair.zona && { zona: pair.zona }),
-      nombre: pair.players.map(n => player(n).name).join(" / "),
-    };
-  };
-  return {
-    slug: evento.slug,
-    nombre: evento.nombre,
-    club: EVENTO_CLUB,
-    status: evento.status,
-    ...(evento.live && { liveStatus: evento.live }),
-    categorias: [...evento.categories]
-      .sort((a, b) => a.sortOrder - b.sortOrder)
-      .map(c => ({ nombre: c.nombre, scoring: c.scoring })),
-    parejas: evento.pairs.map(p => ({
-      ...pareja(p.id),
-      jugadores: [
-        player(p.players[0]).slug,
-        player(p.players[1]).slug,
-      ] as const,
-    })),
-    partidos: evento.matches.map(m => {
-      const [fecha, hora] = m.scheduledAt?.split("T") ?? [];
+/** The fixture eventos, as SQL statements. */
+export const EVENTOS_SQL: string[] = eventosSql(EVENTOS);
+
+/** Eventos as the in-memory adapter's documents. */
+export const storedEventos = (
+  eventos: readonly FixtureEvento[]
+): StoredEvento[] =>
+  eventos.map(evento => {
+    const categoria = (id: number) =>
+      evento.categories.find(c => c.id === id)!.nombre;
+    const pareja = (id: number) => {
+      const pair = evento.pairs.find(p => p.id === id)!;
       return {
-        id: String(m.number),
-        categoria: categoria(m.category),
-        fase: m.fase,
-        ...(m.zona && { zona: m.zona }),
-        ...(fecha && { fecha }),
-        ...(hora && { hora }),
-        ...(m.nota && { nota: m.nota }),
-        sets: m.sets ?? [],
-        a: m.sides
-          ? { tipo: "pareja" as const, pareja: pareja(m.sides[0]) }
-          : { tipo: "label" as const, label: "A definir" },
-        b: m.sides
-          ? { tipo: "pareja" as const, pareja: pareja(m.sides[1]) }
-          : { tipo: "label" as const, label: "A definir" },
+        id: String(pair.id),
+        categoria: categoria(pair.category),
+        ...(pair.zona && { zona: pair.zona }),
+        nombre: pair.players.map(n => player(n).name).join(" / "),
       };
-    }),
-  };
-});
+    };
+    return {
+      slug: evento.slug,
+      nombre: evento.nombre,
+      club: EVENTO_CLUB,
+      status: evento.status,
+      ...(evento.live && { liveStatus: evento.live }),
+      categorias: [...evento.categories]
+        .sort((a, b) => a.sortOrder - b.sortOrder)
+        .map(c => ({ nombre: c.nombre, scoring: c.scoring })),
+      parejas: evento.pairs.map(p => ({
+        ...pareja(p.id),
+        jugadores: [
+          player(p.players[0]).slug,
+          player(p.players[1]).slug,
+        ] as const,
+      })),
+      partidos: evento.matches.map(m => {
+        const [fecha, hora] = m.scheduledAt?.split("T") ?? [];
+        return {
+          id: String(m.number),
+          categoria: categoria(m.category),
+          fase: m.fase,
+          ...(m.zona && { zona: m.zona }),
+          ...(fecha && { fecha }),
+          ...(hora && { hora }),
+          ...(m.nota && { nota: m.nota }),
+          sets: m.sets ?? [],
+          a: m.sides
+            ? { tipo: "pareja" as const, pareja: pareja(m.sides[0]) }
+            : { tipo: "label" as const, label: "A definir" },
+          b: m.sides
+            ? { tipo: "pareja" as const, pareja: pareja(m.sides[1]) }
+            : { tipo: "label" as const, label: "A definir" },
+        };
+      }),
+    };
+  });
+
+/** The fixture eventos as the in-memory adapter's documents. */
+export const STORED_EVENTOS: StoredEvento[] = storedEventos(EVENTOS);

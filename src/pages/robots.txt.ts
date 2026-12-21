@@ -8,6 +8,8 @@ const SITEMAP_PATHS = [
   "sitemap-jugadores.xml",
   // Tournament pages, rendered on demand from D1.
   "sitemap-torneos.xml",
+  // Evento pages, rendered on demand from D1 (see sitemap-eventos.xml.ts).
+  "sitemap-eventos.xml",
 ] as const;
 
 const getRobotsTxt = (sitemapURLs: URL[]) => `
