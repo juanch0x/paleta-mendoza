@@ -20,15 +20,15 @@ export const NOT_LOADED = "sin-cargar";
 export type PlayerListFilters = {
   /** Part of the official name, as `filterPlayers` matches it. */
   query: string;
-  /** A category name (such as `Primera`), `NOT_LOADED`, or `""`. */
-  categoria: string;
+  /** A category id (such as `primera`), `NOT_LOADED`, or `""`. */
+  categoryId: string;
   /** A position (`delantero`, `zaguero`), `NOT_LOADED`, or `""`. */
   posicion: string;
 };
 
 type ListedPlayer = Pick<Player, "nombreOficial"> & {
-  /** The category in effect today; undefined when none is loaded. */
-  categoria?: string;
+  /** The id of the category in effect today; undefined when none is loaded. */
+  categoryId?: string;
   /** This year's position; undefined when none is loaded. */
   posicion?: string;
 };
@@ -50,7 +50,7 @@ export function filterPlayerList<T extends ListedPlayer>(
 ): T[] {
   return filterPlayers(players, filters.query).filter(
     player =>
-      matchesFilter(filters.categoria, player.categoria) &&
+      matchesFilter(filters.categoryId, player.categoryId) &&
       matchesFilter(filters.posicion, player.posicion)
   );
 }

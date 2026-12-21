@@ -22,8 +22,8 @@ import { publicSources } from "@/server/public/sources";
 
 // Rendered on demand behind src/middleware.ts (admin session and role).
 // Only reads: a GET must never change data. The name, category and position
-// filters run in the browser with `filterPlayerList`, with nothing in the
-// URL; without JavaScript the full list shows.
+// filters run in the browser (src/components/admin/players/player-filter.ts),
+// with nothing in the URL; without JavaScript the full list shows.
 export const prerender = false;
 
 if (!Astro.locals.admin) {
@@ -55,7 +55,7 @@ const categoryFilterOptions =
   "categories" in view
     ? [
         ALL,
-        ...view.categories.map(name => ({ value: name, label: name })),
+        ...view.categories.map(({ id, name }) => ({ value: id, label: name })),
         NONE,
       ]
     : [];
@@ -182,7 +182,7 @@ const positionFilterOptions = [
               {view.players.map(player => (
                 <li
                   data-name={player.nombreOficial}
-                  data-category={player.categoria ?? ""}
+                  data-category={player.categoryId ?? ""}
                   data-position={player.posicion ?? ""}
                   class="border-border flex flex-col gap-3 rounded-lg border-2 p-4 sm:flex-row sm:items-center"
                 >
@@ -223,54 +223,8 @@ const positionFilterOptions = [
 </AdminLayout>
 
 <script>
-  import { filterPlayerList } from "@/domain/player-search";
-
-  // Filters the list as the user types a name (with the same rules as the
-  // public players page: accents and case ignored) or picks a category or
-  // a position. The three combine. An empty data attribute means nothing
-  // is loaded ("Sin cargar").
-  function setUpPlayerFilter() {
-    const input = document.querySelector<HTMLInputElement>("#player-filter");
-    const category = document.querySelector("#category-filter");
-    const position = document.querySelector("#position-filter");
-    const count = document.querySelector<HTMLElement>("#player-count");
-    const empty = document.querySelector<HTMLElement>("#player-empty");
-    if (
-      !input ||
-      !(category instanceof HTMLSelectElement) ||
-      !(position instanceof HTMLSelectElement)
-    )
-      return;
-    const items = [
-      ...document.querySelectorAll<HTMLLIElement>("#player-list > li"),
-    ].map(element => ({
-      element,
-      nombreOficial: element.dataset.name ?? "",
-      categoria: element.dataset.category || undefined,
-      posicion: element.dataset.position || undefined,
-    }));
-
-    const apply = () => {
-      const visible = new Set(
-        filterPlayerList(items, {
-          query: input.value,
-          categoria: category.value,
-          posicion: position.value,
-        })
-      );
-      for (const item of items) item.element.hidden = !visible.has(item);
-      if (count) {
-        count.textContent =
-          visible.size === 1 ? "1 jugador" : `${visible.size} jugadores`;
-      }
-      empty?.classList.toggle("hidden", visible.size > 0);
-    };
-    input.addEventListener("input", apply);
-    category.addEventListener("change", apply);
-    position.addEventListener("change", apply);
-    apply();
-  }
+  import { setUpPlayerFilter } from "@/components/admin/players/player-filter";
 
   // Runs on the first load and after Astro client-router navigations.
-  document.addEventListener("astro:page-load", setUpPlayerFilter);
+  document.addEventListener("astro:page-load", () => setUpPlayerFilter());
 </script>

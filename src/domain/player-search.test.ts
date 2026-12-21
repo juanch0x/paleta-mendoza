@@ -33,28 +33,28 @@ describe("filterPlayerList", () => {
     {
       id: "ana-gomez",
       nombreOficial: "Ana Gómez",
-      categoria: "Primera",
+      categoryId: "primera",
       posicion: "delantero" as const,
     },
     {
       id: "bruno-nunez",
       nombreOficial: "Bruno Núñez",
-      categoria: "Segunda",
+      categoryId: "segunda",
       posicion: "zaguero" as const,
     },
-    { id: "carla-diaz", nombreOficial: "Carla Díaz", categoria: "Primera" },
+    { id: "carla-diaz", nombreOficial: "Carla Díaz", categoryId: "primera" },
     {
       id: "dario-sosa",
       nombreOficial: "Darío Sosa",
       posicion: "zaguero" as const,
     },
   ];
-  const all = { query: "", categoria: "", posicion: "" };
+  const all = { query: "", categoryId: "", posicion: "" };
   const listed = (filters: Partial<typeof all>) =>
     filterPlayerList(list, { ...all, ...filters }).map(p => p.id);
 
   it("lists only players in the chosen category", () => {
-    expect(listed({ categoria: "Primera" })).toEqual([
+    expect(listed({ categoryId: "primera" })).toEqual([
       "ana-gomez",
       "carla-diaz",
     ]);
@@ -68,7 +68,7 @@ describe("filterPlayerList", () => {
   });
 
   it("lists only players without a category under Sin cargar", () => {
-    expect(listed({ categoria: NOT_LOADED })).toEqual(["dario-sosa"]);
+    expect(listed({ categoryId: NOT_LOADED })).toEqual(["dario-sosa"]);
   });
 
   it("lists only players without a position under Sin cargar", () => {
@@ -77,10 +77,10 @@ describe("filterPlayerList", () => {
 
   it("combines category, position and name", () => {
     expect(
-      listed({ query: "ana", categoria: "Primera", posicion: "delantero" })
+      listed({ query: "ana", categoryId: "primera", posicion: "delantero" })
     ).toEqual(["ana-gomez"]);
     expect(
-      listed({ query: "carla", categoria: "Primera", posicion: "delantero" })
+      listed({ query: "carla", categoryId: "primera", posicion: "delantero" })
     ).toEqual([]);
   });
 
