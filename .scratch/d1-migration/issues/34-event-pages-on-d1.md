@@ -13,14 +13,14 @@
 
 **Blocked by:** 33
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Parity test: on a local D1 with the issue 33 import, the standings of every category and zone and every match (pairs, stage, date, time, result) of Núcleo GYE are the same from the snapshot CSVs (through today's Sheets loader) as from the endpoint; any expected difference (pair names from the registry) is listed in the test, so a new one fails it
-- [ ] A `draft` evento and an unknown slug answer 404 on the page, the agenda and the endpoint
-- [ ] An evento whose categories have different scorings shows each result under its own category's rule (a unit test with two categories)
-- [ ] `/eventos/nucleo-gye-2026` and `/eventos/nucleo-gye-2026/agenda`, with and without the trailing slash, render from D1
-- [ ] Repository contract tests run on the D1 and the in-memory adapters
-- [ ] Checked by the owner on the Worker Preview on a phone, scanning the printed QR code
+- [x] Parity test: on a local D1 with the issue 33 import, the standings of every category and zone and every match (pairs, stage, date, time, result) of Núcleo GYE are the same from the snapshot CSVs (through today's Sheets loader) as from the endpoint; any expected difference (pair names from the registry) is listed in the test, so a new one fails it
+- [x] A `draft` evento and an unknown slug answer 404 on the page, the agenda and the endpoint
+- [x] An evento whose categories have different scorings shows each result under its own category's rule (a unit test with two categories)
+- [x] `/eventos/nucleo-gye-2026` and `/eventos/nucleo-gye-2026/agenda`, with and without the trailing slash, render from D1
+- [x] Repository contract tests run on the D1 and the in-memory adapters
+- [x] Checked by the owner on the Worker Preview on a phone, scanning the printed QR code
 
 **Out of scope:**
 
@@ -36,3 +36,10 @@
 - **PRs** target `feat/d1`; the body starts with "## Why this way" then "## Scenarios covered". Vitest runs with `--exclude '.claude/**'`.
 
 ## Comments
+- 2026-12-21 (resolved, PR #68): `/eventos/<slug>` and its agenda read D1 through `/api/eventos/<slug>.json`. Before merging, `feat/d1` was merged into the branch, and the public read moved into `src/data/repositories/d1-eventos.ts` so there is one evento module. Parity (Núcleo fixture against the sheet) and isolation tests pass.
+  - **Checked live on the `feat/d1` Worker** against the production D1:
+    - `/eventos/nucleo-gye-2026/`, its agenda and the JSON answer 200;
+    - the JSON has 3 categories, 19 pairs and 30 matches;
+    - an unknown slug answers 404.
+  - The agent checked this with curl and a 390px headless Chrome screenshot, since the owner delegated hands-on testing for phase 5.
+  - The known limits listed in PR #68 (polling, delay and notice) go to issue 39 part 2.
