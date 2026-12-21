@@ -6,14 +6,14 @@ The `clubs` table has no `updated_by`/`updated_at` columns in the model (only ma
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Admin page lists clubs from D1
-- [ ] Create and edit forms with server-side validation (slug format and uniqueness, required name, logo path)
-- [ ] Validations are pure functions with their own unit tests
-- [ ] A failed save shows a clear error and a retry, without losing the form contents
-- [ ] Only admins can reach the page and its write endpoints
-- [ ] Usable on a phone screen
+- [x] Admin page lists clubs from D1
+- [x] Create and edit forms with server-side validation (slug format and uniqueness, required name, logo path)
+- [x] Validations are pure functions with their own unit tests
+- [x] A failed save shows a clear error and a retry, without losing the form contents
+- [x] Only admins can reach the page and its write endpoints
+- [x] Usable on a phone screen
 
 ## Comments
 
@@ -27,3 +27,4 @@ The `clubs` table has no `updated_by`/`updated_at` columns in the model (only ma
 
 - 2026-12-04: Follow-up [PR #33](https://github.com/juanch0x/paleta-mendoza/pull/33) (club id from the name), targeting `feat/d1`. The create form no longer has an id field. The server derives the id from the name with `slugify` (`src/domain/club-slug.ts`: invisible characters stripped, accents removed, lowercase, other characters become single hyphens, at most 60 code points) and ignores any posted id. A name without letters or digits, or one whose id is already taken ("Ya existe un club con un nombre equivalente"), is a field error on the name. A small script imports the same `slugify` to preview the id while typing; without JavaScript a note says the id is generated on save. Edit is unchanged (id read-only, from the URL).
   - **Logo upload: deferred.** No new clubs are expected soon, so new logos keep going through a commit (file in `public/images/clubs/` plus an entry in `src/data/club-logos.ts`). The planned approach, if it is ever needed, is storing the image in D1 as a BLOB and serving it from `/media/<id>`, because R2 likely needs a payment card on the account. `logo_path` stays a string column, so pointing it at `/media/<id>` is a drop-in change with no migration of the clubs table.
+- 2026-12-18 (resolved, PR #32, merged 2026-12-04): the clubs admin screen is merged. The status had been left stale.

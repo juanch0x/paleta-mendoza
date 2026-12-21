@@ -1,0 +1,100 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import ResultPanel from "@/components/admin/tournaments/ResultPanel.astro";
+import ResultSaved from "@/components/admin/tournaments/ResultSaved.astro";
+import { matchResultPage, RESULT_FAILURES } from "@/server/admin/match-result";
+import { matchesPath } from "@/server/admin/tournament-matches";
+import { eventoPlayRoute } from "@/server/admin/evento-route";
+
+// A match's result screen (issue 24), where its card on the matches page
+// leads. Rendered on demand behind src/middleware.ts (session, role, and
+// the same-origin rule for POST). The handler asks the permission helper
+// first (the admin and the assigned operators; only the admin in a finished
+// tournament, issue 30, where a result is corrected but never cleared).
+// The form carries what it saw of the match, so a save after someone else
+// changed it writes nothing and shows what is stored now. A plain POST goes
+// back to the same filtered list, at the next match to load; the matches
+// page's dialog loads this page and keeps its panel, and its POST gets the
+// saved card back (`ResultSaved`) instead of the redirect.
+// A copy of the federation page of the same path under /admin/torneos
+// (issue 37): the same handler and components, run by `eventoPlayRoute`
+// over the evento's tables, with its links and words for an evento.
+// Copied rather than shared because the federation page's markup is
+// pinned by its own tests. Admin only until issue 38.
+export const prerender = false;
+
+const slug = Astro.params.slug ?? "";
+// The evento's pages: every link stays under /admin/eventos.
+const at = { slug, kind: "evento" } as const;
+const outcome = await eventoPlayRoute(Astro, matchResultPage);
+if (outcome.response) return outcome.response;
+const result = outcome.result;
+Astro.response.status = result.kind === "not-found" ? 404 : result.status;
+
+const view = result.kind === "render" ? result.view : undefined;
+const back = view && "back" in view ? view.back : matchesPath(at);
+---
+
+<AdminLayout
+  title={result.kind === "not-found"
+    ? "No encontramos ese partido"
+    : "Resultado"}
+  backHref={back}
+  backLabel="Partidos"
+>
+  {
+    !view ? (
+      <p class="mt-6">
+        No encontramos ese evento o ese partido. Volvé a los partidos y elegilo
+        desde ahí.
+      </p>
+    ) : "failure" in view ? (
+      <Alert
+        tone="danger"
+        id="load-failure"
+        title="No se pudo cargar"
+        autofocus
+        class="mt-6"
+      >
+        <p data-refusal-message>{RESULT_FAILURES.load}</p>
+        <Button href={Astro.url.pathname + Astro.url.search} class="mt-3">
+          Volver a intentar
+        </Button>
+      </Alert>
+    ) : "refused" in view ? (
+      <Alert
+        tone="warning"
+        id="refused"
+        title="No se puede cargar el resultado"
+        autofocus
+        class="mt-6"
+      >
+        <p data-refusal-message>{view.refused}</p>
+        <Button href={view.back} class="mt-3">
+          Volver a los partidos
+        </Button>
+      </Alert>
+    ) : view.step === "saved" ? (
+      <ResultSaved view={view} />
+    ) : (
+      <ResultPanel view={view} />
+    )
+  }
+</AdminLayout>
+
+<script>
+  import { enhanceResultForm } from "@/components/admin/tournaments/result-form";
+
+  // On this page (no dialog), the sets needed show as the user types and
+  // the checks run before the form is sent; the form then posts as usual.
+  function enhance() {
+    const form = document.querySelector<HTMLFormElement>(
+      "main [data-result-form][data-best-of]"
+    );
+    if (form) enhanceResultForm(form);
+  }
+
+  document.addEventListener("astro:page-load", enhance);
+</script>

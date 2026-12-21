@@ -1,0 +1,86 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import MatchForm from "@/components/admin/tournaments/MatchForm.astro";
+import {
+  MATCH_FAILURES,
+  matchesPath,
+  newMatchPage,
+} from "@/server/admin/tournament-matches";
+import { eventoPlayRoute } from "@/server/admin/evento-route";
+import { tournamentPath } from "@/server/admin/tournaments";
+import { EVENTOS_PATH } from "@/server/admin/eventos";
+
+// "Agregar partido". Rendered on demand behind src/middleware.ts (session,
+// role, and the same-origin rule for POST). The handler asks the permission
+// helper first (only the admin until issue 26, never in a finished
+// tournament). One screen: with the Categoría filter of the matches page
+// on, the form opens with that category (and the Día filter as its date);
+// otherwise the category is the form's first select. Only POST writes (not
+// "Cambiar categoría"), then goes back to the same filtered list.
+// A copy of the federation page of the same path under /admin/torneos
+// (issue 37): the same handler and components, run by `eventoPlayRoute`
+// over the evento's tables, with its links and words for an evento.
+// Copied rather than shared because the federation page's markup is
+// pinned by its own tests. Admin only until issue 38.
+export const prerender = false;
+
+const slug = Astro.params.slug ?? "";
+// The evento's pages: every link stays under /admin/eventos.
+const at = { slug, kind: "evento" } as const;
+const outcome = await eventoPlayRoute(Astro, newMatchPage);
+if (outcome.response) return outcome.response;
+const result = outcome.result;
+Astro.response.status = result.kind === "not-found" ? 404 : result.status;
+
+const view = result.kind === "render" ? result.view : undefined;
+const back = view && "back" in view ? view.back : matchesPath(at);
+---
+
+<AdminLayout
+  title={result.kind === "not-found"
+    ? "No encontramos ese evento"
+    : "Agregar partido"}
+  backHref={result.kind === "not-found" ? EVENTOS_PATH : back}
+  backLabel={result.kind === "not-found" ? "Eventos" : "Partidos"}
+>
+  {
+    !view ? (
+      <p class="mt-6">
+        No encontramos ese evento. Volvé a la lista y elegilo desde ahí.
+      </p>
+    ) : !("tournament" in view) ? (
+      <Alert
+        tone="danger"
+        id="load-failure"
+        title="No se pudo cargar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{MATCH_FAILURES.load}</p>
+        <Button href={Astro.url.pathname + Astro.url.search} class="mt-3">
+          Volver a intentar
+        </Button>
+      </Alert>
+    ) : "refused" in view ? (
+      <Alert
+        tone="warning"
+        id="refused"
+        title="No se puede agregar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{view.refused}</p>
+        <Button href={tournamentPath(at)} class="mt-3">
+          Volver al evento
+        </Button>
+      </Alert>
+    ) : (
+      <>
+        <p class="mt-4 break-words">Evento: {view.tournament.name}</p>
+        <MatchForm view={view} />
+      </>
+    )
+  }
+</AdminLayout>

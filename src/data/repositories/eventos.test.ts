@@ -8,7 +8,7 @@ import {
   STORED_EVENTOS,
 } from "../../tests/evento-fixtures";
 import { createMigratedLocalD1 } from "../../tests/local-d1";
-import { createD1EventoRepository } from "./d1";
+import { createD1EventoRepository } from "./d1-eventos";
 import { createInMemoryEventoRepository } from "./memory";
 import { buildStandings } from "../../domain/standings";
 import type { PublishedEventoRepository } from "./types";

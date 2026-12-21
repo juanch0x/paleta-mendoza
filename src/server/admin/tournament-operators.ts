@@ -5,7 +5,10 @@ import {
   type AssignedOperator,
   type OperatorAccountSummary,
 } from "../../domain/tournament-operators";
-import type { TournamentAdminRecord } from "../../data/repositories/types";
+import type {
+  TournamentAdminRecord,
+  TournamentAdminRepository,
+} from "../../data/repositories/types";
 import {
   defaultLog,
   errorKind,
@@ -16,6 +19,7 @@ import {
   tournamentPath,
   type PageResult,
   type TournamentPageOptions,
+  type TournamentRef,
 } from "./tournaments";
 
 // The operators of a tournament (issue 26; spec, "Assignment"). The admin
@@ -30,10 +34,30 @@ import {
 //
 // The accounts come from the operators' directory (Better Auth, by id
 // only), read only for the admin's screen and an assignment.
+//
+// The same screen and handler serve an evento (issue 38),
+// `/admin/eventos/<slug>/operadores`: its route reads the evento as a
+// tournament record of kind "evento" (./evento-route.ts), whose `kind`
+// keeps every link and redirect in the Eventos section.
+
+/**
+ * What the operators handler needs, for either kind: the tournament read,
+ * assigned and unassigned; the accounts. A federation route passes its
+ * {@link TournamentPageOptions}.
+ */
+export type OperatorsPageOptions = Pick<
+  TournamentPageOptions,
+  "panel" | "request" | "slug" | "operators" | "log"
+> & {
+  tournaments: Pick<
+    TournamentAdminRepository,
+    "get" | "assignOperator" | "removeOperator"
+  >;
+};
 
 /** The operators screen, where the assignment forms also post. */
-export const tournamentOperatorsPath = (slug: string) =>
-  `${tournamentPath(slug)}/operadores`;
+export const tournamentOperatorsPath = (ref: TournamentRef) =>
+  `${tournamentPath(ref)}/operadores`;
 
 /** The posted fields of the assignment forms. */
 export const OPERATOR_FIELDS = {
@@ -76,10 +100,10 @@ const NOTICE_KEYS: Record<OperatorNotice, string> = {
 
 /** The operators screen with a notice, after a write. */
 export function operatorsNoticePath(
-  slug: string,
+  ref: TournamentRef,
   notice: OperatorNotice
 ): string {
-  return `${tournamentOperatorsPath(slug)}?${NOTICE_KEYS[notice]}=1`;
+  return `${tournamentOperatorsPath(ref)}?${NOTICE_KEYS[notice]}=1`;
 }
 
 /** The notice an operators screen URL asks for, if any. */
@@ -143,7 +167,7 @@ export type OperatorsBlock =
 
 /** The accounts, or `undefined` when they cannot be read. */
 async function readAccounts(
-  options: TournamentPageOptions,
+  options: OperatorsPageOptions,
   slug: string,
   step: string
 ): Promise<OperatorAccountSummary[] | undefined> {
@@ -170,7 +194,7 @@ export type OperatorsScreenView =
 
 /** The lists, once the handler checked the user may assign operators. */
 async function operatorsBlock(
-  options: TournamentPageOptions,
+  options: OperatorsPageOptions,
   tournament: TournamentAdminRecord
 ): Promise<OperatorsBlock> {
   const accounts = await readAccounts(
@@ -184,7 +208,7 @@ async function operatorsBlock(
     choices: assignableOperators(tournament.operatorIds, accounts).map(
       account => ({ value: account.id, label: account.name })
     ),
-    action: tournamentOperatorsPath(tournament.slug),
+    action: tournamentOperatorsPath(tournament),
   };
 }
 
@@ -199,7 +223,7 @@ async function operatorsBlock(
  * why.
  */
 export async function tournamentOperatorsPage(
-  options: TournamentPageOptions
+  options: OperatorsPageOptions
 ): Promise<PageResult<OperatorsScreenView>> {
   const { panel, request, log = defaultLog } = options;
   const role = permissionFor(panel, { type: "assign-operators" });
@@ -212,8 +236,8 @@ export async function tournamentOperatorsPage(
   const back = (notice?: OperatorNotice): PageResult<never> => ({
     kind: "redirect",
     location: notice
-      ? operatorsNoticePath(slug, notice)
-      : tournamentOperatorsPath(slug),
+      ? operatorsNoticePath(tournament, notice)
+      : tournamentOperatorsPath(tournament),
   });
 
   const permission = permissionFor(
@@ -225,7 +249,7 @@ export async function tournamentOperatorsPage(
     // A finished tournament: the tournament screen's lock notice says why.
     return permission.kind === "never"
       ? { kind: "forbidden" }
-      : { kind: "redirect", location: tournamentPath(slug) };
+      : { kind: "redirect", location: tournamentPath(tournament) };
   }
   if (!isPost(request)) {
     const operators = await operatorsBlock(options, tournament);

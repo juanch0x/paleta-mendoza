@@ -5,6 +5,7 @@ import Button from "@/components/admin/Button.astro";
 import ErrorSummary from "@/components/admin/ErrorSummary.astro";
 import SelectField from "@/components/admin/SelectField.astro";
 import TextField from "@/components/admin/TextField.astro";
+import { forKind } from "@/domain/tournament-kind";
 import {
   MATCH_MESSAGES,
   MATCH_NOTE_MAX_LENGTH,
@@ -78,7 +79,12 @@ const saveLabel = view.confirmSides
       autofocus
       class="mt-6"
     >
-      <p>{MATCH_FAILURES[view.failure]}</p>
+      <p>
+        {forKind(
+          MATCH_FAILURES[view.failure],
+          view.tournament.kind ?? "federation"
+        )}
+      </p>
     </Alert>
   )
 }

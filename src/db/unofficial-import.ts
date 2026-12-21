@@ -32,6 +32,7 @@ import {
   serializeScoring,
   type TournamentScoring,
 } from "../domain/tournament-scoring.js";
+import { isReservedEventoSlug } from "../domain/tournament-validation.js";
 import type { Pareja, PartidoRaw } from "../domain/types.js";
 import { stageIdOfFase } from "./stages.js";
 
@@ -296,6 +297,10 @@ export function readEventoSheet(
 
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(event.slug))
     problems.push(`The evento slug "${event.slug}" is not a slug.`);
+  else if (isReservedEventoSlug(event.slug))
+    problems.push(
+      `The evento slug "${event.slug}" is reserved for an admin page (/admin/eventos/${event.slug}).`
+    );
   if (!event.name.trim()) problems.push("The evento has no name.");
   if (event.categories.length === 0)
     problems.push("The evento has no category.");

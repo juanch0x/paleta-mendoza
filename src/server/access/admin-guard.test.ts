@@ -151,6 +151,8 @@ describe("panelSectionOf", () => {
     ["/api/admin/torneos", "tournaments"],
     ["/api/admin/torneos/clausura-2027", "tournaments"],
     ["/api/admin/clubes", "clubs"],
+    ["/admin/eventos", "eventos"],
+    ["/admin/eventos/nucleo-gye-2026/categorias/3/puntuacion", "eventos"],
   ])("puts %s in the %s section", (path, section) => {
     expect(panelSectionOf(path)).toBe(section);
   });

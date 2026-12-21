@@ -42,6 +42,22 @@ export type FinishProblem<M extends FinishCheckMatch = FinishCheckMatch> =
   | { kind: "two-finals"; categoria: string };
 
 /**
+ * The scoring a tournament's results are checked against: one rule for
+ * every match (a federation tournament's), or one per category (an
+ * evento's, by the category id; `undefined` reads every result of that
+ * category as invalid).
+ */
+export type FinishScoring =
+  | ScoringRule
+  | ((categoria: string) => ScoringRule | undefined);
+
+const ruleFor = (
+  scoring: FinishScoring,
+  categoria: string
+): ScoringRule | undefined =>
+  typeof scoring === "function" ? scoring(categoria) : scoring;
+
+/**
  * Every reason the tournament cannot be finished, in this order: no pairs
  * (only when `parejas` is given), no matches, the matches without a
  * result, the matches with an invalid result, the categories without a
@@ -50,14 +66,15 @@ export type FinishProblem<M extends FinishCheckMatch = FinishCheckMatch> =
  */
 export function finishProblems<M extends FinishCheckMatch>(
   tournament: FinishCheckTournament<M>,
-  scoringRule: ScoringRule
+  scoringRule: FinishScoring
 ): FinishProblem<M>[] {
   const unscored = tournament.partidos.filter(
     partido => partido.sets.length === 0
   );
   const invalid = tournament.partidos.filter(partido => {
     const text = toScoreText(partido.sets);
-    return text === null || !parsesUnderRule(text, scoringRule);
+    const rule = ruleFor(scoringRule, partido.categoria);
+    return text === null || !rule || !parsesUnderRule(text, rule);
   });
   return [
     ...(tournament.parejas?.length === 0

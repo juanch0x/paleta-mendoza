@@ -1,5 +1,6 @@
 ---
 import LifecycleBarBody from "./LifecycleBarBody.astro";
+import { forKind, type TournamentKind } from "@/domain/tournament-kind";
 import type { LifecycleButton } from "@/server/admin/tournament-lifecycle";
 
 // The tournament screen's step forward (start a draft, finish one in
@@ -19,16 +20,18 @@ import type { LifecycleButton } from "@/server/admin/tournament-lifecycle";
 
 export interface Props {
   action: LifecycleButton;
+  /** Issue 39: an evento's screen has the same bar. */
+  kind?: TournamentKind;
 }
 
-const { action } = Astro.props;
+const { action, kind = "federation" } = Astro.props;
 ---
 
 <div aria-hidden="true" inert data-lifecycle-ghost class="invisible border-t-2">
   <LifecycleBarBody action={action} ghost />
 </div>
 <aside
-  aria-label="Estado del torneo"
+  aria-label={forKind("Estado del torneo", kind)}
   data-lifecycle-bar
   class="border-foreground/25 bg-background fixed inset-x-0 bottom-0 z-20 border-t-2"
 >

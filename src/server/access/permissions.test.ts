@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { forKind } from "../../domain/tournament-kind";
 import {
   buttonState,
   can,
@@ -12,6 +13,7 @@ import {
   type PanelSection,
   type PermissionContext,
   type TournamentFacts,
+  type TournamentStatus,
   tournamentLock,
 } from "./permissions";
 
@@ -45,13 +47,14 @@ describe("can open a panel section", () => {
     "clubs",
     "players",
     "operators",
+    "eventos",
   ];
 
   it.each(sections)("lets the admin open %s", section => {
     expect(can(admin, open(section))).toEqual({ allowed: true });
   });
 
-  it.each(["home", "tournaments"] as const)(
+  it.each(["home", "tournaments", "eventos"] as const)(
     "lets an operator open %s",
     section => {
       expect(can(operator, open(section))).toEqual({ allowed: true });
@@ -288,18 +291,93 @@ describe("can act on tournaments", () => {
     );
 
     it("keeps no lock for the admin, only the note, and the lock for anyone else", () => {
-      expect(tournamentLock({ status: "finished" }, "admin")).toBeUndefined();
-      expect(tournamentLock({ status: "finished" }, "operator")).toBe(
+      expect(
+        tournamentLock({ status: "finished" }, "federation", "admin")
+      ).toBeUndefined();
+      expect(
+        tournamentLock({ status: "finished" }, "federation", "operator")
+      ).toBe(PERMISSION_REASONS.finished);
+      expect(tournamentLock({ status: "finished" }, "federation")).toBe(
         PERMISSION_REASONS.finished
       );
-      expect(tournamentLock({ status: "finished" })).toBe(
-        PERMISSION_REASONS.finished
-      );
-      expect(finishedNote({ status: "finished" }, "admin")).toBe(
+      expect(finishedNote({ status: "finished" }, "federation", "admin")).toBe(
         PERMISSION_REASONS.finishedCorrections
       );
-      expect(finishedNote({ status: "finished" }, "operator")).toBeUndefined();
-      expect(finishedNote({ status: "in_progress" }, "admin")).toBeUndefined();
+      expect(
+        finishedNote({ status: "finished" }, "federation", "operator")
+      ).toBeUndefined();
+      expect(
+        finishedNote({ status: "in_progress" }, "federation", "admin")
+      ).toBeUndefined();
+    });
+
+    it("lets the admin correct a finished evento as a torneo, and locks it for anyone else (issue 39)", () => {
+      expect(
+        tournamentLock({ status: "finished" }, "evento", "admin")
+      ).toBeUndefined();
+      expect(tournamentLock({ status: "finished" }, "evento", "operator")).toBe(
+        "Este evento terminó. Ya no se puede editar."
+      );
+      // The torneo's wording stays as it was.
+      expect(
+        tournamentLock({ status: "finished" }, "federation", "operator")
+      ).toBe(PERMISSION_REASONS.finished);
+      expect(finishedNote({ status: "finished" }, "evento", "admin")).toBe(
+        PERMISSION_REASONS.finishedCorrections
+      );
+      const finished = {
+        kind: "evento" as const,
+        tournament: {
+          status: "finished" as const,
+          hasResults: true,
+          operatorIds: [],
+        },
+      };
+      // An assigned operator never edits a finished evento: a 403.
+      expect(
+        can(
+          operator,
+          { type: "enter-result" },
+          {
+            ...finished,
+            tournament: { ...finished.tournament, operatorIds: [operator.id] },
+          }
+        )
+      ).toEqual({
+        allowed: false,
+        kind: "never",
+        reason: "Este evento terminó. Ya no se puede editar.",
+      });
+      const admin = { role: "admin", id: "u1" };
+      for (const type of [
+        "enter-result",
+        "edit-match",
+        "edit-pair",
+        "add-pair",
+      ] as const) {
+        expect(can(admin, { type }, finished)).toEqual({ allowed: true });
+      }
+      // Still refused: a new match (it has no result) and clearing one.
+      expect(can(admin, { type: "add-match" }, finished)).toEqual({
+        allowed: false,
+        kind: "not-now",
+        reason: forKind(PERMISSION_REASONS.finishedNoNewMatch, "evento"),
+      });
+      expect(can(admin, { type: "clear-result" }, finished)).toEqual({
+        allowed: false,
+        kind: "not-now",
+        reason: forKind(PERMISSION_REASONS.finishedKeepsResult, "evento"),
+      });
+      // And the settings: its scoring and categories.
+      for (const type of [
+        "edit-tournament-scoring",
+        "edit-evento-categories",
+      ] as const) {
+        expect(can(admin, { type }, finished)).toMatchObject({
+          allowed: false,
+          kind: "not-now",
+        });
+      }
     });
   });
 
@@ -720,5 +798,54 @@ describe("buttonState (the button rule)", () => {
         reason: "Ya tiene resultado",
       })
     ).toEqual({ state: "disabled", reason: "Ya tiene resultado" });
+  });
+});
+
+describe("an evento's categories and scoring (issue 36)", () => {
+  const evento = (status: TournamentStatus) => ({
+    kind: "evento" as const,
+    tournament: { status, hasResults: false, operatorIds: [] },
+  });
+
+  it("lets the admin change the categories and their scoring only in a draft, in the evento's words", () => {
+    for (const type of [
+      "edit-evento-categories",
+      "edit-tournament-scoring",
+    ] as const) {
+      expect(can(admin, { type }, evento("draft"))).toEqual({ allowed: true });
+      const started = can(admin, { type }, evento("in_progress"));
+      expect(started).toMatchObject({ allowed: false, kind: "not-now" });
+      expect(started.allowed || started.reason).toMatch(/evento/);
+      expect(started.allowed || started.reason).not.toMatch(/torneo/);
+      const finished = can(admin, { type }, evento("finished"));
+      expect(finished).toMatchObject({ allowed: false, kind: "not-now" });
+      expect(finished.allowed || finished.reason).not.toMatch(/torneo/);
+    }
+  });
+
+  it("never lets an operator change them", () => {
+    expect(
+      can(operator, { type: "edit-evento-categories" }, evento("draft"))
+    ).toMatchObject({ allowed: false, kind: "never" });
+  });
+
+  it("keeps the federation's words without a kind", () => {
+    expect(
+      can(
+        admin,
+        { type: "edit-tournament-scoring" },
+        {
+          tournament: {
+            status: "in_progress",
+            hasResults: false,
+            operatorIds: [],
+          },
+        }
+      )
+    ).toEqual({
+      allowed: false,
+      kind: "not-now",
+      reason: PERMISSION_REASONS.scoringNotDraft,
+    });
   });
 });

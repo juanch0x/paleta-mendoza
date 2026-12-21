@@ -13,6 +13,7 @@ import type { ScoringRule } from "../../domain/parse-sets.js";
 import type { LiveTournament } from "../live-tournament.js";
 import type { TournamentStatus } from "../../domain/tournament-admin.js";
 import type { TournamentScoring } from "../../domain/tournament-scoring.js";
+import type { TournamentKind } from "../../domain/tournament-kind.js";
 import type { FinishedState } from "../../domain/finished-tournament.js";
 
 /** A finished tournament in the document shape the domain uses, with its display metadata. */
@@ -330,27 +331,32 @@ export type TournamentAdminRecord = TournamentListEntry & {
   notice: string | null;
   /** When the notice last changed, an ISO instant; `null` without one. */
   noticeUpdatedAt: string | null;
+  /**
+   * An evento read for the pairs, matches and results screens (issue 37):
+   * `"evento"`. Absent for a federation tournament.
+   */
+  kind?: TournamentKind;
+  /**
+   * An evento's scoring per category (its text id): a result is checked
+   * against its match's category's (`scoringOfMatch`). Absent for a
+   * federation tournament, whose one scoring is `scoring`.
+   */
+  categoryScorings?: Record<string, TournamentScoring | undefined>;
 };
 
 /**
- * Federation tournaments as the admin creates and edits them, in any
- * status. Tournaments are never deleted here. The edits are guarded in the
- * store itself, so a tournament that changed status (or got a result)
- * between the page's check and the write is not changed.
+ * The operators assigned to the tournaments of one kind (issue 26 for the
+ * federation, issue 38 for eventos): `tournament_operators` or
+ * `unofficial_tournament_operators`, the same statements on both
+ * (`KIND_TABLES`). Every write is one guarded statement.
  */
-export interface TournamentAdminRepository {
-  /** Every tournament, newest first. */
-  list(): Promise<TournamentListEntry[]>;
+export interface OperatorAssignments {
   /**
    * The tournaments an operator is assigned to (`userId` is their
    * `user.id`) that are in `draft` or `in_progress`, newest first: an
-   * operator's Torneos list. Never a finished one.
+   * operator's Torneos or Eventos list. Never a finished one.
    */
   listAssignedTo(userId: string): Promise<TournamentListEntry[]>;
-  /** The slugs of every tournament, any order. */
-  slugs(): Promise<string[]>;
-  /** The tournament with this slug, or `undefined`. */
-  get(slug: string): Promise<TournamentAdminRecord | undefined>;
   /**
    * Assigns the operator `userId` to a tournament that is not finished.
    * `"assigned"` when a row was added; `"not-assigned"` when none was:
@@ -371,6 +377,23 @@ export interface TournamentAdminRepository {
     slug: string;
     userId: string;
   }): Promise<"removed" | "not-removed">;
+}
+
+/**
+ * Federation tournaments as the admin creates and edits them, in any
+ * status. Tournaments are never deleted here. The edits are guarded in the
+ * store itself, so a tournament that changed status (or got a result)
+ * between the page's check and the write is not changed.
+ */
+export interface TournamentAdminRepository
+  extends OperatorAssignments,
+    TournamentLifecycle {
+  /** Every tournament, newest first. */
+  list(): Promise<TournamentListEntry[]>;
+  /** The slugs of every tournament, any order. */
+  slugs(): Promise<string[]>;
+  /** The tournament with this slug, or `undefined`. */
+  get(slug: string): Promise<TournamentAdminRecord | undefined>;
   /** Inserts a draft; `"duplicate"` when the slug is already taken. */
   create(tournament: {
     slug: string;
@@ -403,10 +426,20 @@ export interface TournamentAdminRepository {
   }): Promise<{ deleted: number } | "not-editable">;
   /** The tournament in progress (there is at most one), or `undefined`. */
   inProgress(): Promise<{ slug: string; name: string } | undefined>;
+}
+
+/**
+ * The status changes (issue 25) and the delay and notice (issue 27) of the
+ * tournaments of one kind: the federation's and the eventos' run the same
+ * guarded statements (`KIND_TABLES`). Every write is one statement whose
+ * `WHERE` holds its rule.
+ */
+export interface TournamentLifecycle {
   /**
    * `draft` to `in_progress`, while it has at least one pair and one match;
-   * `"not-startable"` otherwise, `"busy"` when another tournament is
-   * already in progress (the store's one-in-progress rule refused it).
+   * `"not-startable"` otherwise. `"busy"` only for the federation, when
+   * another tournament is already in progress (the store's one-in-progress
+   * rule refused it); eventos have no such rule (issue 39).
    */
   start(slug: string): Promise<"started" | "not-startable" | "busy">;
   /**
@@ -436,6 +469,113 @@ export interface TournamentAdminRepository {
    * and the notice; `"not-in-progress"` when it is not in progress.
    */
   returnToDraft(slug: string): Promise<"returned" | "not-in-progress">;
+}
+
+/** A category of an evento as the admin's evento screen shows it. */
+export type EventoCategoryAdmin = {
+  id: number;
+  name: string;
+  sortOrder: number;
+  /** The stored scoring, or `undefined` when it is not a valid one. */
+  scoring: TournamentScoring | undefined;
+  /** How many pairs and matches it has, and how many of those have a result. */
+  pairs: number;
+  matches: number;
+  results: number;
+};
+
+/** An evento as the admin's evento screen shows it. */
+export type EventoAdminRecord = TournamentListEntry & {
+  /** The assigned operators' ids (issue 38), read in the same query. Any order. */
+  operatorIds: string[];
+  /** Whether any of its matches has a result. */
+  hasResults: boolean;
+  /** Its categories in their order (`sort_order`, then id). */
+  categories: EventoCategoryAdmin[];
+  /**
+   * The delay and the notice of the evento in progress (issue 39, as
+   * issue 27), `null` when there is none.
+   */
+  delayMinutes: number | null;
+  notice: string | null;
+  /** When the notice last changed, an ISO instant; `null` without one. */
+  noticeUpdatedAt: string | null;
+};
+
+/**
+ * Eventos (unofficial tournaments) as the admin creates and edits them
+ * (issue 36), in any status. Never deleted here. Like
+ * {@link TournamentAdminRepository}, each write puts its rule in the
+ * statement itself: the name and club change while the evento is not
+ * finished; its categories (the set, their names, order and scoring) only
+ * while it is a draft.
+ */
+export interface EventoAdminRepository
+  extends OperatorAssignments,
+    TournamentLifecycle {
+  /** Every evento, newest first. */
+  list(): Promise<TournamentListEntry[]>;
+  /** The slugs of every evento, any order. */
+  slugs(): Promise<string[]>;
+  /** The evento with this slug, with its categories, or `undefined`. */
+  get(slug: string): Promise<EventoAdminRecord | undefined>;
+  /** Inserts a draft; `"duplicate"` when the slug is already taken. */
+  create(evento: {
+    slug: string;
+    name: string;
+    clubId: string;
+  }): Promise<"created" | "duplicate">;
+  /** As {@link TournamentAdminRepository.updateDetails}. */
+  updateDetails(evento: {
+    slug: string;
+    name: string;
+    clubId: string;
+  }): Promise<"updated" | "not-editable">;
+  /**
+   * Adds a category last, to a draft. `"duplicate"`: another category of
+   * the evento has that exact name; `"not-editable"`: not a draft.
+   */
+  addCategory(category: {
+    slug: string;
+    name: string;
+    scoring: TournamentScoring;
+  }): Promise<"added" | "duplicate" | "not-editable">;
+  /** Renames a category of a draft; answers as `addCategory`. */
+  renameCategory(category: {
+    slug: string;
+    categoryId: number;
+    name: string;
+  }): Promise<"renamed" | "duplicate" | "not-editable">;
+  /**
+   * Puts the categories of a draft in `order` (their ids), numbering them
+   * from 1, only while they still are exactly `expected` (each id with its
+   * `sortOrder`, as read): `"not-editable"` otherwise.
+   */
+  reorderCategories(categories: {
+    slug: string;
+    expected: { id: number; sortOrder: number }[];
+    order: number[];
+  }): Promise<"reordered" | "not-editable">;
+  /**
+   * Removes a category of a draft that has no pair and no match;
+   * `"not-removable"` otherwise.
+   */
+  removeCategory(category: {
+    slug: string;
+    categoryId: number;
+  }): Promise<"removed" | "not-removable">;
+  /**
+   * The issue 25 scoring change for one category of a draft: as
+   * {@link TournamentAdminRepository.updateScoring}, with the results of
+   * that category only.
+   */
+  updateCategoryScoring(category: {
+    slug: string;
+    categoryId: number;
+    scoring: TournamentScoring;
+    expectedResults: number;
+    updatedBy: string;
+  }): Promise<{ deleted: number } | "not-editable">;
 }
 
 /** A player of a pair, as the admin's pairs list shows them. */
@@ -519,7 +659,7 @@ export interface PairAdminRepository {
   /** Every registry player, by name (Spanish collation). */
   players(): Promise<PairPlayerOption[]>;
   /** The official categories, highest first. */
-  categories(): Promise<Category[]>;
+  categories(tournamentSlug: string): Promise<Category[]>;
   create(pair: PairWrite): Promise<"created" | "conflict" | "not-editable">;
   /**
    * Changes the pair `id` of the tournament: category, players and zone.

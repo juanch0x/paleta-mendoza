@@ -11,14 +11,14 @@
 
 **Blocked by:** 36
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The admin loads pairs, matches and results of a draft evento; "21-15" is valid in a category to 21, and "12-7 12-8" is refused there
-- [ ] Two categories with different scorings each validate against their own, on the server and in the browser
-- [ ] The phase 4 rules hold for eventos: same-time clash, past day, repeated pairs, players change with results, no delete of a match with a result
-- [ ] A result save is refused when the category's scoring changed since the form was read
-- [ ] The phase 4 tests that cover these handlers run for both kinds
-- [ ] Checked by the owner on the Worker Preview on a phone
+- [x] The admin loads pairs, matches and results of a draft evento; "21-15" is valid in a category to 21, and "12-7 12-8" is refused there
+- [x] Two categories with different scorings each validate against their own, on the server and in the browser
+- [x] The phase 4 rules hold for eventos: same-time clash, past day, repeated pairs, players change with results, no delete of a match with a result
+- [x] A result save is refused when the category's scoring changed since the form was read
+- [x] The phase 4 tests that cover these handlers run for both kinds
+- [x] Checked by the owner on the Worker Preview on a phone
 
 **Out of scope:**
 
@@ -33,3 +33,9 @@
 - **PRs** target `feat/d1`; the body starts with "## Why this way" then "## Scenarios covered". Vitest runs with `--exclude '.claude/**'`.
 
 ## Comments
+- 2026-12-18 (resolved, PR #71): the admin manages pairs, matches and results of an evento. The repositories, the finished stamp, `writableTournament`, the result guard (`storedScoringOf`: tournament scoring for federation, category scoring for evento) and the pair, match, result and finished-edit handlers are parameterized by kind. 8 evento pages are copies, differing only in wiring and wording.
+  - Eventos allow one player in several pairs of a category; (B,A) after (A,B) is still refused.
+  - A finished evento is locked even for the admin until issue 39.
+  - The unreadable-scoring 409 still comes before the match lookup for federation. Eventos need the match's category first, so for them it comes after.
+  - Risk and reliability reviews found no blockers, and their fixes were applied.
+  - Checked by the agent on local D1 (curl and headless Chrome at 390 px), since the owner delegated hands-on testing for phase 5.

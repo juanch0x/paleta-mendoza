@@ -571,6 +571,81 @@ describe("admin middleware", () => {
     expectLoginRedirect(response);
   });
 
+  // Issues 26 and 38: the assignment row stays when an operator is
+  // deactivated (for history), so the ban alone must keep them out of the
+  // tournament or evento they are still assigned to.
+  it.each([
+    {
+      kind: "federation",
+      n: 6,
+      url: "/admin/torneos/asignado-baneado/partidos",
+      setup: [
+        "INSERT INTO tournaments (id, slug, name, club_id, status, scoring) VALUES (9601, 'asignado-baneado', 'Asignado', 'club-baneo', 'in_progress', '{\"bestOf\":1,\"targets\":[21]}')",
+        "INSERT INTO tournament_operators (tournament_id, user_id) VALUES (9601, ?)",
+      ],
+    },
+    {
+      kind: "evento",
+      n: 7,
+      url: "/admin/eventos/asignado-baneado/partidos",
+      setup: [
+        "INSERT INTO unofficial_tournaments (id, slug, name, club_id, status) VALUES (9701, 'asignado-baneado', 'Asignado', 'club-baneo', 'in_progress')",
+        "INSERT INTO unofficial_tournament_operators (tournament_id, user_id) VALUES (9701, ?)",
+      ],
+    },
+  ])(
+    "keeps a deactivated operator still assigned to a $kind tournament out of it",
+    async ({ n, url, setup }) => {
+      const email = `baneado-${n}@example.com`;
+      const userId = await createAccountWithPassword(testAuth, {
+        email,
+        password: "caballo azul",
+        role: "user",
+      });
+      await testAuth.db
+        .prepare(
+          "INSERT OR IGNORE INTO clubs (id, name, logo_path) VALUES ('club-baneo', 'Club', '/c.png')"
+        )
+        .run();
+      for (const sql of setup) {
+        const statement = testAuth.db.prepare(sql);
+        await (sql.includes("?") ? statement.bind(userId) : statement).run();
+      }
+      const cookie = cookiesFrom(
+        await testAuth
+          .make()
+          .auth.handler(
+            authRequest(
+              "/sign-in/email",
+              { email, password: "caballo azul" },
+              { ip: `192.0.2.${n}` }
+            )
+          )
+      );
+      const before = await call({ url: `${ORIGIN}${url}`, cookie });
+      expect(before.next).toHaveBeenCalled();
+      expect(before.locals.panel?.role).toBe("operator");
+
+      const context = await testAuth.make().auth.$context;
+      await context.internalAdapter.updateUser(userId, { banned: true });
+
+      for (const method of ["GET", "POST"]) {
+        const { response, next, locals } = await call({
+          url: `${ORIGIN}${url}`,
+          cookie,
+          method,
+          headers: { Origin: ORIGIN },
+        });
+        expect(next).not.toHaveBeenCalled();
+        expect(locals.panel).toBeUndefined();
+        expectLoginRedirect(
+          response,
+          `/ingresar?volver=${encodeURIComponent(url)}`
+        );
+      }
+    }
+  );
+
   it("stops letting a session in once it is signed out", async () => {
     await createAccountWithPassword(testAuth, {
       email: "salir@example.com",

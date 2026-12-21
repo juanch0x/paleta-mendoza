@@ -1,4 +1,5 @@
 import type { TournamentStatus } from "../../domain/tournament-admin";
+import { forKind, type TournamentKind } from "../../domain/tournament-kind";
 import { isAdminRole, isOperatorRole } from "../auth/roles";
 
 // What each role may do in the admin panel (spec, "Decisions for the live
@@ -28,7 +29,8 @@ export type PanelSection =
   | "tournaments"
   | "clubs"
   | "players"
-  | "operators";
+  | "operators"
+  | "eventos";
 
 export type { TournamentStatus };
 
@@ -72,6 +74,7 @@ export type TournamentAction =
   | { type: "delete-match" }
   | { type: "enter-result" }
   | { type: "clear-result" }
+  | { type: "edit-evento-categories" }
   | LifecycleAction;
 
 /** The status changes of a tournament (issue 25): admin only, always. */
@@ -109,6 +112,12 @@ export type FixtureFacts = { pairs: number; matches: number };
  * start a tournament, its pair and match counts.
  */
 export type PermissionContext = {
+  /**
+   * The kind of tournament acted on (issue 36): the same rules for both,
+   * with "evento" for "torneo" in an evento's reasons. Federation when
+   * left out.
+   */
+  kind?: TournamentKind;
   tournament?: TournamentFacts;
   match?: MatchFacts;
   fixture?: FixtureFacts;
@@ -167,6 +176,8 @@ export const PERMISSION_REASONS = {
     "En un torneo terminado no se agregan partidos: un partido nuevo no tiene resultado.",
   finishedKeepsResult:
     "En un torneo terminado el resultado no se borra. Si está mal, cargá el correcto y guardalo.",
+  categoriesNotDraft:
+    "Las categorías se cambian solo mientras el torneo está en borrador.",
 } as const;
 
 const ALLOWED: Permission = { allowed: true };
@@ -190,6 +201,9 @@ const SECTION_ROLES: Record<PanelSection, readonly PanelRole[]> = {
   clubs: ["admin"],
   players: ["admin"],
   operators: ["admin"],
+  // Both roles since issue 38: an operator's Eventos list holds only the
+  // eventos assigned to them, and each evento route checks its own action.
+  eventos: ["admin", "operator"],
 };
 
 /**
@@ -218,6 +232,32 @@ export function can(
   user: PanelUser & { id?: unknown },
   action: PanelAction,
   context: PermissionContext = {}
+): Permission {
+  const permission = decide(user, action, context);
+  // The same rule for an evento, in its own words.
+  if (permission.allowed || !context.kind) return permission;
+  return { ...permission, reason: reasonFor(permission.reason, context.kind) };
+}
+
+/**
+ * The evento lock for an operator: final, as an evento is never corrected
+ * by an operator. The torneo's keeps its wording.
+ */
+export const EVENTO_FINISHED_REASON =
+  "Este evento terminó. Ya no se puede editar.";
+
+/** A reason in the kind's words. */
+function reasonFor(reason: string, kind: TournamentKind): string {
+  if (kind === "evento" && reason === PERMISSION_REASONS.finished) {
+    return EVENTO_FINISHED_REASON;
+  }
+  return forKind(reason, kind);
+}
+
+function decide(
+  user: PanelUser & { id?: unknown },
+  action: PanelAction,
+  context: PermissionContext
 ): Permission {
   const role = panelRole(user.role);
   if (!role) return never(PERMISSION_REASONS.noPanel);
@@ -250,6 +290,14 @@ export function can(
         () => tournamentAdminOnly(role),
         () => notFinished(context.tournament, "finishedSettings"),
       ]);
+    // An evento's categories (issue 36): their set, names, order and
+    // scoring are settled before it starts.
+    case "edit-evento-categories":
+      return firstRefusal([
+        () => tournamentAdminOnly(role),
+        () => notFinished(context.tournament, "finishedSettings"),
+        () => inStatus(context.tournament, "draft", "categoriesNotDraft"),
+      ]);
     case "edit-tournament-scoring":
       return firstRefusal([
         () => tournamentAdminOnly(role),
@@ -262,7 +310,7 @@ export function can(
     case "edit-pair":
       return firstRefusal([
         scope,
-        () => correctable(role, context.tournament),
+        () => correctable(role, context.tournament, context.kind),
         () => pairsEditable(role, context.tournament),
       ]);
     // The matches (issue 23) and their results (issue 24), in draft and in
@@ -270,12 +318,15 @@ export function can(
     // corrects a finished tournament's (issue 30).
     case "edit-match":
     case "enter-result":
-      return firstRefusal([scope, () => correctable(role, context.tournament)]);
+      return firstRefusal([
+        scope,
+        () => correctable(role, context.tournament, context.kind),
+      ]);
     // A finished tournament takes no new match: it would have no result.
     case "add-match":
       return firstRefusal([
         scope,
-        () => correctable(role, context.tournament),
+        () => correctable(role, context.tournament, context.kind),
         () => notFinished(context.tournament, "finishedNoNewMatch"),
       ]);
     // A finished tournament keeps every result: clearing one would fail
@@ -283,14 +334,14 @@ export function can(
     case "clear-result":
       return firstRefusal([
         scope,
-        () => correctable(role, context.tournament),
+        () => correctable(role, context.tournament, context.kind),
         () => notFinished(context.tournament, "finishedKeepsResult"),
       ]);
     // A match with a result is never deleted, by anyone, in any status.
     case "delete-match":
       return firstRefusal([
         scope,
-        () => correctable(role, context.tournament),
+        () => correctable(role, context.tournament, context.kind),
         () => withoutResult(context.match),
       ]);
     // The delay and the notice (issue 27): only while in progress.
@@ -408,29 +459,35 @@ function fixtureReady(fixture: FixtureFacts | undefined): Permission {
  * reason; `undefined` when there is none. A screen shows it once, at the
  * top, instead of one disabled button per row (the button rule). Today only
  * a finished tournament. On the pairs, matches and results screens, the
- * admin's `role` lifts it: they correct a finished tournament (issue 30),
- * and see {@link finishedNote} instead. Without a role (the name, club,
- * scoring and operators), it holds for everyone.
+ * admin's `role` lifts it: they correct a finished tournament of either
+ * kind (issue 30, and issue 39 for eventos), and see {@link finishedNote}
+ * instead. Without a role (the name, club, scoring, categories and
+ * operators), it holds for everyone.
  */
 export function tournamentLock(
   tournament: Pick<TournamentFacts, "status">,
+  kind: TournamentKind,
   role?: PanelRole
 ): string | undefined {
   if (tournament.status !== "finished") return undefined;
-  return role === "admin" ? undefined : PERMISSION_REASONS.finished;
+  return role === "admin"
+    ? undefined
+    : reasonFor(PERMISSION_REASONS.finished, kind);
 }
 
 /**
  * The note at the top of a finished tournament's screens for the admin,
- * who may correct it (issue 30): it is finished, and every change is
- * checked again. `undefined` for anyone else, or before it finishes.
+ * who may correct it (issue 30; issue 39 for an evento): it is finished,
+ * and every change is checked again. `undefined` for anyone else, or
+ * before it finishes.
  */
 export function finishedNote(
   tournament: Pick<TournamentFacts, "status">,
+  kind: TournamentKind,
   role: PanelRole | undefined
 ): string | undefined {
   return tournament.status === "finished" && role === "admin"
-    ? PERMISSION_REASONS.finishedCorrections
+    ? forKind(PERMISSION_REASONS.finishedCorrections, kind)
     : undefined;
 }
 
@@ -441,11 +498,12 @@ export function finishedNote(
  */
 function correctable(
   role: PanelRole,
-  tournament: TournamentFacts | undefined
+  tournament: TournamentFacts | undefined,
+  kind: TournamentKind | undefined
 ): Permission {
   // Fail closed: an action on a tournament without its facts is refused.
   if (!tournament) return notNow(PERMISSION_REASONS.unknownTournament);
-  const lock = tournamentLock(tournament, role);
+  const lock = tournamentLock(tournament, kind ?? "federation", role);
   return lock ? notNow(lock) : ALLOWED;
 }
 
@@ -459,7 +517,9 @@ function notFinished(
 ): Permission {
   // Fail closed: an action on a tournament without its facts is refused.
   if (!tournament) return notNow(PERMISSION_REASONS.unknownTournament);
-  const lock = tournamentLock(tournament);
+  // Without a role the lock holds for either kind; `can` puts its reason in
+  // the kind's words.
+  const lock = tournamentLock(tournament, "federation");
   if (!lock) return ALLOWED;
   return notNow(reason ? PERMISSION_REASONS[reason] : lock);
 }
