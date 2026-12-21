@@ -1,5 +1,5 @@
 import { isoYear } from "../../domain/archived-tournament";
-import { categoryOn } from "../../domain/player-official";
+import { categoryOn, positionIn } from "../../domain/player-official";
 import {
   latestCategoryRow,
   confirmationParagraphs,
@@ -8,6 +8,7 @@ import {
   type CategoryOption,
   type OfficialField,
   type OfficialInput,
+  type PositionValue,
 } from "../../domain/player-official-change";
 import {
   PLAYER_MESSAGES,
@@ -203,6 +204,8 @@ export type PlayerListItem = {
   clubName?: string;
   /** The official category in effect today. */
   categoria?: string;
+  /** The position for this year (the latest earlier year carries forward). */
+  posicion?: PositionValue;
 };
 
 /**
@@ -217,6 +220,8 @@ export type ArchiveCheckView =
 export type PlayerListView =
   | {
       players: PlayerListItem[];
+      /** Category names, highest first (`sort_order`), for the filter. */
+      categories: string[];
       savedSlug?: string;
       createdSlug?: string;
       archiveCheck?: ArchiveCheckView;
@@ -254,6 +259,7 @@ export async function playerListPage(options: {
   url: URL;
   players: Pick<PlayerAdminRepository, "list">;
   clubs: Pick<ClubRepository, "list">;
+  categories: Pick<CategoryRepository, "list">;
   /** The archive player check (`listArchivePlayerProblems` on D1). */
   archiveCheck?: () => Promise<ArchivePlayerProblems[]>;
   today?: string;
@@ -262,11 +268,13 @@ export async function playerListPage(options: {
   const { url, today = mendozaToday(), log = defaultLog } = options;
   let players: PlayerListEntry[];
   let clubs: Club[];
+  let categories: CategoryOption[];
   let archiveCheck: ArchiveCheckView | undefined;
   try {
-    [players, clubs, archiveCheck] = await Promise.all([
+    [players, clubs, categories, archiveCheck] = await Promise.all([
       options.players.list(),
       options.clubs.list(),
+      categoryOptions(options.categories),
       runArchiveCheck(options.archiveCheck, log),
     ]);
   } catch (error) {
@@ -280,6 +288,7 @@ export async function playerListPage(options: {
     nombreOficial: player.name,
     clubName: player.clubId ? clubNames.get(player.clubId) : undefined,
     categoria: categoryOn(player, today)?.categoria,
+    posicion: positionIn(player, isoYear(today))?.posicion,
   }));
   // The confirmation names a player only if they exist, so a crafted link
   // cannot make the page claim something was saved.
@@ -290,6 +299,7 @@ export async function playerListPage(options: {
     status: 200,
     view: {
       players: items,
+      categories: categories.map(category => category.name),
       createdSlug: known(url.searchParams.get("creado")),
       savedSlug: known(url.searchParams.get("guardado")),
       archiveCheck,

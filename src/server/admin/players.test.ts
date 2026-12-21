@@ -49,6 +49,7 @@ const FLORES: PlayerListEntry = {
     { desde: "2026-01-01", categoria: "Cuarta" },
     { desde: "2026-08-28", categoria: "Tercera" },
   ],
+  posiciones: [{ anio: 2025, posicion: "zaguero" }],
 };
 /** Cuarta, promoted to Tercera; zaguero since 2025. */
 const FLORES_ROWS: PlayerOfficialRows = {
@@ -63,6 +64,7 @@ const ASTESIANO: PlayerListEntry = {
   name: "Alma Astesiano",
   clubId: null,
   categorias: [],
+  posiciones: [],
 };
 /**
  * Flores's official fields as the edit form loads them: the latest category
@@ -109,7 +111,7 @@ function fakeDb(
       writes.push(`create ${player.slug}`);
       guard();
       if (rows.has(player.slug)) return "duplicate";
-      rows.set(player.slug, { ...player, categorias: [] });
+      rows.set(player.slug, { ...player, categorias: [], posiciones: [] });
       officialWrites[player.slug] = writesOf;
       return "created";
     },
@@ -908,7 +910,7 @@ describe("editPlayerPage", () => {
 });
 
 describe("playerListPage", () => {
-  it("lists players by name with their club and today's category", async () => {
+  it("lists players by name with their club, today's category and this year's position", async () => {
     const db = fakeDb();
 
     await expect(
@@ -929,14 +931,17 @@ describe("playerListPage", () => {
             nombreOficial: "Agustín Flores",
             clubName: "Regatas",
             categoria: "Cuarta",
+            posicion: "zaguero",
           },
           {
             slug: "alma-astesiano",
             nombreOficial: "Alma Astesiano",
             clubName: undefined,
             categoria: undefined,
+            posicion: undefined,
           },
         ],
+        categories: ["Primera", "Segunda", "Tercera", "Cuarta"],
         savedSlug: "agustin-flores",
         createdSlug: undefined,
       },
@@ -954,6 +959,30 @@ describe("playerListPage", () => {
 
     expect(result).toMatchObject({
       view: { players: [{ categoria: "Tercera" }, {}] },
+    });
+  });
+
+  it("carries the position of an earlier year into this year", async () => {
+    // Flores's only position row is from 2025; the list is read in 2026.
+    const result = await playerListPage({
+      url: new URL(`${ORIGIN}/admin/jugadores`),
+      ...fakeDb(),
+      today: "2026-12-21",
+    });
+
+    expect(result).toMatchObject({
+      view: { players: [{ posicion: "zaguero" }, { posicion: undefined }] },
+    });
+  });
+
+  it("offers the categories from the database, highest first", async () => {
+    const result = await playerListPage({
+      url: new URL(`${ORIGIN}/admin/jugadores`),
+      ...fakeDb(),
+    });
+
+    expect(result).toMatchObject({
+      view: { categories: ["Primera", "Segunda", "Tercera", "Cuarta"] },
     });
   });
 

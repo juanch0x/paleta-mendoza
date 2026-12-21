@@ -2,7 +2,11 @@
 import AdminLayout from "@/components/admin/AdminLayout.astro";
 import Alert from "@/components/admin/Alert.astro";
 import Button from "@/components/admin/Button.astro";
+import SelectField from "@/components/admin/SelectField.astro";
+import { POSITION_LABELS, POSITIONS } from "@/domain/player-official-change";
+import { NOT_LOADED } from "@/domain/player-search";
 import {
+  categoryRepository,
   clubAdminRepository,
   playerAdminRepository,
 } from "@/server/admin/database";
@@ -17,8 +21,9 @@ import { listArchivePlayerProblems } from "@/server/public/archive-player-proble
 import { publicSources } from "@/server/public/sources";
 
 // Rendered on demand behind src/middleware.ts (admin session and role).
-// Only reads: a GET must never change data. The name filter runs in the
-// browser with `filterPlayers`; without JavaScript the full list shows.
+// Only reads: a GET must never change data. The name, category and position
+// filters run in the browser with `filterPlayerList`, with nothing in the
+// URL; without JavaScript the full list shows.
 export const prerender = false;
 
 if (!Astro.locals.admin) {
@@ -30,6 +35,7 @@ const result = await playerListPage({
   url: Astro.url,
   players: await playerAdminRepository(),
   clubs: await clubAdminRepository(),
+  categories: await categoryRepository(),
   // The below-category diagnostic reads D1, and /torneo/diagnostico is
   // closed between tournaments: it shows here.
   archiveCheck: async () => listArchivePlayerProblems(await publicSources()),
@@ -43,6 +49,24 @@ const nameOf = (slug: string | undefined) =>
     : undefined;
 const countLabel = (count: number) =>
   count === 1 ? "1 jugador" : `${count} jugadores`;
+const ALL = { value: "", label: "Todas" };
+const NONE = { value: NOT_LOADED, label: "Sin cargar" };
+const categoryFilterOptions =
+  "categories" in view
+    ? [
+        ALL,
+        ...view.categories.map(name => ({ value: name, label: name })),
+        NONE,
+      ]
+    : [];
+const positionFilterOptions = [
+  ALL,
+  ...POSITIONS.map(position => ({
+    value: position,
+    label: POSITION_LABELS[position],
+  })),
+  NONE,
+];
 ---
 
 <AdminLayout title="Jugadores" backHref="/admin" backLabel="Administración">
@@ -135,6 +159,21 @@ const countLabel = (count: number) =>
               class="bg-background text-foreground border-foreground/40 mt-2 block min-h-12 w-full rounded-lg border-2 px-4 py-2 text-lg"
             />
 
+            <div class="sm:grid sm:grid-cols-2 sm:gap-4">
+              <SelectField
+                id="category-filter"
+                name="categoria"
+                label="Categoría"
+                options={categoryFilterOptions}
+              />
+              <SelectField
+                id="position-filter"
+                name="posicion"
+                label="Posición"
+                options={positionFilterOptions}
+              />
+            </div>
+
             <p id="player-count" class="mt-4 text-base" aria-live="polite">
               {countLabel(view.players.length)}
             </p>
@@ -143,6 +182,8 @@ const countLabel = (count: number) =>
               {view.players.map(player => (
                 <li
                   data-name={player.nombreOficial}
+                  data-category={player.categoria ?? ""}
+                  data-position={player.posicion ?? ""}
                   class="border-border flex flex-col gap-3 rounded-lg border-2 p-4 sm:flex-row sm:items-center"
                 >
                   <div class="min-w-0 flex-1">
@@ -150,8 +191,13 @@ const countLabel = (count: number) =>
                       {player.nombreOficial}
                     </p>
                     <p class="text-foreground/75 text-base break-words">
-                      Categoría: {player.categoria ?? "Sin cargar"} · Club:{" "}
-                      {player.clubName ?? "Sin club"}
+                      Categoría: {player.categoria ?? "Sin cargar"} · Posición:{" "}
+                      {player.posicion
+                        ? POSITION_LABELS[player.posicion]
+                        : "Sin cargar"}
+                    </p>
+                    <p class="text-foreground/75 text-base break-words">
+                      Club: {player.clubName ?? "Sin club"}
                     </p>
                   </div>
                   <Button
@@ -167,7 +213,7 @@ const countLabel = (count: number) =>
             </ul>
 
             <p id="player-empty" class="mt-4 hidden text-lg">
-              No hay ningún jugador con ese nombre.
+              No hay jugadores con esos filtros.
             </p>
           </>
         )}
@@ -177,21 +223,41 @@ const countLabel = (count: number) =>
 </AdminLayout>
 
 <script>
-  import { filterPlayers } from "@/domain/player-search";
+  import { filterPlayerList } from "@/domain/player-search";
 
-  // Filters the list by name as the user types, with the same rules as the
-  // public players page (accents and case ignored).
+  // Filters the list as the user types a name (with the same rules as the
+  // public players page: accents and case ignored) or picks a category or
+  // a position. The three combine. An empty data attribute means nothing
+  // is loaded ("Sin cargar").
   function setUpPlayerFilter() {
     const input = document.querySelector<HTMLInputElement>("#player-filter");
+    const category = document.querySelector("#category-filter");
+    const position = document.querySelector("#position-filter");
     const count = document.querySelector<HTMLElement>("#player-count");
     const empty = document.querySelector<HTMLElement>("#player-empty");
-    if (!input) return;
+    if (
+      !input ||
+      !(category instanceof HTMLSelectElement) ||
+      !(position instanceof HTMLSelectElement)
+    )
+      return;
     const items = [
       ...document.querySelectorAll<HTMLLIElement>("#player-list > li"),
-    ].map(element => ({ element, nombreOficial: element.dataset.name ?? "" }));
+    ].map(element => ({
+      element,
+      nombreOficial: element.dataset.name ?? "",
+      categoria: element.dataset.category || undefined,
+      posicion: element.dataset.position || undefined,
+    }));
 
     const apply = () => {
-      const visible = new Set(filterPlayers(items, input.value));
+      const visible = new Set(
+        filterPlayerList(items, {
+          query: input.value,
+          categoria: category.value,
+          posicion: position.value,
+        })
+      );
       for (const item of items) item.element.hidden = !visible.has(item);
       if (count) {
         count.textContent =
@@ -200,6 +266,8 @@ const countLabel = (count: number) =>
       empty?.classList.toggle("hidden", visible.size > 0);
     };
     input.addEventListener("input", apply);
+    category.addEventListener("change", apply);
+    position.addEventListener("change", apply);
     apply();
   }
 
