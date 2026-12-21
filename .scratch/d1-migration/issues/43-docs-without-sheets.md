@@ -10,10 +10,10 @@
 
 **Blocked by:** 42
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] `grep -i "sheet\|planilla\|csv"` over README and skills finds only historical mentions
-- [ ] The README explains how to create a torneo and an evento in the admin
+- [x] `grep -i "sheet\|planilla\|csv"` over README and skills finds only historical mentions
+- [x] The README explains how to create a torneo and an evento in the admin
 
 **Out of scope:**
 
@@ -24,3 +24,5 @@
 - Docs-only PR: "## Scenarios covered" says "None (docs only)".
 
 ## Comments
+- 2026-12-21 (resolved, PR #78): the README describes running a torneo or evento in the admin (steps, a status table with who edits what, corrections after the finish, public pages) and the D1 databases, migrations and the backup rule (export plus Time Travel bookmark; restore within 7 days on Workers Free, 30 on Paid). The clubs paragraph now says public reads join D1 `clubs`, except the header club mark (`ClubMark.tsx`, still `src/data/clubs.ts`). Misleading "Sheets" comments in four code files were reworded. `scripts/build-regatas-groups.mjs` was deleted (Sheets xlsx builder, unreferenced).
+  - Not done: `skills/tournament-fixture/` was never committed (only in the owner's checkout), so it was not rewritten. Pending the owner's decision.
