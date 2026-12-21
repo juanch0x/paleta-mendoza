@@ -180,6 +180,8 @@ describe.each(KINDS)(
       });
       // 2026-12-17 18:00 in Argentina (UTC-3).
       vi.setSystemTime(new Date("2026-12-17T21:00:00.000Z"));
+      // No jitter: 0.5 shifts each wait by 0 (tested in live-polling.dom.test).
+      vi.spyOn(Math, "random").mockReturnValue(0.5);
       hidden = false;
       Object.defineProperty(document, "hidden", {
         configurable: true,
@@ -189,6 +191,7 @@ describe.each(KINDS)(
 
     afterEach(() => {
       vi.useRealTimers();
+      vi.restoreAllMocks();
       delete (document as { hidden?: boolean }).hidden;
     });
 
@@ -365,7 +368,7 @@ describe.each(KINDS)(
       expect(fetchMock).toHaveBeenCalledTimes(2);
     });
 
-    it("keeps the data on screen when a refresh fails, and retries at the next tick", async () => {
+    it("keeps the data on screen when a refresh fails, and retries after twice the wait", async () => {
       await mountPolling(
         () => ok(live("Primer aviso")),
         () => Promise.reject(new TypeError("offline")),
@@ -378,9 +381,25 @@ describe.each(KINDS)(
       expect(text()).toContain("Ana Díaz / Beto Paz");
       expect(text()).not.toContain("No pudimos cargar");
 
-      await advance(INTERVAL);
+      await advance(2 * INTERVAL - 1);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      await advance(1);
       expect(fetchMock).toHaveBeenCalledTimes(3);
       expect(text()).toContain("Segundo aviso");
+    });
+
+    it("goes back to 120 seconds after a refresh that works", async () => {
+      await mountPolling(
+        () => ok(live("Aviso")),
+        status(500),
+        () => ok(live("Aviso"))
+      );
+
+      await advance(INTERVAL);
+      await advance(2 * INTERVAL);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      await advance(INTERVAL);
+      expect(fetchMock).toHaveBeenCalledTimes(4);
     });
 
     it("keeps the data on a 500 or a malformed payload on refresh", async () => {
@@ -392,7 +411,7 @@ describe.each(KINDS)(
 
       await advance(INTERVAL);
       expect(text()).toContain("Aviso");
-      await advance(INTERVAL);
+      await advance(2 * INTERVAL);
       expect(fetchMock).toHaveBeenCalledTimes(3);
       expect(text()).toContain("Aviso");
       expect(text()).toContain("Ana Díaz / Beto Paz");
@@ -409,14 +428,16 @@ describe.each(KINDS)(
       await advance(INTERVAL);
       expect(text()).not.toContain(STALE);
 
-      await advance(INTERVAL);
+      await advance(2 * INTERVAL);
       expect(text()).toContain(`${STALE} 18:00.`);
 
-      await advance(INTERVAL);
+      // Backed off to 480 seconds, then the refresh works.
+      await advance(4 * INTERVAL);
+      expect(fetchMock).toHaveBeenCalledTimes(4);
       expect(text()).not.toContain(STALE);
     });
 
-    it("counts a request with no answer in 15 seconds as failed, and polls again", async () => {
+    it("counts a request with no answer in 15 seconds as failed, and polls again later", async () => {
       await mountPolling(() => ok(live("Aviso")), never);
 
       await advance(INTERVAL);
@@ -424,13 +445,15 @@ describe.each(KINDS)(
       await advance(15_000);
       expect(text()).not.toContain(STALE);
 
-      await advance(INTERVAL - 15_000);
+      await advance(2 * INTERVAL - 1);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      await advance(1);
       expect(fetchMock).toHaveBeenCalledTimes(3);
       await advance(15_000);
       expect(text()).toContain(`${STALE} 18:00.`);
       expect(text()).toContain("Aviso");
 
-      await advance(INTERVAL - 15_000);
+      await advance(4 * INTERVAL);
       expect(fetchMock).toHaveBeenCalledTimes(4);
     });
 
@@ -525,6 +548,24 @@ describe.each(KINDS)(
       await setHidden(false);
 
       expect(fetchMock).toHaveBeenCalledTimes(atIdle + 1);
+    });
+
+    it("navigating away and back twice (ClientRouter unmounts the island) leaves one poller", async () => {
+      await mountPolling(() => ok(live("Aviso")));
+      for (let visit = 0; visit < 2; visit++) {
+        act(() => root.unmount());
+        root = createRoot(container);
+        await act(async () => {
+          root.render(island());
+        });
+        await settle();
+      }
+      expect(fetchMock).toHaveBeenCalledTimes(3); // one load per visit
+
+      await advance(INTERVAL);
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+      await advance(INTERVAL);
+      expect(fetchMock).toHaveBeenCalledTimes(5);
     });
 
     it("stops polling when the island unmounts", async () => {

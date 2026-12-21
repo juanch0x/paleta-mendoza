@@ -153,7 +153,9 @@ export default function TournamentFromEndpoint({ src, evento }: Props) {
   useEffect(() => {
     if (!live || !loader) return;
     return startLivePolling(async () => {
-      if ((await loader.refresh()) === "failed") setFailures(n => n + 1);
+      const outcome = await loader.refresh();
+      if (outcome === "failed") setFailures(n => n + 1);
+      return outcome; // "failed" backs the polling off
     });
   }, [live, loader]);
 
