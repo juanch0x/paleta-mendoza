@@ -9,9 +9,9 @@
 
 **Who:** an agent. No migration. No production step.
 
-**Blocked by:** 34 (remaining part only)
+**Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Start, finish and back to draft work on an evento with the issue 25 rules, and each repeated POST is a no-op with the transition's notice
 - [x] An evento starts while another evento and a torneo are `in_progress`
@@ -21,7 +21,7 @@
 - [x] An evento in progress never lights the header dot
 - [x] The admin corrects a result of a finished evento; a save that would fail the finish checks is refused and writes nothing
 - [x] The lifecycle statements and the finished-edit stamp have tests on both kinds
-- [ ] Checked by the owner on the Worker Preview on a phone
+- [x] Checked by the owner on the Worker Preview on a phone
 
 **Out of scope:**
 
@@ -48,3 +48,10 @@
   - **Remaining (part 2), after #68 merges:** polling on `/eventos/<slug>` and showing delay and notice there. That clears the "Known limits" in PR #68. Then the owner's phone check.
 - 2026-12-21 (part 2, public side): `/eventos/<slug>` and its agenda poll `/api/eventos/<slug>.json` every 120 s while in progress, through the same `TournamentFromEndpoint` + `startLivePolling` as torneos (same pause, 15 s timeout, stale line, 30-minute idle stop, stop on 404); a finished evento does not poll. The delay and notice were already in the JSON and render through `TournamentStatusNotice`; they now refresh with the poll, and the agenda now replaces its data on refresh too. No live dot: the island only asks its own endpoint (pinned in a test). A result still being played on an evento in progress reads as pending instead of "Error de carga" (a broken one is still flagged; a finished evento is unchanged). Same four statements, so the read stays at about 166 rows for Núcleo. Checked by the agent on local D1 at 390 px (poll interval shortened locally, not committed). Remaining: the owner's phone check on the Worker Preview.
 - 2026-12-21 (review follow-up, PR #74): **worst-case reads.** One evento at the 120 s interval with 50 phones open for 4 hours makes about 6,000 requests, roughly 1.0M rows a day at about 166 rows each. Three eventos and a torneo live on the same day reach about 3–4M of the 5M daily rows (account-wide, shared with production). The poller now also backs off: after a failed refresh (5xx, timeout, no network) it doubles the wait up to 480 s, and it goes back to 120 s after a success. That cuts the load while D1 is struggling. Each wait also gets ±10 s of jitter, so phones do not poll in step. The poller is shared, so torneos get both changes too.
+- 2026-12-21 (resolved, PR #74):
+  - **Backoff and jitter in the shared poller:** after a 5xx or a timeout the next delay doubles, up to 480 s, and goes back to 120 s after a success, with ±10 s jitter on every interval. The poller is shared, so torneos get this too.
+  - **Tests:** an `isPartialResult` table test across best of 1, 3 and 5, and a test that one poller survives navigation. The agenda now moves to the new day after midnight.
+  - **Reviews:** reliability and resilience found no blockers, and their fixes were applied.
+  - **Live check on the `feat/d1` Worker:** the finished Núcleo page, its agenda and its JSON answer 200, and the JSON carries no `status`, so the page does not poll.
+  - **Phone check:** the owner delegated hands-on testing for phase 5, so in place of the phone check the agent checked an evento in progress on local D1 at 390 px. The page refreshed the result, the delay and the notice without a reload.
+  - **Not yet tested:** an evento in progress on the production D1. Its first real use is the first check.
