@@ -30,7 +30,7 @@ type Props = {
   scoringRule?: ScoringRule;
   /** Display order of categories; defaults to order of appearance. */
   categoryOrder?: readonly string[];
-  /** Header identity and links; defaults to the federation tournament. */
+  /** Header identity and links; the header shows only with one. */
   identity?: TournamentViewIdentity;
   initialTournament?: ActiveTournament;
   /**
@@ -534,10 +534,8 @@ export default function ActiveTournament({
 
   return (
     <>
-      {showHeader && (
-        <>
-          <TournamentViewHeader activeView="general" identity={identity} />
-        </>
+      {showHeader && identity && (
+        <TournamentViewHeader activeView="general" identity={identity} />
       )}
 
       <TournamentStatusNotice status={visibleTournamentStatus} live={live} />

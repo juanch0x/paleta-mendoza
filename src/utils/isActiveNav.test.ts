@@ -35,7 +35,7 @@ describe("isActiveNav", () => {
     expect(isActiveNav("/eventos/nucleo-gye-2026/", "/")).toBe(false);
   });
 
-  it("keeps /torneo (the Sheets page) apart from /torneos", () => {
+  it("matches whole path segments, so /torneo is apart from /torneos", () => {
     expect(isActiveNav("/torneo/", "/torneos")).toBe(false);
     expect(isActiveNav("/torneo/agenda/", "/torneos")).toBe(false);
     expect(isActiveNav("/torneos/", "/torneo")).toBe(false);

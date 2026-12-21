@@ -14,23 +14,6 @@ export function normalizePlayerName(name: string): string {
     .trim();
 }
 
-/**
- * Returns a lookup that finds the registry player whose official name, or one
- * of their aliases, matches.
- */
-export function createPlayerMatcher(
-  players: readonly Player[]
-): (name: string) => Player | undefined {
-  const byName = new Map(
-    players.flatMap(player =>
-      [player.nombreOficial, ...(player.alias ?? [])].map(
-        name => [normalizePlayerName(name), player] as const
-      )
-    )
-  );
-  return name => byName.get(normalizePlayerName(name));
-}
-
 /** Registry order for player lists: by official name, Spanish collation. */
 export function byNombreOficial(a: Player, b: Player): number {
   return a.nombreOficial.localeCompare(b.nombreOficial, "es");

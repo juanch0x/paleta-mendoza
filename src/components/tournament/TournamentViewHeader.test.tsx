@@ -1,7 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { activeTournamentConfig } from "@/data/active-tournament-config";
 import { clubs } from "@/data/clubs";
 import TournamentViewHeader, {
   type TournamentViewIdentity,
@@ -41,24 +40,5 @@ describe("TournamentViewHeader", () => {
     expect(html).not.toContain('href="/eventos/nucleo-gye-2026/agenda/"');
     expect(html).not.toContain('href="/torneo');
     expect(html).not.toContain("Federación de Paleta de Mendoza");
-  });
-
-  it("keeps federation identity, links and disclaimer unchanged by default", () => {
-    const generalHtml = renderToStaticMarkup(
-      <TournamentViewHeader activeView="general" />
-    );
-    const agendaHtml = renderToStaticMarkup(
-      <TournamentViewHeader activeView="agenda" />
-    );
-
-    expect(generalHtml).toContain(activeTournamentConfig.edition);
-    expect(generalHtml).toContain(activeTournamentConfig.hostClubName);
-    expect(generalHtml).toContain('href="/torneo/agenda/"');
-    expect(generalHtml).toContain("Federación de Paleta de Mendoza");
-
-    expect(agendaHtml).toContain(activeTournamentConfig.edition);
-    expect(agendaHtml).toContain(activeTournamentConfig.hostClubName);
-    expect(agendaHtml).toContain('href="/torneo/"');
-    expect(agendaHtml).toContain("Federación de Paleta de Mendoza");
   });
 });

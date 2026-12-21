@@ -36,8 +36,8 @@ const result = await playerListPage({
   players: await playerAdminRepository(),
   clubs: await clubAdminRepository(),
   categories: await categoryRepository(),
-  // The below-category diagnostic reads D1, and /torneo/diagnostico is
-  // closed between tournaments: it shows here.
+  // The below-category diagnostic reads D1 and shows here, always,
+  // including between tournaments.
   archiveCheck: async () => listArchivePlayerProblems(await publicSources()),
 });
 if (result.kind !== "render") return new Response(null, { status: 500 });

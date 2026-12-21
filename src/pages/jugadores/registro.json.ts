@@ -5,8 +5,7 @@ import { isUnavailable, listPublicPlayers } from "@/server/public/pages";
 import { serviceUnavailable } from "@/server/public/responses";
 import { publicSources } from "@/server/public/sources";
 
-// Rendered on demand from D1. The tournament diagnostics API no longer
-// fetches this file: it reads D1 directly (src/server/torneo-diagnostico.ts).
+// Rendered on demand from D1.
 export const prerender = false;
 
 /**

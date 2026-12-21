@@ -27,8 +27,8 @@ type Props = {
   statusUrl?: string;
   /** Defaults to the federation rule. */
   scoringRule?: ScoringRule;
-  /** Header identity and links; defaults to the federation tournament. */
-  identity?: TournamentViewIdentity;
+  /** Header identity and links. */
+  identity: TournamentViewIdentity;
   /** Already loaded (an evento from D1, issue 34): no Sheets fetch. */
   initialTournament?: ActiveTournament;
   /** The delay and notice of a D1 tournament in progress. */
