@@ -23,7 +23,8 @@ export type EventoListItem = {
 
 /**
  * The eventos listed on `/eventos` (issue 35): the ones in progress first,
- * then the finished ones, newest first; never a draft. One query, through
+ * then the finished ones, newest first; never a draft, nor an unlisted
+ * evento (issue 44: public by its link only). One query, through
  * the evento repository only. An empty list is the page's empty state;
  * unavailable when the data cannot be read.
  */

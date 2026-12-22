@@ -12,10 +12,15 @@ import type { NotFound, Unavailable } from "./pages";
  * returns a draft, so a draft is not found. Each page reads only what it shows:
  * the list reads summaries (no pairs or matches), a tournament page reads
  * that tournament only. The evento pages (issue 34) read the same way from
- * the evento repository, whose records carry their categories.
+ * the evento repository, whose records carry their categories and whose
+ * summaries say whether the evento is listed (issue 44).
  */
-export type TournamentSources<T extends ArchiveRecord = ArchiveRecord> = {
-  tournaments: Omit<PublishedTournamentRepository, "get"> & {
+export type TournamentSources<
+  T extends ArchiveRecord = ArchiveRecord,
+  S extends TournamentSummary = TournamentSummary,
+> = {
+  tournaments: Omit<PublishedTournamentRepository, "get" | "summary"> & {
+    summary(slug: string): Promise<S | undefined>;
     get(slug: string): Promise<T | undefined>;
   };
 };
@@ -51,9 +56,9 @@ export async function listPublishedTournaments(
   return read(() => sources.tournaments.summaries());
 }
 
-export type TournamentShell = {
+export type TournamentShell<S extends TournamentSummary = TournamentSummary> = {
   kind: "shell";
-  summary: TournamentSummary;
+  summary: S;
 };
 
 /**
@@ -62,10 +67,12 @@ export type TournamentShell = {
  * `/api/torneos/<slug>.json`. Not found when no public tournament has that
  * slug; unavailable when the data cannot be read.
  */
-export async function resolveTournamentShell(
-  sources: TournamentSources,
+export async function resolveTournamentShell<
+  S extends TournamentSummary = TournamentSummary,
+>(
+  sources: TournamentSources<ArchiveRecord, S>,
   slug: string | undefined
-): Promise<TournamentShell | NotFound | Unavailable> {
+): Promise<TournamentShell<S> | NotFound | Unavailable> {
   if (!slug) return { kind: "not-found" };
   const summary = await read(() => sources.tournaments.summary(slug));
   if (isUnavailable(summary)) return summary;

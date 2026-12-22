@@ -13,6 +13,10 @@ import { serializeScoring } from "../domain/tournament-scoring";
 //   pairs of Goma (a player may be in several pairs of one evento category).
 // - torneo-otono (in progress): a delay and a notice.
 // - borrador (draft): never public.
+//
+// UNLISTED_EVENTOS (issue 44), apart so the lists above stay as they are:
+// two public eventos that `/eventos` and the sitemap leave out, one in
+// progress and one finished, and an unlisted draft.
 
 export const EVENTO_CLUB = {
   id: "gimnasia-y-esgrima",
@@ -36,6 +40,8 @@ export type FixtureEvento = {
   slug: string;
   nombre: string;
   status: StoredEvento["status"];
+  /** "Mostrar en la lista de eventos"; absent: listed (the column default). */
+  listed?: boolean;
   live?: {
     delayMinutes: number | null;
     notice: string | null;
@@ -153,6 +159,63 @@ export const EVENTOS: FixtureEvento[] = [
   },
 ];
 
+/** Unlisted eventos (issue 44): public by link only, or a draft. */
+export const UNLISTED_EVENTOS: FixtureEvento[] = [
+  {
+    id: 6,
+    slug: "cuadrangular-en-curso",
+    nombre: "Cuadrangular en curso",
+    status: "in_progress",
+    listed: false,
+    categories: [{ id: 17, nombre: "Goma", scoring: GOMA, sortOrder: 10 }],
+    pairs: [
+      { id: 61, category: 17, players: [1, 2] },
+      { id: 62, category: 17, players: [3, 4] },
+    ],
+    matches: [
+      {
+        number: 1,
+        category: 17,
+        fase: "final",
+        scheduledAt: "2027-04-03T18:00",
+        sides: [61, 62],
+      },
+    ],
+  },
+  {
+    id: 7,
+    slug: "cuadrangular-jugado",
+    nombre: "Cuadrangular jugado",
+    status: "finished",
+    listed: false,
+    categories: [{ id: 18, nombre: "Goma", scoring: GOMA, sortOrder: 10 }],
+    pairs: [
+      { id: 71, category: 18, players: [1, 3] },
+      { id: 72, category: 18, players: [2, 4] },
+    ],
+    matches: [
+      {
+        number: 1,
+        category: 18,
+        fase: "final",
+        scheduledAt: "2027-01-09T18:00",
+        sets: [[21, 17]],
+        sides: [71, 72],
+      },
+    ],
+  },
+  {
+    id: 8,
+    slug: "cuadrangular-borrador",
+    nombre: "Cuadrangular borrador",
+    status: "draft",
+    listed: false,
+    categories: [{ id: 19, nombre: "Goma", scoring: GOMA, sortOrder: 10 }],
+    pairs: [],
+    matches: [],
+  },
+];
+
 const q = (value: string | number | undefined | null) =>
   value === undefined || value === null
     ? "NULL"
@@ -166,7 +229,7 @@ export const EVENTO_PLAYERS_SQL = `INSERT OR IGNORE INTO players (id, slug, name
 /** Eventos as SQL statements (the club and players must exist). */
 export const eventosSql = (eventos: readonly FixtureEvento[]): string[] =>
   eventos.flatMap(evento => [
-    `INSERT INTO unofficial_tournaments (id, slug, name, club_id, status, delay_minutes, notice, notice_updated_at) VALUES (${evento.id}, ${q(evento.slug)}, ${q(evento.nombre)}, ${q(EVENTO_CLUB.id)}, ${q(evento.status)}, ${q(evento.live?.delayMinutes)}, ${q(evento.live?.notice)}, ${q(evento.live?.noticeUpdatedAt)})`,
+    `INSERT INTO unofficial_tournaments (id, slug, name, club_id, status, delay_minutes, notice, notice_updated_at, listed) VALUES (${evento.id}, ${q(evento.slug)}, ${q(evento.nombre)}, ${q(EVENTO_CLUB.id)}, ${q(evento.status)}, ${q(evento.live?.delayMinutes)}, ${q(evento.live?.notice)}, ${q(evento.live?.noticeUpdatedAt)}, ${evento.listed === false ? 0 : 1})`,
     ...evento.categories.map(
       c =>
         `INSERT INTO unofficial_categories (id, tournament_id, name, scoring, sort_order) VALUES (${c.id}, ${evento.id}, ${q(c.nombre)}, ${q(serializeScoring(c.scoring))}, ${c.sortOrder})`
@@ -205,6 +268,7 @@ export const storedEventos = (
       nombre: evento.nombre,
       club: EVENTO_CLUB,
       status: evento.status,
+      ...(evento.listed !== undefined && { listed: evento.listed }),
       ...(evento.live && { liveStatus: evento.live }),
       categorias: [...evento.categories]
         .sort((a, b) => a.sortOrder - b.sortOrder)

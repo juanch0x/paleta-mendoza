@@ -7,7 +7,8 @@ import { serviceUnavailable } from "@/server/public/responses";
 import { listTournamentPaths } from "@/server/public/tournaments";
 
 // The evento pages (rendered on demand from D1), read from the evento
-// repository: `/eventos/` and every public evento, never a draft. Kept apart
+// repository: `/eventos/` and every listed public evento, never a draft nor
+// an unlisted one (issue 44: public by link only, marked noindex). Kept apart
 // from sitemap-torneos.xml, so eventos stay out of the federation sitemap.
 // Evento pages show players' names, minors among them: to stop indexing
 // them, delete this file and its line in robots.txt.ts, and mark the evento

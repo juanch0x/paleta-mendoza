@@ -14,6 +14,8 @@ import {
   resolveProfilePage,
   type PublicSources,
 } from "../server/public/pages";
+import { listEventosPage } from "../server/public/eventos";
+import { liveTournamentResponse } from "../server/public/live-tournament-api";
 import { tournamentDataResponse } from "../server/public/tournament-api";
 import {
   listTournamentPaths,
@@ -23,6 +25,8 @@ import {
   EVENTO_CLUB,
   EVENTO_PLAYERS_SQL,
   EVENTOS_SQL,
+  UNLISTED_EVENTOS,
+  eventosSql,
 } from "./evento-fixtures";
 import { createMigratedLocalD1 } from "./local-d1";
 
@@ -33,7 +37,9 @@ import { createMigratedLocalD1 } from "./local-d1";
 // the club with a finished federation tournament, one of them in progress
 // while no federation tournament is. Eli Luz plays only in an evento (no
 // federation pair, no official category), as the import creates such
-// players: she must never get a profile or show in a federation list.
+// players: she must never get a profile or show in a federation list. The
+// unlisted eventos of issue 44 (one in progress) are seeded too: public by
+// link only, they show in no list, and none lights the live dot.
 
 const FEDERATION_SQL = [
   "INSERT INTO clubs (id, name, logo_path) VALUES ('regatas', 'Regatas', '/images/clubs/regatas.png')",
@@ -106,7 +112,11 @@ describe("eventos and the federation reads", () => {
     proxy = await createMigratedLocalD1();
     for (const sql of FEDERATION_SQL) await proxy.env.DB.prepare(sql).run();
     before = await federationReads();
-    for (const sql of [...EVENTOS_SQL, ...EVENTO_ONLY_SQL])
+    for (const sql of [
+      ...EVENTOS_SQL,
+      ...EVENTO_ONLY_SQL,
+      ...eventosSql(UNLISTED_EVENTOS),
+    ])
       await proxy.env.DB.prepare(sql).run();
     after = await federationReads();
   }, 30_000);
@@ -137,11 +147,28 @@ describe("eventos and the federation reads", () => {
     ]);
   });
 
-  it("the eventos sitemap lists /eventos/ and the public eventos, never a draft or a tournament", async () => {
+  it("the eventos sitemap lists /eventos/ and the listed public eventos, never a draft, an unlisted evento or a tournament", async () => {
     const eventos = createD1EventoRepository(proxy.env.DB);
     expect(
       await listTournamentPaths({ tournaments: eventos }, "/eventos/")
     ).toEqual(["/eventos/", "/eventos/torneo-otono/", "/eventos/copa-verano/"]);
+  });
+
+  // Structural, not a filter: the live dot reads the federation
+  // `tournaments` table only, so no evento (listed or not) can light it.
+  // This pins that with a listed and an unlisted evento in progress.
+  it("eventos never light the live dot, and an unlisted one in progress is not in /eventos", async () => {
+    const tournaments = createD1ArchivedTournamentRepository(proxy.env.DB);
+    const live = await liveTournamentResponse({ tournaments });
+    expect(await live.json()).toEqual({ tournament: null });
+    expect(after.liveDot).toBeUndefined();
+    const eventos = await listEventosPage({
+      tournaments: createD1EventoRepository(proxy.env.DB),
+    });
+    expect(Array.isArray(eventos) && eventos.map(e => e.slug)).toEqual([
+      "torneo-otono",
+      "copa-verano",
+    ]);
   });
 
   it("an evento's player keeps only the federation tournaments on the profile", () => {

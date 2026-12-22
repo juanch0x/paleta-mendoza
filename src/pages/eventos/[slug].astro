@@ -4,6 +4,7 @@ import Header from "@/components/Header.astro";
 import Footer from "@/components/Footer.astro";
 import TournamentFromEndpoint from "@/components/tournament/TournamentFromEndpoint";
 import { eventoDataPath } from "@/data/tournament-data";
+import { eventoRobots } from "@/domain/evento-listing";
 import { setPublicCache } from "@/server/public/cache";
 import { eventoSources } from "@/server/public/evento-sources";
 import { failedPage, notFoundPage } from "@/server/public/responses";
@@ -14,7 +15,8 @@ import { trailingSlashRedirect } from "@/server/public/urls";
 // at the URL printed on its QR codes. The server reads only the evento's
 // summary (one query) for the title and header; the island fetches the
 // fixture from /api/eventos/<slug>.json and renders it like a torneo page.
-// A draft or an unknown slug answers 404.
+// A draft or an unknown slug answers 404. An unlisted evento (issue 44)
+// answers by its link, marked noindex.
 export const prerender = false;
 
 const slashed = trailingSlashRedirect(Astro.url);
@@ -40,6 +42,7 @@ const identity = {
 
 <Layout
   title={summary.nombre}
+  robots={eventoRobots(summary)}
   description={`Fixture, tablas y resultados de ${summary.nombre}.`}
 >
   <Header />

@@ -13,6 +13,7 @@ import type { Player } from "../../domain/player.js";
 import { playerPairRecords } from "../../domain/player-record.js";
 import { publicPlayersAmong } from "../../domain/public-profile.js";
 import { NO_LIVE_STATUS, type LiveStatus } from "../../domain/live-status.js";
+import { isListedEvento, isPublicEvento } from "../../domain/evento-listing.js";
 import { resultUnderScoring } from "../../domain/resolver.js";
 import type { TournamentStatus } from "../../domain/tournament-admin.js";
 import {
@@ -24,6 +25,7 @@ import type {
   ArchiveRecord,
   Category,
   EventoRecord,
+  EventoSummary,
   PublicPageReads,
   PublishedEventoRepository,
   TournamentOutline,
@@ -130,6 +132,11 @@ export type StoredEvento = {
   nombre: string;
   club: { id: ClubId; name: string; logoPath: string };
   status: TournamentStatus;
+  /**
+   * Whether `/eventos` lists it (issue 44); absent means listed, as the
+   * column's default for the rows that predate it.
+   */
+  listed?: boolean;
   liveStatus?: LiveStatus;
   categorias: readonly { nombre: string; scoring: TournamentScoring }[];
   parejas: readonly ArchivedPareja[];
@@ -144,10 +151,12 @@ export type StoredEvento = {
 export function createInMemoryEventoRepository(
   eventos: readonly StoredEvento[]
 ): PublishedEventoRepository {
-  // The same statuses as the D1 query: never a draft.
-  const published = () =>
-    eventos.filter(
-      evento => evento.status === "finished" || evento.status === "in_progress"
+  // The same rule as the D1 adapter: never a draft; listed for the list.
+  const listedOf = (evento: StoredEvento) => evento.listed ?? true;
+  const published = () => eventos.filter(isPublicEvento);
+  const listed = () =>
+    eventos.filter(evento =>
+      isListedEvento({ status: evento.status, listed: listedOf(evento) })
     );
   const summaryOf = (evento: StoredEvento): TournamentSummary => ({
     slug: evento.slug,
@@ -192,6 +201,7 @@ export function createInMemoryEventoRepository(
         nombre: c.nombre,
         puntuacion: scoringRuleOf(c.scoring),
       })),
+      listed: listedOf(evento),
       ...(evento.status === "in_progress" && {
         inProgress: true,
         liveStatus: evento.liveStatus ?? { ...NO_LIVE_STATUS },
@@ -201,7 +211,7 @@ export function createInMemoryEventoRepository(
 
   return {
     async summaries() {
-      return published()
+      return listed()
         .map(evento => ({
           summary: summaryOf(evento),
           date: tournamentDate(evento),
@@ -214,9 +224,9 @@ export function createInMemoryEventoRepository(
         )
         .map(({ summary }) => summary);
     },
-    async summary(slug) {
+    async summary(slug): Promise<EventoSummary | undefined> {
       const evento = published().find(e => e.slug === slug);
-      return evento && summaryOf(evento);
+      return evento && { ...summaryOf(evento), listed: listedOf(evento) };
     },
     async get(slug) {
       const evento = published().find(e => e.slug === slug);

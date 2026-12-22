@@ -3,10 +3,17 @@ import { getPlatformProxy, type PlatformProxy } from "wrangler";
 
 const migrationsDir = new URL("../../drizzle/", import.meta.url);
 
-/** Applies every Drizzle migration in order, as `wrangler d1 migrations apply` does. */
-export async function applyMigrations(db: D1Database) {
+/**
+ * Applies every Drizzle migration in order, as `wrangler d1 migrations apply`
+ * does; `only` keeps some of them (a test of one migration over the rows
+ * written before it).
+ */
+export async function applyMigrations(
+  db: D1Database,
+  only: (file: string) => boolean = () => true
+) {
   const files = readdirSync(migrationsDir)
-    .filter(file => file.endsWith(".sql"))
+    .filter(file => file.endsWith(".sql") && only(file))
     .sort();
 
   for (const file of files) {

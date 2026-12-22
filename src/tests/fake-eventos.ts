@@ -39,6 +39,7 @@ export const eventoRecord = (
   clubId: "gye",
   clubName: "GYE",
   status: "draft",
+  listed: true,
   operatorIds: [],
   hasResults: false,
   categories: [],
@@ -86,12 +87,13 @@ export function fakeEventos(initial: EventoAdminRecord[] = []) {
       guard("list");
       return [...rows.values()]
         .reverse()
-        .map(({ slug, name, clubId, clubName, status }) => ({
+        .map(({ slug, name, clubId, clubName, status, listed }) => ({
           slug,
           name,
           clubId,
           clubName,
           status,
+          listed,
         }));
     },
     async listAssignedTo(userId) {
@@ -148,7 +150,18 @@ export function fakeEventos(initial: EventoAdminRecord[] = []) {
       guard("updateDetails");
       const row = rows.get(evento.slug);
       if (!row || row.status === "finished") return "not-editable";
-      Object.assign(row, { name: evento.name, clubId: evento.clubId });
+      Object.assign(row, {
+        name: evento.name,
+        clubId: evento.clubId,
+        listed: evento.listed,
+      });
+      return "updated";
+    },
+    async updateListing(evento) {
+      guard("updateListing");
+      const row = rows.get(evento.slug);
+      if (!row) return "not-found";
+      row.listed = evento.listed;
       return "updated";
     },
     async addCategory(category) {

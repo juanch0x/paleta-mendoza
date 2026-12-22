@@ -96,3 +96,53 @@ describe("/eventos and the menu link (issue 35)", () => {
     );
   });
 });
+
+// Issue 44. The noindex decision itself (`eventoRobots`) is tested as data
+// over both evento adapters in src/server/public/eventos.test.ts, and the
+// JSON's X-Robots-Tag on real responses there. Only the wiring into the
+// .astro templates is checked here, as source: rendering them through the
+// Astro container fails under this Vitest (Vite 8 dep pre-bundling,
+// "Cannot read properties of undefined (reading 'add')", tried 2026-12-22).
+describe("unlisted eventos (issue 44)", () => {
+  it.each(PAGES)(
+    "%s passes the evento's robots directive to the layout",
+    async path => {
+      const page = await source(path);
+      expect(page).toContain("robots={eventoRobots(summary)}");
+    }
+  );
+
+  it("the layout writes the robots meta only when given a directive", async () => {
+    const layout = await source("../layouts/Layout.astro");
+    expect(layout).toContain(
+      '{robots && <meta name="robots" content={robots} />}'
+    );
+  });
+
+  it.each([
+    "../pages/admin/eventos/nuevo.astro",
+    "../pages/admin/eventos/[slug]/editar.astro",
+  ])(
+    "%s has the labeled checkbox with its hint, posted without JavaScript",
+    async path => {
+      const page = await source(path);
+      expect(page).toContain("<CheckboxField");
+      expect(page).toContain('label="Mostrar en la lista de eventos"');
+      expect(page).toContain("hint={UNLISTED_HINT}");
+      expect(page).toContain('<form method="post"');
+    }
+  );
+
+  it("the checkbox's whole label is a target at least 44px tall", async () => {
+    const field = await source("../components/admin/CheckboxField.astro");
+    expect(field).toContain('type="checkbox"');
+    expect(field).toMatch(/<label\s+for=\{id\}\s+class="flex min-h-11 /);
+    expect(field).toContain("size-7");
+    expect(field).toContain("aria-describedby={hintId}");
+  });
+
+  it("the admin list shows the unlisted mark", async () => {
+    const page = await source("../pages/admin/eventos/index.astro");
+    expect(page).toContain("{evento.unlistedLabel}");
+  });
+});

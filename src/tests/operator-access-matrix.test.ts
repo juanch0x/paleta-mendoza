@@ -304,6 +304,8 @@ const evento: KindSetup = {
   adminOnly: [
     "/admin/eventos/nuevo",
     "/admin/eventos/[slug]/editar",
+    // Issue 44: the listing, the admin's in any status.
+    "/admin/eventos/[slug]/lista",
     "/admin/eventos/[slug]/operadores",
     "/admin/eventos/[slug]/categorias/nueva",
     "/admin/eventos/[slug]/categorias/[category]",
@@ -338,6 +340,8 @@ const evento: KindSetup = {
     "/admin/eventos/nuevo": "clubs.list",
     "/admin/eventos/[slug]": null,
     "/admin/eventos/[slug]/editar": "clubs.list",
+    "GET /admin/eventos/[slug]/lista": null,
+    "POST /admin/eventos/[slug]/lista": "eventos.updateListing",
     "/admin/eventos/[slug]/operadores": "operators.list",
     "/admin/eventos/[slug]/categorias/nueva": null,
     "/admin/eventos/[slug]/categorias/[category]": null,

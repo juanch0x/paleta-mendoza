@@ -4,6 +4,7 @@ import Header from "@/components/Header.astro";
 import TournamentFromEndpoint from "@/components/tournament/TournamentFromEndpoint";
 import Layout from "@/layouts/Layout.astro";
 import { eventoDataPath } from "@/data/tournament-data";
+import { eventoRobots } from "@/domain/evento-listing";
 import { setPublicCache } from "@/server/public/cache";
 import { eventoSources } from "@/server/public/evento-sources";
 import { failedPage, notFoundPage } from "@/server/public/responses";
@@ -12,7 +13,8 @@ import { trailingSlashRedirect } from "@/server/public/urls";
 
 // The agenda of an evento, rendered on demand from D1 (issue 34) as a light
 // shell, like /eventos/<slug>: its island fetches /api/eventos/<slug>.json.
-// A draft or an unknown slug answers 404.
+// A draft or an unknown slug answers 404. An unlisted evento (issue 44)
+// answers by its link, marked noindex.
 export const prerender = false;
 
 const slashed = trailingSlashRedirect(Astro.url);
@@ -38,6 +40,7 @@ const identity = {
 
 <Layout
   title={`Agenda · ${summary.nombre}`}
+  robots={eventoRobots(summary)}
   description={`Partidos de ${summary.nombre} organizados por día.`}
 >
   <Header />

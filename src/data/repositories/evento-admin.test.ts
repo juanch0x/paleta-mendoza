@@ -54,7 +54,7 @@ describe("D1 EventoAdminRepository", () => {
     await proxy.env.DB.batch(RESET.map(sql => proxy.env.DB.prepare(sql)));
   });
 
-  it("lists every evento, newest first, with its club and status", async () => {
+  it("lists every evento, newest first, with its club, status and listing", async () => {
     await expect(repository().list()).resolves.toEqual([
       {
         slug: "nucleo-2026",
@@ -62,6 +62,7 @@ describe("D1 EventoAdminRepository", () => {
         clubId: "gye",
         clubName: "GYE",
         status: "finished",
+        listed: true,
       },
       {
         slug: "goma-2027",
@@ -69,6 +70,7 @@ describe("D1 EventoAdminRepository", () => {
         clubId: "regatas",
         clubName: "Regatas",
         status: "in_progress",
+        listed: true,
       },
       {
         slug: "nucleo-2027",
@@ -76,6 +78,7 @@ describe("D1 EventoAdminRepository", () => {
         clubId: "gye",
         clubName: "GYE",
         status: "draft",
+        listed: true,
       },
     ]);
     await expect(repository().slugs()).resolves.toHaveLength(3);
@@ -88,6 +91,7 @@ describe("D1 EventoAdminRepository", () => {
       clubId: "gye",
       clubName: "GYE",
       status: "draft",
+      listed: true,
       operatorIds: ["op-1"],
       hasResults: true,
       delayMinutes: null,
@@ -119,7 +123,12 @@ describe("D1 EventoAdminRepository", () => {
 
   it("creates a draft, and refuses a slug already taken", async () => {
     await expect(
-      repository().create({ slug: "nuevo-2028", name: "Nuevo", clubId: "gye" })
+      repository().create({
+        slug: "nuevo-2028",
+        name: "Nuevo",
+        clubId: "gye",
+        listed: false,
+      })
     ).resolves.toBe("created");
     await expect(repository().get("nuevo-2028")).resolves.toMatchObject({
       status: "draft",
@@ -127,20 +136,94 @@ describe("D1 EventoAdminRepository", () => {
       operatorIds: [],
     });
     await expect(
-      repository().create({ slug: "nucleo-2027", name: "Otro", clubId: "gye" })
+      repository().create({
+        slug: "nucleo-2027",
+        name: "Otro",
+        clubId: "gye",
+        listed: true,
+      })
     ).resolves.toBe("duplicate");
   });
 
-  it("changes the name and club while not finished", async () => {
-    const write = (slug: string) =>
-      repository().updateDetails({ slug, name: "Cambiado", clubId: "regatas" });
+  it("creating without the box ticked stores the evento unlisted; ticked, listed", async () => {
+    await repository().create({
+      slug: "cuadrangular",
+      name: "Cuadrangular",
+      clubId: "gye",
+      listed: false,
+    });
+    await repository().create({
+      slug: "abierto",
+      name: "Abierto",
+      clubId: "gye",
+      listed: true,
+    });
+    await expect(repository().get("cuadrangular")).resolves.toMatchObject({
+      listed: false,
+    });
+    await expect(repository().get("abierto")).resolves.toMatchObject({
+      listed: true,
+    });
+    const listed = Object.fromEntries(
+      (await repository().list()).map(e => [e.slug, e.listed])
+    );
+    expect(listed).toMatchObject({ cuadrangular: false, abierto: true });
+  });
 
-    await expect(write("goma-2027")).resolves.toBe("updated");
-    await expect(write("nucleo-2026")).resolves.toBe("not-editable");
+  it("changes the name, club and listing while not finished", async () => {
+    const write = (slug: string, listed: boolean) =>
+      repository().updateDetails({
+        slug,
+        name: "Cambiado",
+        clubId: "regatas",
+        listed,
+      });
+
+    await expect(write("goma-2027", false)).resolves.toBe("updated");
+    await expect(write("nucleo-2026", false)).resolves.toBe("not-editable");
     await expect(repository().get("goma-2027")).resolves.toMatchObject({
       name: "Cambiado",
       clubId: "regatas",
+      listed: false,
     });
+    await expect(repository().get("nucleo-2026")).resolves.toMatchObject({
+      listed: true,
+    });
+  });
+
+  it("changes the listing in any status, a finished evento included, and nothing else", async () => {
+    const list = (slug: string, listed: boolean) =>
+      repository().updateListing({ slug, listed });
+
+    await expect(list("nucleo-2026", false)).resolves.toBe("updated");
+    await expect(repository().get("nucleo-2026")).resolves.toMatchObject({
+      status: "finished",
+      name: "Núcleo 2026",
+      listed: false,
+    });
+    await expect(list("nucleo-2026", true)).resolves.toBe("updated");
+    await expect(repository().get("nucleo-2026")).resolves.toMatchObject({
+      listed: true,
+    });
+    await expect(list("nucleo-2027", false)).resolves.toBe("updated");
+    await expect(list("no-existe", false)).resolves.toBe("not-found");
+  });
+
+  it("editing toggles the listing back and forth", async () => {
+    const write = (listed: boolean) =>
+      repository().updateDetails({
+        slug: "nucleo-2027",
+        name: "Núcleo 2027",
+        clubId: "gye",
+        listed,
+      });
+    const listedNow = async () =>
+      (await repository().get("nucleo-2027"))?.listed;
+
+    await write(false);
+    expect(await listedNow()).toBe(false);
+    await write(true);
+    expect(await listedNow()).toBe(true);
   });
 
   it("adds a category last, refuses an exact duplicate name, and only in a draft", async () => {

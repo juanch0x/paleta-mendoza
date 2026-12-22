@@ -85,6 +85,13 @@
       "when": 1797619824827,
       "tag": "0011_unofficial_pairs_unordered_players",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1797954792917,
+      "tag": "0012_unofficial_tournaments_listed",
+      "breakpoints": true
     }
   ]
 }

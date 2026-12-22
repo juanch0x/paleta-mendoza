@@ -17,6 +17,8 @@ export interface Props {
   pubDatetime?: Date;
   modDatetime?: Date | null;
   scrollSmooth?: boolean;
+  /** A `<meta name="robots">` directive, such as an unlisted evento's "noindex". */
+  robots?: string;
 }
 
 const {
@@ -35,6 +37,7 @@ const {
   pubDatetime,
   modDatetime,
   scrollSmooth = false,
+  robots,
 } = Astro.props;
 
 const socialImageURL = new URL(ogImage, Astro.site ?? Astro.url);
@@ -73,6 +76,7 @@ const structuredData = {
     <meta name="title" content={title} />
     <meta name="description" content={description} />
     <meta name="author" content={author} />
+    {robots && <meta name="robots" content={robots} />}
     <link rel="sitemap" href="/sitemap-index.xml" />
 
     <!-- Open Graph / Facebook -->

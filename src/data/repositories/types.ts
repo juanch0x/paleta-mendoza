@@ -285,16 +285,33 @@ export type EventoCategory = {
  * were read under their own category's scoring, with its categories in
  * display order (`sort_order`).
  */
-export type EventoRecord = ArchiveRecord & { categorias: EventoCategory[] };
+export type EventoRecord = ArchiveRecord & {
+  categorias: EventoCategory[];
+  /**
+   * Whether `/eventos` lists it (issue 44). Never part of the JSON body:
+   * an unlisted evento's JSON is sent with `X-Robots-Tag: noindex`.
+   */
+  listed: boolean;
+};
+
+/**
+ * A public evento's summary, with whether it is listed (issue 44): an
+ * unlisted one answers by its link, and its pages are marked `noindex`.
+ */
+export type EventoSummary = TournamentSummary & { listed: boolean };
 
 /**
  * The public eventos (finished or in progress), read from the
  * `unofficial_*` tables: the same reads as {@link PublishedTournamentRepository},
  * never a draft. Eventos are never part of the federation reads (`/torneos`,
- * stats, profiles, annual tables, the live dot).
+ * stats, profiles, annual tables, the live dot). `summaries()` (`/eventos`
+ * and the evento sitemap) holds only the listed ones (`isListedEvento`);
+ * `summary` and `get` answer for any public evento, listed or not.
  */
 export interface PublishedEventoRepository
   extends PublishedTournamentRepository {
+  /** The summary of the public evento with this slug, or `undefined`. */
+  summary(slug: string): Promise<EventoSummary | undefined>;
   /** The public evento with this slug, or `undefined`. */
   get(slug: string): Promise<EventoRecord | undefined>;
 }
@@ -492,8 +509,11 @@ export type EventoCategoryAdmin = {
   results: number;
 };
 
+/** An evento in the admin's list, with whether `/eventos` lists it. */
+export type EventoListEntry = TournamentListEntry & { listed: boolean };
+
 /** An evento as the admin's evento screen shows it. */
-export type EventoAdminRecord = TournamentListEntry & {
+export type EventoAdminRecord = EventoListEntry & {
   /** The assigned operators' ids (issue 38), read in the same query. Any order. */
   operatorIds: string[];
   /** Whether any of its matches has a result. */
@@ -522,7 +542,7 @@ export interface EventoAdminRepository
   extends OperatorAssignments,
     TournamentLifecycle {
   /** Every evento, newest first. */
-  list(): Promise<TournamentListEntry[]>;
+  list(): Promise<EventoListEntry[]>;
   /** The slugs of every evento, any order. */
   slugs(): Promise<string[]>;
   /** The evento with this slug, with its categories, or `undefined`. */
@@ -532,13 +552,28 @@ export interface EventoAdminRepository
     slug: string;
     name: string;
     clubId: string;
+    /** "Mostrar en la lista de eventos" (issue 44), always given. */
+    listed: boolean;
   }): Promise<"created" | "duplicate">;
-  /** As {@link TournamentAdminRepository.updateDetails}. */
+  /**
+   * As {@link TournamentAdminRepository.updateDetails}, with the listing
+   * (issue 44) from the same form: never once finished.
+   */
   updateDetails(evento: {
     slug: string;
     name: string;
     clubId: string;
+    listed: boolean;
   }): Promise<"updated" | "not-editable">;
+  /**
+   * Whether `/eventos` lists the evento (issue 44), in any status, a
+   * finished one included (owner, 2026-12-22). `"not-found"`: no evento
+   * has that slug.
+   */
+  updateListing(evento: {
+    slug: string;
+    listed: boolean;
+  }): Promise<"updated" | "not-found">;
   /**
    * Adds a category last, to a draft. `"duplicate"`: another category of
    * the evento has that exact name; `"not-editable"`: not a draft.

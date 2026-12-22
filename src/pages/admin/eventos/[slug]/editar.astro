@@ -2,6 +2,7 @@
 import AdminLayout from "@/components/admin/AdminLayout.astro";
 import Alert from "@/components/admin/Alert.astro";
 import Button from "@/components/admin/Button.astro";
+import CheckboxField from "@/components/admin/CheckboxField.astro";
 import ErrorSummary from "@/components/admin/ErrorSummary.astro";
 import SelectField from "@/components/admin/SelectField.astro";
 import TextField from "@/components/admin/TextField.astro";
@@ -16,10 +17,12 @@ import {
   EVENTO_FAILURES,
   eventoPath,
   EVENTOS_PATH,
+  LISTED_FIELD,
+  UNLISTED_HINT,
 } from "@/server/admin/eventos";
 
 // The name and club of an evento (issue 36), the tournament's form with
-// the evento's words. Admin only, never once finished; rendered on demand
+// the evento's words, and whether /eventos lists it (issue 44). Admin only, never once finished; rendered on demand
 // behind src/middleware.ts. Only POST writes, then goes back to the
 // evento's screen. The address never changes.
 export const prerender = false;
@@ -44,7 +47,7 @@ const back = view && "evento" in view ? eventoPath(slug) : EVENTOS_PATH;
 <AdminLayout
   title={result.kind === "not-found"
     ? "No encontramos ese evento"
-    : "Editar nombre y club"}
+    : "Editar los datos del evento"}
   backHref={back}
   backLabel={back === EVENTOS_PATH ? "Eventos" : "Volver al evento"}
 >
@@ -121,6 +124,14 @@ const back = view && "evento" in view ? eventoPath(slug) : EVENTOS_PATH;
             value={view.values.clubId}
             placeholder="Elegí el club"
             error={errorFor("clubId")}
+          />
+
+          <CheckboxField
+            name={LISTED_FIELD.name}
+            value={LISTED_FIELD.value}
+            label="Mostrar en la lista de eventos"
+            checked={view.values.listed}
+            hint={UNLISTED_HINT}
           />
 
           <div class="mt-8 flex flex-col gap-3 sm:flex-row">
