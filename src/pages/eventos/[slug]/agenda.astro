@@ -12,7 +12,8 @@ import { trailingSlashRedirect } from "@/server/public/urls";
 
 // The agenda of an evento, rendered on demand from D1 (issue 34) as a light
 // shell, like /eventos/<slug>: its island fetches /api/eventos/<slug>.json.
-// A draft or an unknown slug answers 404.
+// A draft or an unknown slug answers 404. An unlisted evento (issue 44)
+// answers by its link, marked noindex.
 export const prerender = false;
 
 const slashed = trailingSlashRedirect(Astro.url);
@@ -38,6 +39,7 @@ const identity = {
 
 <Layout
   title={`Agenda · ${summary.nombre}`}
+  noindex={!summary.listed}
   description={`Partidos de ${summary.nombre} organizados por día.`}
 >
   <Header />

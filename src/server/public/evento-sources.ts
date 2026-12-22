@@ -1,5 +1,8 @@
 import { createD1EventoRepository } from "../../data/repositories/d1-eventos";
-import type { EventoRecord } from "../../data/repositories/types";
+import type {
+  EventoRecord,
+  EventoSummary,
+} from "../../data/repositories/types";
 import type { TournamentSources } from "./tournaments";
 
 /**
@@ -10,7 +13,7 @@ import type { TournamentSources } from "./tournaments";
  * lazily: prerendering runs in Node, where it does not exist.
  */
 export async function eventoSources(): Promise<
-  TournamentSources<EventoRecord>
+  TournamentSources<EventoRecord, EventoSummary>
 > {
   const { env } = await import("cloudflare:workers");
   return {

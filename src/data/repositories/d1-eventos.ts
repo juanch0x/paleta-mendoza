@@ -10,6 +10,7 @@ import {
   unofficialPairs,
   unofficialTournaments,
 } from "../../db/schema.js";
+import { isListedEvento } from "../../domain/evento-listing.js";
 import type { TournamentStatus } from "../../domain/tournament-admin.js";
 import {
   parseStoredScoring,
@@ -34,8 +35,8 @@ import type {
   EventoAdminRepository,
   EventoCategory,
   EventoCategoryAdmin,
+  EventoListEntry,
   PublishedEventoRepository,
-  TournamentListEntry,
 } from "./types.js";
 
 // The one evento repository module: the public reads (issue 34) and the
@@ -52,7 +53,15 @@ const EVENTOS = KIND_TABLES.evento;
 
 /** The columns of an evento in a list, joined to its club. */
 const ENTRY = sql`e.slug AS slug, e.name AS name, e.club_id AS "clubId",
-  c.name AS "clubName", e.status AS status`;
+  c.name AS "clubName", e.status AS status, e.listed AS listed`;
+
+/** A list row as D1 returns it: `listed` is the stored 0 or 1. */
+type EntryRow = Omit<EventoListEntry, "listed"> & { listed: number };
+
+const toListEntry = ({ listed, ...row }: EntryRow): EventoListEntry => ({
+  ...row,
+  listed: listed === 1,
+});
 
 /** The evento's id while it is a draft, else `NULL`. */
 const draftId = (slug: string) =>
@@ -89,9 +98,10 @@ export function createD1EventoAdminRepository(
     // statements, on the evento's table, with no one-in-progress rule.
     ...createD1Lifecycle(database, "evento"),
     async list() {
-      return db.all<TournamentListEntry>(sql`SELECT ${ENTRY}
+      const rows = await db.all<EntryRow>(sql`SELECT ${ENTRY}
         FROM ${EVENTOS.tournaments} AS e JOIN clubs AS c ON c.id = e.club_id
         ORDER BY e.id DESC`);
+      return rows.map(toListEntry);
     },
     async slugs() {
       const rows = await db.all<{ slug: string }>(
@@ -123,7 +133,7 @@ export function createD1EventoAdminRepository(
           ORDER BY k.sort_order, k.id`,
       ]);
       const evento = eventos[0] as
-        | (TournamentListEntry & {
+        | (EntryRow & {
             operatorIds: unknown;
             hasResults: number;
             delayMinutes: number | null;
@@ -138,6 +148,7 @@ export function createD1EventoAdminRepository(
         clubId: evento.clubId,
         clubName: evento.clubName,
         status: evento.status as TournamentStatus,
+        listed: evento.listed === 1,
         operatorIds: parseOperatorIds(evento.operatorIds),
         hasResults: Boolean(evento.hasResults),
         delayMinutes: evento.delayMinutes,
@@ -159,8 +170,9 @@ export function createD1EventoAdminRepository(
     async create(evento) {
       // The unique slug decides, so two saves racing for it cannot both win.
       const rows = await db.all(sql`
-        INSERT INTO ${EVENTOS.tournaments} (slug, name, club_id, status)
-        VALUES (${evento.slug}, ${evento.name}, ${evento.clubId}, 'draft')
+        INSERT INTO ${EVENTOS.tournaments} (slug, name, club_id, status, listed)
+        VALUES (${evento.slug}, ${evento.name}, ${evento.clubId}, 'draft',
+          ${evento.listed ? 1 : 0})
         ON CONFLICT (slug) DO NOTHING
         RETURNING id`);
       return rows.length ? "created" : "duplicate";
@@ -168,7 +180,8 @@ export function createD1EventoAdminRepository(
     async updateDetails(evento) {
       const rows = await db.all(sql`
         UPDATE ${EVENTOS.tournaments}
-        SET name = ${evento.name}, club_id = ${evento.clubId}
+        SET name = ${evento.name}, club_id = ${evento.clubId},
+          listed = ${evento.listed ? 1 : 0}
         WHERE slug = ${evento.slug} AND status <> 'finished'
         RETURNING id`);
       return rows.length ? "updated" : "not-editable";
@@ -265,6 +278,8 @@ export function createD1EventoAdminRepository(
  * categories, pairs or matches, and reads only that evento's rows through
  * the slug and `tournament_id` indexes. Each match's result is read under its
  * own category's scoring. `summaries()` and `summary(slug)` run one query.
+ * `summaries()` holds only the listed eventos (issue 44, `isListedEvento`);
+ * `summary` and `get` answer for an unlisted one too, by its link.
  */
 export function createD1EventoRepository(
   database: D1Database
@@ -286,6 +301,7 @@ export function createD1EventoRepository(
         clubName: sql<string>`${clubs.name}`.as("club_name"),
         clubLogo: clubs.logoPath,
         status: unofficialTournaments.status,
+        listed: unofficialTournaments.listed,
         firstMatch: sql<
           string | null
         >`min(${unofficialMatches.scheduledAt})`.as("first_match"),
@@ -298,7 +314,10 @@ export function createD1EventoRepository(
       )
       .where(where)
       .groupBy(unofficialTournaments.id);
-    return rows.map(toSummaryEntry);
+    return rows.map(row => ({
+      ...toSummaryEntry(row),
+      listing: { status: row.status, listed: row.listed === 1 },
+    }));
   }
 
   return {
@@ -407,13 +426,14 @@ export function createD1EventoRepository(
       return record && { ...record, categorias };
     },
     async summaries() {
-      return inListOrder(await readSummaries(published));
+      const rows = await readSummaries(published);
+      return inListOrder(rows.filter(row => isListedEvento(row.listing)));
     },
     async summary(slug) {
       const [found] = await readSummaries(
         and(published, eq(unofficialTournaments.slug, slug))!
       );
-      return found?.summary;
+      return found && { ...found.summary, listed: found.listing.listed };
     },
   };
 }
