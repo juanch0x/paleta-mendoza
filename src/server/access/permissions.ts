@@ -75,6 +75,7 @@ export type TournamentAction =
   | { type: "enter-result" }
   | { type: "clear-result" }
   | { type: "edit-evento-categories" }
+  | { type: "edit-evento-listing" }
   | LifecycleAction;
 
 /** The status changes of a tournament (issue 25): admin only, always. */
@@ -289,6 +290,17 @@ function decide(
       return firstRefusal([
         () => tournamentAdminOnly(role),
         () => notFinished(context.tournament, "finishedSettings"),
+      ]);
+    // Whether /eventos lists an evento (issue 44): the admin's, in any
+    // status, a finished evento included (owner, 2026-12-22). It changes
+    // no result, so the finished lock does not hold it.
+    case "edit-evento-listing":
+      return firstRefusal([
+        () => tournamentAdminOnly(role),
+        () =>
+          context.tournament
+            ? ALLOWED
+            : notNow(PERMISSION_REASONS.unknownTournament),
       ]);
     // An evento's categories (issue 36): their set, names, order and
     // scoring are settled before it starts.

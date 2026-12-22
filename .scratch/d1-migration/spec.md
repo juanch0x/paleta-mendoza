@@ -289,6 +289,7 @@ Owner, 2026-12-21:
 Owner, 2026-12-22:
 
 - **Eventos can be unlisted.** Eventos will also be used for small things such as a cuadrangular. Each evento has a "Mostrar en la lista de eventos" setting; new eventos start unlisted. An unlisted evento is public by link, left out of `/eventos` and the sitemap, and marked `noindex`. The Núcleo GYE stays listed.
+- **The listing stays editable after an evento finishes** (issue 44): admin only, as its own permission. The name, club and the rest of the finished lock are unchanged.
 
 ## Out of scope for phase 6
 

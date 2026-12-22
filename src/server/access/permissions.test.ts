@@ -801,6 +801,42 @@ describe("buttonState (the button rule)", () => {
   });
 });
 
+describe("an evento's listing (issue 44)", () => {
+  const evento = (status: TournamentStatus) => ({
+    kind: "evento" as const,
+    tournament: { status, hasResults: true, operatorIds: ["u2"] },
+  });
+
+  it.each(["draft", "in_progress", "finished"] as const)(
+    "lets the admin change whether a %s evento is listed",
+    status => {
+      expect(
+        can(admin, { type: "edit-evento-listing" }, evento(status))
+      ).toEqual({ allowed: true });
+    }
+  );
+
+  it("never lets an operator change it, even on an evento assigned to them", () => {
+    for (const status of ["draft", "in_progress", "finished"] as const) {
+      expect(
+        can(operator, { type: "edit-evento-listing" }, evento(status))
+      ).toMatchObject({ allowed: false, kind: "never" });
+    }
+  });
+
+  it("keeps the name and club locked on a finished evento", () => {
+    expect(
+      can(admin, { type: "edit-tournament-details" }, evento("finished"))
+    ).toMatchObject({ allowed: false, kind: "not-now" });
+  });
+
+  it("refuses without the evento's facts (fails closed)", () => {
+    expect(
+      can(admin, { type: "edit-evento-listing" }, { kind: "evento" })
+    ).toMatchObject({ allowed: false, kind: "not-now" });
+  });
+});
+
 describe("an evento's categories and scoring (issue 36)", () => {
   const evento = (status: TournamentStatus) => ({
     kind: "evento" as const,

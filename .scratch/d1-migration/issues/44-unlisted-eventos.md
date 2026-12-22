@@ -34,6 +34,8 @@
 
 - The migration must be safe with the code already deployed (additive, with a default), because it is applied before the merge.
 - Keep the listing rule a pure, tested function next to the existing evento read code.
+- **Editable once finished** (owner, 2026-12-22): the admin can change "Mostrar en la lista de eventos" on a finished evento too, through its own permission (`edit-evento-listing`, admin only, any status) and its own small page (`/admin/eventos/<slug>/lista`). The name, club and the rest of the finished lock stay as they are.
+- An unlisted evento's JSON is sent with `X-Robots-Tag: noindex`.
 - UI copy in neutral Spanish with vos, plain for older adults; at most one primary button; neutral borders `border-foreground/25`.
 - **PRs** target `feat/d1`; the body starts with "## Why this way" then "## Scenarios covered". Vitest runs with `--exclude '.claude/**'`.
 

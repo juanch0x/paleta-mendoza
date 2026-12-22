@@ -233,7 +233,7 @@ describe("evento routes", () => {
         ...Object.keys(EVENTO_LIVE_STATUS_ROUTE_HANDLERS),
       ].sort()
     );
-    expect(routes.length).toBe(23);
+    expect(routes.length).toBe(24);
   });
 
   it("reserves every fixed segment under /admin/eventos/ as a slug", () => {

@@ -186,6 +186,14 @@ export function createD1EventoAdminRepository(
         RETURNING id`);
       return rows.length ? "updated" : "not-editable";
     },
+    async updateListing(evento) {
+      // Any status: the listing changes no result (issue 44).
+      const rows = await db.all(sql`
+        UPDATE ${EVENTOS.tournaments} SET listed = ${evento.listed ? 1 : 0}
+        WHERE slug = ${evento.slug}
+        RETURNING id`);
+      return rows.length ? "updated" : "not-found";
+    },
     async addCategory(category) {
       // Last in the order. The unique (evento, name) index turns a name
       // saved meanwhile into nothing written.
@@ -337,6 +345,7 @@ export function createD1EventoRepository(
               delayMinutes: unofficialTournaments.delayMinutes,
               notice: unofficialTournaments.notice,
               noticeUpdatedAt: unofficialTournaments.noticeUpdatedAt,
+              listed: unofficialTournaments.listed,
             })
             .from(unofficialTournaments)
             .innerJoin(clubs, eq(clubs.id, unofficialTournaments.clubId))
@@ -423,7 +432,13 @@ export function createD1EventoRepository(
         // A category whose scoring cannot be read fails closed.
         (_, categoria) => ruleOf.get(categoria) ?? null
       );
-      return record && { ...record, categorias };
+      return (
+        record && {
+          ...record,
+          categorias,
+          listed: tournamentRows[0]?.listed === 1,
+        }
+      );
     },
     async summaries() {
       const rows = await readSummaries(published);

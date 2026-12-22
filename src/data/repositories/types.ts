@@ -285,7 +285,14 @@ export type EventoCategory = {
  * were read under their own category's scoring, with its categories in
  * display order (`sort_order`).
  */
-export type EventoRecord = ArchiveRecord & { categorias: EventoCategory[] };
+export type EventoRecord = ArchiveRecord & {
+  categorias: EventoCategory[];
+  /**
+   * Whether `/eventos` lists it (issue 44). Never part of the JSON body:
+   * an unlisted evento's JSON is sent with `X-Robots-Tag: noindex`.
+   */
+  listed: boolean;
+};
 
 /**
  * A public evento's summary, with whether it is listed (issue 44): an
@@ -550,7 +557,7 @@ export interface EventoAdminRepository
   }): Promise<"created" | "duplicate">;
   /**
    * As {@link TournamentAdminRepository.updateDetails}, with the listing
-   * (issue 44) under the same rule: never once finished.
+   * (issue 44) from the same form: never once finished.
    */
   updateDetails(evento: {
     slug: string;
@@ -558,6 +565,15 @@ export interface EventoAdminRepository
     clubId: string;
     listed: boolean;
   }): Promise<"updated" | "not-editable">;
+  /**
+   * Whether `/eventos` lists the evento (issue 44), in any status, a
+   * finished one included (owner, 2026-12-22). `"not-found"`: no evento
+   * has that slug.
+   */
+  updateListing(evento: {
+    slug: string;
+    listed: boolean;
+  }): Promise<"updated" | "not-found">;
   /**
    * Adds a category last, to a draft. `"duplicate"`: another category of
    * the evento has that exact name; `"not-editable"`: not a draft.

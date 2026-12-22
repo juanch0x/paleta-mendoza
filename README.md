@@ -41,7 +41,9 @@ Nothing needs a redeploy: public pages read D1 on each request.
   live dot. Several can be in progress at once. "Mostrar en la lista de
   eventos" (on its create and edit forms, unticked by default) decides
   whether `/eventos` and the evento sitemap list it; unlisted (a
-  cuadrangular), it is public by its link only and marked `noindex`.
+  cuadrangular), it is public by its link only and marked `noindex`. The
+  admin can still change it once the evento finished ("Lista de eventos" on
+  the evento's screen).
 
 Steps, the same for both:
 

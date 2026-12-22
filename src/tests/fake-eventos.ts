@@ -157,6 +157,13 @@ export function fakeEventos(initial: EventoAdminRecord[] = []) {
       });
       return "updated";
     },
+    async updateListing(evento) {
+      guard("updateListing");
+      const row = rows.get(evento.slug);
+      if (!row) return "not-found";
+      row.listed = evento.listed;
+      return "updated";
+    },
     async addCategory(category) {
       guard("addCategory");
       const row = draft(category.slug);

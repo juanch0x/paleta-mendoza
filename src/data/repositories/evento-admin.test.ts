@@ -191,6 +191,24 @@ describe("D1 EventoAdminRepository", () => {
     });
   });
 
+  it("changes the listing in any status, a finished evento included, and nothing else", async () => {
+    const list = (slug: string, listed: boolean) =>
+      repository().updateListing({ slug, listed });
+
+    await expect(list("nucleo-2026", false)).resolves.toBe("updated");
+    await expect(repository().get("nucleo-2026")).resolves.toMatchObject({
+      status: "finished",
+      name: "Núcleo 2026",
+      listed: false,
+    });
+    await expect(list("nucleo-2026", true)).resolves.toBe("updated");
+    await expect(repository().get("nucleo-2026")).resolves.toMatchObject({
+      listed: true,
+    });
+    await expect(list("nucleo-2027", false)).resolves.toBe("updated");
+    await expect(list("no-existe", false)).resolves.toBe("not-found");
+  });
+
   it("editing toggles the listing back and forth", async () => {
     const write = (listed: boolean) =>
       repository().updateDetails({

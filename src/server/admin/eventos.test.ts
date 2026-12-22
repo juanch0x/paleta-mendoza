@@ -17,7 +17,9 @@ import {
   editEventoDetailsPage,
   eventoCategoryPage,
   eventoCategoryScoringPage,
+  eventoListingPage,
   eventoListPage,
+  FINISHED_LISTING_NOTE,
   eventoPage,
   LISTED_FIELD,
   moveEventoCategoryPage,
@@ -427,7 +429,7 @@ describe("eventoPage", () => {
       [
         "Lista de eventos",
         "Aparece en la lista",
-        { kind: "link", href: "/admin/eventos/nucleo/editar" },
+        { kind: "link", href: "/admin/eventos/nucleo/lista" },
       ],
     ]);
     expect(screen.screen).toMatchObject({
@@ -488,7 +490,7 @@ describe("eventoPage", () => {
 
     expect(screen.screen.lockNotice).toBeUndefined();
     expect(screen.screen.finishedNote).toBe(
-      PERMISSION_REASONS.finishedCorrections
+      `${PERMISSION_REASONS.finishedCorrections} ${FINISHED_LISTING_NOTE}`
     );
     // Said once, under the categories (the name and club rows lose their
     // Editar): never a second note under Datos.
@@ -497,7 +499,13 @@ describe("eventoPage", () => {
       reason:
         "Este evento terminó: el nombre, el club, la puntuación y los operadores ya no se cambian.",
     });
-    expect(screen.rows.every(row => row.edit.kind === "none")).toBe(true);
+    // Every row but the listing (issue 44, owner 2026-12-22).
+    expect(screen.rows.map(row => [row.label, row.edit.kind])).toEqual([
+      ["Nombre", "none"],
+      ["Club", "none"],
+      ["Dirección", "none"],
+      ["Lista de eventos", "link"],
+    ]);
     expect(screen.bar).toBeUndefined();
     expect(screen.backward).toBeUndefined();
     expect(screen.liveStatus).toBeUndefined();
@@ -564,6 +572,36 @@ describe("editEventoDetailsPage", () => {
     expect(db.rows.get("nucleo")).toMatchObject({ listed: false });
   });
 
+  it.each([
+    ["ticked", { [LISTED_FIELD.name]: LISTED_FIELD.value }, true],
+    ["unticked", {}, false],
+  ] as const)(
+    "keeps the box %s when an empty name sends the form back",
+    async (_, box, listed) => {
+      const { db, options } = setup([
+        eventoRecord("nucleo", { listed: !listed }),
+      ]);
+
+      const result = await editEventoDetailsPage(
+        options({
+          request: post("/admin/eventos/nucleo/editar", {
+            name: "",
+            clubId: "gye",
+            ...box,
+          }),
+          slug: "nucleo",
+        })
+      );
+
+      expect(result).toMatchObject({
+        kind: "render",
+        status: 422,
+        view: { values: { listed } },
+      });
+      expect(db.calls).not.toContain("updateDetails");
+    }
+  );
+
   it("an unlisted evento's screen says so in its Lista de eventos row", async () => {
     const { options } = setup([eventoRecord("nucleo", { listed: false })]);
 
@@ -598,6 +636,96 @@ describe("editEventoDetailsPage", () => {
       /^Este evento terminó/
     );
     expect(db.calls).not.toContain("updateDetails");
+  });
+});
+
+describe("eventoListingPage (issue 44)", () => {
+  const save = (
+    options: ReturnType<typeof setup>["options"],
+    fields: Record<string, string>
+  ) =>
+    eventoListingPage(
+      options({
+        request: post("/admin/eventos/nucleo/lista", fields),
+        slug: "nucleo",
+      })
+    );
+
+  it.each(["draft", "in_progress", "finished"] as const)(
+    "lets the admin toggle the listing of a %s evento, and stores it",
+    async status => {
+      const { db, options } = setup([eventoRecord("nucleo", { status })]);
+
+      expect(await save(options, {})).toEqual({
+        kind: "redirect",
+        location: "/admin/eventos/nucleo?lista-guardada=1",
+      });
+      expect(db.rows.get("nucleo")).toMatchObject({ listed: false, status });
+      await save(options, { [LISTED_FIELD.name]: LISTED_FIELD.value });
+      expect(db.rows.get("nucleo")).toMatchObject({ listed: true });
+    }
+  );
+
+  it("reads only the ticked value as listed", async () => {
+    const { db, options } = setup([eventoRecord("nucleo")]);
+
+    await save(options, { [LISTED_FIELD.name]: "true" });
+
+    expect(db.rows.get("nucleo")).toMatchObject({ listed: false });
+  });
+
+  it("shows the box as stored on GET, a finished evento included", async () => {
+    const { options } = setup([
+      eventoRecord("nucleo", { status: "finished", listed: false }),
+    ]);
+
+    const result = await eventoListingPage(
+      options({ request: get("/admin/eventos/nucleo/lista"), slug: "nucleo" })
+    );
+
+    expect(result).toMatchObject({
+      kind: "render",
+      status: 200,
+      view: { listed: false },
+    });
+  });
+
+  it("keeps the name and club refused on a finished evento", async () => {
+    const { db, options } = setup([
+      eventoRecord("nucleo", { status: "finished" }),
+    ]);
+
+    const result = await editEventoDetailsPage(
+      options({
+        request: post("/admin/eventos/nucleo/editar", {
+          name: "Otro",
+          clubId: "gye",
+          [LISTED_FIELD.name]: LISTED_FIELD.value,
+        }),
+        slug: "nucleo",
+      })
+    );
+
+    expect(result).toMatchObject({ kind: "render", status: 409 });
+    expect(db.calls).not.toContain("updateDetails");
+  });
+
+  it("says it could not save, with a 503, keeping the box", async () => {
+    const { db, options } = setup([eventoRecord("nucleo", { listed: false })]);
+    // The evento is read; the write is lost.
+    const { updateListing } = db.repository;
+    db.repository.updateListing = async evento => {
+      db.state.fails = true;
+      return updateListing(evento);
+    };
+
+    await expect(
+      save(options, { [LISTED_FIELD.name]: LISTED_FIELD.value })
+    ).resolves.toMatchObject({
+      kind: "render",
+      status: 503,
+      view: { listed: true, failure: "save" },
+    });
   });
 });
 
@@ -1002,6 +1130,43 @@ describe("an operator (issue 38 opens eventos to them)", () => {
       },
     });
     expect(db.calls).toEqual(["listAssignedTo"]);
+  });
+
+  it("never shows them the 'No aparece en la lista' mark: the listing is the admin's", async () => {
+    const { options } = setup([
+      eventoRecord("cuadrangular", { operatorIds: ["u2"], listed: false }),
+    ]);
+
+    const result = await eventoListPage(
+      options({ panel: operator, request: get("/admin/eventos") })
+    );
+
+    const eventos =
+      result.kind === "render" && "eventos" in result.view
+        ? result.view.eventos
+        : [];
+    expect(eventos.map(e => e.slug)).toEqual(["cuadrangular"]);
+    expect(eventos[0]).not.toHaveProperty("unlistedLabel");
+  });
+
+  it("is refused the listing page of an evento assigned to them, before any read", async () => {
+    const { db, options } = setup([
+      eventoRecord("cuadrangular", { operatorIds: ["u2"], listed: false }),
+    ]);
+
+    const result = await eventoListingPage(
+      options({
+        panel: operator,
+        request: post("/admin/eventos/cuadrangular/lista", {
+          [LISTED_FIELD.name]: LISTED_FIELD.value,
+        }),
+        slug: "cuadrangular",
+      })
+    );
+
+    expect(result).toEqual({ kind: "forbidden" });
+    expect(db.calls).toEqual([]);
+    expect(db.rows.get("cuadrangular")).toMatchObject({ listed: false });
   });
 
   it("says they have no eventos yet when none is assigned", async () => {

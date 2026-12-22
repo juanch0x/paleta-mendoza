@@ -56,7 +56,7 @@ import {
   type LifecycleButton,
 } from "./tournament-lifecycle";
 import { liveStatusRow, type LiveStatusRow } from "./tournament-live-status";
-import type { EditableRowModel } from "./editable-row";
+import { rowEdit, type EditableRowModel } from "./editable-row";
 import { kindPermission, settingsRows } from "./settings-rows";
 import { readScoring, resultsWarning, submitScoring } from "./scoring-change";
 import {
@@ -100,6 +100,8 @@ export const eventoPath = (slug: string) =>
   `${EVENTOS_PATH}/${encodeURIComponent(slug)}`;
 export const editEventoDetailsPath = (slug: string) =>
   `${eventoPath(slug)}/editar`;
+/** Whether `/eventos` lists the evento (issue 44), in any status. */
+export const eventoListingPath = (slug: string) => `${eventoPath(slug)}/lista`;
 export const newCategoryPath = (slug: string) =>
   `${eventoPath(slug)}/categorias/nueva`;
 export const categoryPath = (slug: string, id: number) =>
@@ -209,6 +211,14 @@ export function eventoAsTournament(
 export const NO_CATEGORIES = "Todavía no tiene categorías.";
 
 const DETAILS: TournamentAction = { type: "edit-tournament-details" };
+const LISTING: TournamentAction = { type: "edit-evento-listing" };
+
+/**
+ * Added to the admin's note on a finished evento: unlike its name and
+ * club, its listing still changes (owner, 2026-12-22).
+ */
+export const FINISHED_LISTING_NOTE =
+  "También podés cambiar si aparece en la lista de eventos.";
 
 const log = (options: EventoPageOptions) => options.log ?? defaultLog;
 
@@ -301,7 +311,12 @@ export const LISTED_LABEL = "Aparece en la lista";
 export const UNLISTED_HINT =
   "Si no lo marcás, el evento se ve solo con su link.";
 
-/** Whether the submitted form ticked "Mostrar en la lista de eventos". */
+/**
+ * Whether the submitted form ticked "Mostrar en la lista de eventos". Only
+ * the ticked value ("1") means listed: an unticked box sends nothing, and
+ * any other value is read as unlisted (fails closed: never listed by
+ * mistake).
+ */
 const listedIn = (field: (name: string) => string) =>
   field(LISTED_FIELD.name) === LISTED_FIELD.value;
 
@@ -405,6 +420,7 @@ export async function newEventoPage(
 export type EventoNotice =
   | "created"
   | "details"
+  | "listing"
   | "category-added"
   | "category-removed"
   | "started"
@@ -422,6 +438,7 @@ export type EventoNotice =
 const EVENTO_NOTICES = {
   creado: "created",
   guardado: "details",
+  "lista-guardada": "listing",
   "categoria-agregada": "category-added",
   "categoria-quitada": "category-removed",
   empezado: TOURNAMENT_NOTICE_KEYS.empezado,
@@ -468,7 +485,30 @@ export function eventoScreen(
     publicPath: publicEventoPath(evento.slug),
     draft: evento.status === "draft",
     ...(lock && { lockNotice: forKind(lock, "evento") }),
-    ...(note && { finishedNote: note }),
+    ...(note && { finishedNote: `${note} ${FINISHED_LISTING_NOTE}` }),
+  };
+}
+
+/**
+ * The "Lista de eventos" row (issue 44). Outside the finished lock: its
+ * "Editar" stays for the admin once the evento finished.
+ */
+function listingRow(
+  panel: Panel | undefined,
+  evento: EventoAdminRecord
+): EditableRowModel {
+  return {
+    label: "Lista de eventos",
+    value: evento.listed ? LISTED_LABEL : UNLISTED_LABEL,
+    detail: evento.listed
+      ? "Se ve en la página de eventos."
+      : "Se ve solo con su link.",
+    editName: "lista de eventos",
+    edit: rowEdit(
+      buttonState(eventoPermission(panel, LISTING, evento)),
+      eventoListingPath(evento.slug),
+      false
+    ),
   };
 }
 
@@ -631,16 +671,7 @@ export async function eventoPage(
               detail: "Va en los códigos QR: no cambia.",
               editName: "dirección",
             },
-            {
-              label: "Lista de eventos",
-              value: evento.listed ? LISTED_LABEL : UNLISTED_LABEL,
-              detail: evento.listed
-                ? "Se ve en la página de eventos."
-                : "Se ve solo con su link.",
-              editName: "lista de eventos",
-              edit: { action: DETAILS, href: detailsHref },
-            },
-          ]),
+          ]).concat(listingRow(panel, evento)),
       ...(settings && {
         operators: operatorsRow(panel, { ...evento, kind: "evento" }),
       }),
@@ -813,6 +844,54 @@ export async function editEventoDetailsPage(
   return {
     kind: "redirect",
     location: eventoNoticePath(evento.slug, "details"),
+  };
+}
+
+// ---------------------------------------------------------------- listing
+
+export type EventoListingView =
+  | { evento: EventoAdminRecord; listed: boolean; failure?: "save" }
+  | { evento: EventoAdminRecord; refused: string }
+  | { failure: "load" };
+
+/**
+ * Whether `/eventos` lists the evento (issue 44): one checkbox, the
+ * admin's, in any status, a finished evento included (owner, 2026-12-22).
+ * On POST, saves it and goes back to the evento's screen.
+ */
+export async function eventoListingPage(
+  options: EventoPageOptions
+): Promise<PageResult<EventoListingView>> {
+  const start = await startEventoEdit(options, LISTING, "listing");
+  if (start.done) return start.done;
+  const { evento } = start;
+  if (!isPost(options.request)) {
+    return {
+      kind: "render",
+      status: 200,
+      view: { evento, listed: evento.listed },
+    };
+  }
+
+  const listed = listedIn(await readForm(options.request));
+  let outcome: "updated" | "not-found";
+  try {
+    outcome = await options.eventos.updateListing({
+      slug: evento.slug,
+      listed,
+    });
+  } catch (error) {
+    failed(options, "listing", error);
+    return {
+      kind: "render",
+      status: 503,
+      view: { evento, listed, failure: "save" },
+    };
+  }
+  if (outcome === "not-found") return { kind: "not-found" };
+  return {
+    kind: "redirect",
+    location: eventoNoticePath(evento.slug, "listing"),
   };
 }
 
@@ -1382,6 +1461,7 @@ export async function removeEventoCategoryPage(
 export const EVENTO_ROUTE_HANDLERS = {
   "/admin/eventos/nuevo": newEventoPage,
   "/admin/eventos/[slug]/editar": editEventoDetailsPage,
+  "/admin/eventos/[slug]/lista": eventoListingPage,
   "/admin/eventos/[slug]/categorias/nueva": newEventoCategoryPage,
   "/admin/eventos/[slug]/categorias/[category]": eventoCategoryPage,
   "/admin/eventos/[slug]/categorias/[category]/nombre":
