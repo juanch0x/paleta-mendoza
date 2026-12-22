@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isListedEvento, isPublicEvento } from "./evento-listing";
+import { eventoRobots, isListedEvento, isPublicEvento } from "./evento-listing";
 
 describe("evento listing rule (issue 44)", () => {
   it.each([
@@ -17,4 +17,15 @@ describe("evento listing rule (issue 44)", () => {
       expect(isListedEvento({ status, listed })).toBe(isListed);
     }
   );
+});
+
+describe("eventoRobots (issue 44)", () => {
+  it("is noindex for an unlisted evento only", () => {
+    expect(eventoRobots({ listed: false })).toBe("noindex");
+    expect(eventoRobots({ listed: true })).toBeUndefined();
+  });
+
+  it("is none for a record without a listing (a federation tournament)", () => {
+    expect(eventoRobots({})).toBeUndefined();
+  });
 });

@@ -201,6 +201,7 @@ export function createInMemoryEventoRepository(
         nombre: c.nombre,
         puntuacion: scoringRuleOf(c.scoring),
       })),
+      listed: listedOf(evento),
       ...(evento.status === "in_progress" && {
         inProgress: true,
         liveStatus: evento.liveStatus ?? { ...NO_LIVE_STATUS },

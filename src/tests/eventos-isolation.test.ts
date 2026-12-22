@@ -154,10 +154,13 @@ describe("eventos and the federation reads", () => {
     ).toEqual(["/eventos/", "/eventos/torneo-otono/", "/eventos/copa-verano/"]);
   });
 
-  it("an unlisted evento in progress does not light the live dot, nor shows in /eventos", async () => {
+  // Structural, not a filter: the live dot reads the federation
+  // `tournaments` table only, so no evento (listed or not) can light it.
+  // This pins that with a listed and an unlisted evento in progress.
+  it("eventos never light the live dot, and an unlisted one in progress is not in /eventos", async () => {
     const tournaments = createD1ArchivedTournamentRepository(proxy.env.DB);
     const live = await liveTournamentResponse({ tournaments });
-    expect(JSON.stringify(await live.json())).not.toContain("cuadrangular");
+    expect(await live.json()).toEqual({ tournament: null });
     expect(after.liveDot).toBeUndefined();
     const eventos = await listEventosPage({
       tournaments: createD1EventoRepository(proxy.env.DB),

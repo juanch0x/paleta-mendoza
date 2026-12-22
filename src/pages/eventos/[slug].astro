@@ -4,6 +4,7 @@ import Header from "@/components/Header.astro";
 import Footer from "@/components/Footer.astro";
 import TournamentFromEndpoint from "@/components/tournament/TournamentFromEndpoint";
 import { eventoDataPath } from "@/data/tournament-data";
+import { eventoRobots } from "@/domain/evento-listing";
 import { setPublicCache } from "@/server/public/cache";
 import { eventoSources } from "@/server/public/evento-sources";
 import { failedPage, notFoundPage } from "@/server/public/responses";
@@ -41,7 +42,7 @@ const identity = {
 
 <Layout
   title={summary.nombre}
-  noindex={!summary.listed}
+  robots={eventoRobots(summary)}
   description={`Fixture, tablas y resultados de ${summary.nombre}.`}
 >
   <Header />

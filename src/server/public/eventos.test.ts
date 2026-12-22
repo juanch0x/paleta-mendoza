@@ -17,6 +17,7 @@ import type {
   EventoRecord,
   EventoSummary,
 } from "../../data/repositories/types";
+import { eventoRobots } from "../../domain/evento-listing";
 import { listEventosPage } from "./eventos";
 import { tournamentDataResponse } from "./tournament-api";
 import {
@@ -179,13 +180,16 @@ describe.each(ADAPTERS)("unlisted eventos (issue 44, %s)", (_, sources) => {
   });
 
   it.each(["cuadrangular-en-curso", "cuadrangular-jugado"])(
-    "the unlisted %s answers by link: its page shell is found, marked unlisted",
+    "the unlisted %s answers by link: its page shell is found, and its pages get noindex",
     async slug => {
       const page = await resolveTournamentShell(sources(), slug);
       expect(page).toMatchObject({
         kind: "shell",
         summary: { slug, listed: false },
       });
+      expect(page.kind === "shell" && eventoRobots(page.summary)).toBe(
+        "noindex"
+      );
     }
   );
 
@@ -194,18 +198,33 @@ describe.each(ADAPTERS)("unlisted eventos (issue 44, %s)", (_, sources) => {
     async slug => {
       const response = await tournamentDataResponse(sources(), slug);
       expect(response.status).toBe(200);
+      expect(response.headers.get("X-Robots-Tag")).toBe("noindex");
       const body = (await response.json()) as { parejas: unknown[] };
       expect(body).toMatchObject({ categorias: [{ nombre: "Goma" }] });
+      expect(body).not.toHaveProperty("listed");
       expect(body.parejas).toHaveLength(2);
     }
   );
 
-  it("a listed evento's shell is marked listed (no noindex)", async () => {
+  it.each(["torneo-otono", "copa-verano"])(
+    "the listed %s answers its JSON without X-Robots-Tag",
+    async slug => {
+      const response = await tournamentDataResponse(sources(), slug);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("X-Robots-Tag")).toBeNull();
+    }
+  );
+
+  it("a listed evento's shell is marked listed, and its pages get no robots meta", async () => {
     for (const slug of ["torneo-otono", "copa-verano"]) {
-      expect(await resolveTournamentShell(sources(), slug)).toMatchObject({
+      const page = await resolveTournamentShell(sources(), slug);
+      expect(page).toMatchObject({
         kind: "shell",
         summary: { slug, listed: true },
       });
+      expect(page.kind === "shell" && eventoRobots(page.summary)).toBe(
+        undefined
+      );
     }
   });
 

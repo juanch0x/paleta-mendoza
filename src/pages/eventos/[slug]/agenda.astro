@@ -4,6 +4,7 @@ import Header from "@/components/Header.astro";
 import TournamentFromEndpoint from "@/components/tournament/TournamentFromEndpoint";
 import Layout from "@/layouts/Layout.astro";
 import { eventoDataPath } from "@/data/tournament-data";
+import { eventoRobots } from "@/domain/evento-listing";
 import { setPublicCache } from "@/server/public/cache";
 import { eventoSources } from "@/server/public/evento-sources";
 import { failedPage, notFoundPage } from "@/server/public/responses";
@@ -39,7 +40,7 @@ const identity = {
 
 <Layout
   title={`Agenda · ${summary.nombre}`}
-  noindex={!summary.listed}
+  robots={eventoRobots(summary)}
   description={`Partidos de ${summary.nombre} organizados por día.`}
 >
   <Header />

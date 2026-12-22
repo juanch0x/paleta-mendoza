@@ -97,20 +97,25 @@ describe("/eventos and the menu link (issue 35)", () => {
   });
 });
 
+// Issue 44. The noindex decision itself (`eventoRobots`) is tested as data
+// over both evento adapters in src/server/public/eventos.test.ts, and the
+// JSON's X-Robots-Tag on real responses there. Only the wiring into the
+// .astro templates is checked here, as source: rendering them through the
+// Astro container fails under this Vitest (Vite 8 dep pre-bundling,
+// "Cannot read properties of undefined (reading 'add')", tried 2026-12-22).
 describe("unlisted eventos (issue 44)", () => {
   it.each(PAGES)(
-    "%s is marked noindex only when the evento is unlisted",
+    "%s passes the evento's robots directive to the layout",
     async path => {
       const page = await source(path);
-      expect(page).toContain("noindex={!summary.listed}");
+      expect(page).toContain("robots={eventoRobots(summary)}");
     }
   );
 
-  it("the layout writes the robots noindex meta only when asked", async () => {
+  it("the layout writes the robots meta only when given a directive", async () => {
     const layout = await source("../layouts/Layout.astro");
-    expect(layout).toContain("noindex = false,");
     expect(layout).toContain(
-      '{noindex && <meta name="robots" content="noindex" />}'
+      '{robots && <meta name="robots" content={robots} />}'
     );
   });
 

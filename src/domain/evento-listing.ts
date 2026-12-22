@@ -21,5 +21,15 @@ export const isPublicEvento = ({ status }: Pick<EventoListing, "status">) =>
 export const isListedEvento = (evento: EventoListing): boolean =>
   isPublicEvento(evento) && evento.listed;
 
+/**
+ * The robots directive of an evento's pages and JSON: `"noindex"` for an
+ * unlisted one, none for a listed one (or a federation tournament, which
+ * has no `listed`). The pages put it in a `<meta name="robots">`, the JSON
+ * in `X-Robots-Tag`.
+ */
+export const eventoRobots = (evento: {
+  listed?: boolean;
+}): "noindex" | undefined => (evento.listed === false ? "noindex" : undefined);
+
 /** The admin list's mark on an evento that is not listed. */
 export const UNLISTED_LABEL = "No aparece en la lista";
