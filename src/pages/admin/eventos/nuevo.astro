@@ -2,6 +2,7 @@
 import AdminLayout from "@/components/admin/AdminLayout.astro";
 import Alert from "@/components/admin/Alert.astro";
 import Button from "@/components/admin/Button.astro";
+import CheckboxField from "@/components/admin/CheckboxField.astro";
 import ErrorSummary from "@/components/admin/ErrorSummary.astro";
 import SelectField from "@/components/admin/SelectField.astro";
 import TextField from "@/components/admin/TextField.astro";
@@ -14,11 +15,14 @@ import { eventoRoute } from "@/server/admin/evento-route";
 import {
   EVENTO_FAILURES,
   EVENTOS_PATH,
+  LISTED_FIELD,
   NEW_EVENTO_PATH,
   newEventoPage,
+  UNLISTED_HINT,
 } from "@/server/admin/eventos";
 
-// Creating an evento (issue 36): name, address and club. The address goes
+// Creating an evento (issue 36): name, address and club, and whether
+// /eventos lists it (issue 44, unticked: public by link only). The address goes
 // on printed QR codes, so it is typed here (or taken from the name) and
 // never changes afterwards. Admin only; rendered on demand behind
 // src/middleware.ts (session, role, and the same-origin rule for POST).
@@ -119,6 +123,14 @@ const errorFor = (field: TournamentField) =>
             placeholder="Elegí el club"
             hint="El club donde se juega el evento."
             error={errorFor("clubId")}
+          />
+
+          <CheckboxField
+            name={LISTED_FIELD.name}
+            value={LISTED_FIELD.value}
+            label="Mostrar en la lista de eventos"
+            checked={values.listed}
+            hint={UNLISTED_HINT}
           />
 
           <div class="mt-8 flex flex-col gap-3 sm:flex-row">

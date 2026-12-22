@@ -96,3 +96,48 @@ describe("/eventos and the menu link (issue 35)", () => {
     );
   });
 });
+
+describe("unlisted eventos (issue 44)", () => {
+  it.each(PAGES)(
+    "%s is marked noindex only when the evento is unlisted",
+    async path => {
+      const page = await source(path);
+      expect(page).toContain("noindex={!summary.listed}");
+    }
+  );
+
+  it("the layout writes the robots noindex meta only when asked", async () => {
+    const layout = await source("../layouts/Layout.astro");
+    expect(layout).toContain("noindex = false,");
+    expect(layout).toContain(
+      '{noindex && <meta name="robots" content="noindex" />}'
+    );
+  });
+
+  it.each([
+    "../pages/admin/eventos/nuevo.astro",
+    "../pages/admin/eventos/[slug]/editar.astro",
+  ])(
+    "%s has the labeled checkbox with its hint, posted without JavaScript",
+    async path => {
+      const page = await source(path);
+      expect(page).toContain("<CheckboxField");
+      expect(page).toContain('label="Mostrar en la lista de eventos"');
+      expect(page).toContain("hint={UNLISTED_HINT}");
+      expect(page).toContain('<form method="post"');
+    }
+  );
+
+  it("the checkbox's whole label is a target at least 44px tall", async () => {
+    const field = await source("../components/admin/CheckboxField.astro");
+    expect(field).toContain('type="checkbox"');
+    expect(field).toMatch(/<label\s+for=\{id\}\s+class="flex min-h-11 /);
+    expect(field).toContain("size-7");
+    expect(field).toContain("aria-describedby={hintId}");
+  });
+
+  it("the admin list shows the unlisted mark", async () => {
+    const page = await source("../pages/admin/eventos/index.astro");
+    expect(page).toContain("{evento.unlistedLabel}");
+  });
+});

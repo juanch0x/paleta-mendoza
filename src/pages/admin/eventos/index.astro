@@ -73,6 +73,11 @@ const view = result.view;
                     label={evento.statusLabel}
                     class="mt-1"
                   />
+                  {evento.unlistedLabel && (
+                    <p class="text-foreground/75 mt-1 text-base">
+                      {evento.unlistedLabel}
+                    </p>
+                  )}
                 </div>
                 <Button
                   variant="secondary"

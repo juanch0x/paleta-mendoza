@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { CATEGORY_MESSAGES } from "../../domain/evento-categories";
+import { UNLISTED_LABEL } from "../../domain/evento-listing";
 import { EVENTO_SLUG_MESSAGES } from "../../domain/tournament-validation";
 import type { Club } from "../../data/repositories/types";
 import {
@@ -18,6 +19,7 @@ import {
   eventoCategoryScoringPage,
   eventoListPage,
   eventoPage,
+  LISTED_FIELD,
   moveEventoCategoryPage,
   NO_CATEGORIES,
   NO_EVENTOS_ASSIGNED,
@@ -26,6 +28,7 @@ import {
   newEventoPage,
   removeEventoCategoryPage,
   renameEventoCategoryPage,
+  UNLISTED_HINT,
   type EventoPageOptions,
 } from "./eventos";
 import type { Panel } from "./tournaments";
@@ -138,6 +141,27 @@ describe("eventoListPage", () => {
     });
   });
 
+  it("marks the unlisted eventos 'No aparece en la lista', and only those", async () => {
+    const { options } = setup([
+      eventoRecord("nucleo-gye", { status: "finished" }),
+      eventoRecord("cuadrangular", { status: "in_progress", listed: false }),
+    ]);
+
+    const result = await eventoListPage(
+      options({ request: get("/admin/eventos") })
+    );
+
+    const eventos =
+      result.kind === "render" && "eventos" in result.view
+        ? result.view.eventos
+        : [];
+    expect(eventos.map(e => [e.slug, e.unlistedLabel])).toEqual([
+      ["cuadrangular", UNLISTED_LABEL],
+      ["nucleo-gye", undefined],
+    ]);
+    expect(UNLISTED_LABEL).toBe("No aparece en la lista");
+  });
+
   it("says it could not load, with a 503, when the store fails", async () => {
     const { db, options } = setup();
     db.state.fails = true;
@@ -174,6 +198,65 @@ describe("newEventoPage", () => {
       name: "Núcleo GYE",
       clubId: "gye",
       status: "draft",
+    });
+  });
+
+  it("the box's hint says an unticked evento is seen only by its link", () => {
+    expect(UNLISTED_HINT).toBe(
+      "Si no lo marcás, el evento se ve solo con su link."
+    );
+  });
+
+  it("creating without ticking the box stores the evento unlisted", async () => {
+    const { db, options } = setup();
+
+    await newEventoPage(
+      options({
+        request: post("/admin/eventos/nuevo", {
+          name: "Cuadrangular",
+          slug: "",
+          clubId: "gye",
+        }),
+      })
+    );
+
+    expect(db.rows.get("cuadrangular")).toMatchObject({ listed: false });
+  });
+
+  it("creating with the box ticked stores the evento listed", async () => {
+    const { db, options } = setup();
+
+    await newEventoPage(
+      options({
+        request: post("/admin/eventos/nuevo", {
+          name: "Núcleo GYE 2027",
+          slug: "",
+          clubId: "gye",
+          [LISTED_FIELD.name]: LISTED_FIELD.value,
+        }),
+      })
+    );
+
+    expect(db.rows.get("nucleo-gye-2027")).toMatchObject({ listed: true });
+  });
+
+  it("keeps the box as it was when the form comes back with an error", async () => {
+    const { options } = setup();
+
+    const result = await newEventoPage(
+      options({
+        request: post("/admin/eventos/nuevo", {
+          name: "",
+          slug: "",
+          clubId: "gye",
+          [LISTED_FIELD.name]: LISTED_FIELD.value,
+        }),
+      })
+    );
+
+    expect(result).toMatchObject({
+      status: 422,
+      view: { values: { listed: true } },
     });
   });
 
@@ -232,7 +315,7 @@ describe("newEventoPage", () => {
     expect(result).toMatchObject({
       status: 200,
       view: {
-        values: { name: "", slug: "", clubId: "" },
+        values: { name: "", slug: "", clubId: "", listed: false },
         clubs: [
           { value: "gye", label: "GYE" },
           { value: "regatas", label: "Regatas" },
@@ -341,6 +424,11 @@ describe("eventoPage", () => {
       ],
       ["Club", "GYE", { kind: "link", href: "/admin/eventos/nucleo/editar" }],
       ["Dirección", "/eventos/nucleo/", { kind: "none" }],
+      [
+        "Lista de eventos",
+        "Aparece en la lista",
+        { kind: "link", href: "/admin/eventos/nucleo/editar" },
+      ],
     ]);
     expect(screen.screen).toMatchObject({
       draft: true,
@@ -357,6 +445,7 @@ describe("eventoPage", () => {
       "Nombre",
       "Club",
       "Dirección",
+      "Lista de eventos",
     ]);
     expect(screen.categories).toEqual([]);
     expect(screen.categoriesEmpty).toBe(NO_CATEGORIES);
@@ -444,6 +533,47 @@ describe("editEventoDetailsPage", () => {
     expect(db.rows.get("nucleo")).toMatchObject({
       name: "Núcleo 2027",
       clubId: "regatas",
+    });
+  });
+
+  it("shows the box as stored, and editing toggles the listing", async () => {
+    const { db, options } = setup([eventoRecord("nucleo", { listed: false })]);
+    const form = await editEventoDetailsPage(
+      options({ request: get("/admin/eventos/nucleo/editar"), slug: "nucleo" })
+    );
+    expect(form).toMatchObject({
+      status: 200,
+      view: { values: { listed: false } },
+    });
+
+    const save = (fields: Record<string, string>) =>
+      editEventoDetailsPage(
+        options({
+          request: post("/admin/eventos/nucleo/editar", {
+            name: "Núcleo",
+            clubId: "gye",
+            ...fields,
+          }),
+          slug: "nucleo",
+        })
+      );
+
+    await save({ [LISTED_FIELD.name]: LISTED_FIELD.value });
+    expect(db.rows.get("nucleo")).toMatchObject({ listed: true });
+    await save({});
+    expect(db.rows.get("nucleo")).toMatchObject({ listed: false });
+  });
+
+  it("an unlisted evento's screen says so in its Lista de eventos row", async () => {
+    const { options } = setup([eventoRecord("nucleo", { listed: false })]);
+
+    const screen = await screenOf(options, "nucleo");
+
+    expect(
+      screen.rows.find(row => row.label === "Lista de eventos")
+    ).toMatchObject({
+      value: "No aparece en la lista",
+      detail: "Se ve solo con su link.",
     });
   });
 

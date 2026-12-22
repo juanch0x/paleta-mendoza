@@ -9,6 +9,7 @@ import {
   type CategoryFieldError,
   type MoveDirection,
 } from "../../domain/evento-categories";
+import { UNLISTED_LABEL } from "../../domain/evento-listing";
 import {
   sortForAdmin,
   TOURNAMENT_STATUS_LABELS,
@@ -223,7 +224,11 @@ const LOAD_FAILURE = {
 
 // ---------------------------------------------------------------- list
 
-export type EventoListItem = TournamentListEntry & { statusLabel: string };
+export type EventoListItem = TournamentListEntry & {
+  statusLabel: string;
+  /** "No aparece en la lista" on an unlisted evento (issue 44), the admin's. */
+  unlistedLabel?: string;
+};
 
 export type EventoListView =
   | {
@@ -250,7 +255,9 @@ export async function eventoListPage(
   const { panel } = options;
   if (!panel || !eventosAllowed(panel)) return FORBIDDEN;
   const isAdmin = panel.role === "admin";
-  let list: TournamentListEntry[];
+  // The admin's list says which eventos are listed (issue 44); an
+  // operator's assigned list does not.
+  let list: (TournamentListEntry & { listed?: boolean })[];
   try {
     list = isAdmin
       ? await options.eventos.list()
@@ -263,9 +270,10 @@ export async function eventoListPage(
     kind: "render",
     status: 200,
     view: {
-      eventos: sortForAdmin(list).map(evento => ({
+      eventos: sortForAdmin(list).map(({ listed, ...evento }) => ({
         ...evento,
         statusLabel: TOURNAMENT_STATUS_LABELS[evento.status],
+        ...(listed === false && { unlistedLabel: UNLISTED_LABEL }),
       })),
       canCreate: eventoPermission(panel, { type: "create-tournament" }).allowed,
       empty: isAdmin ? NO_EVENTOS_YET : NO_EVENTOS_ASSIGNED,
@@ -275,7 +283,27 @@ export async function eventoListPage(
 
 // ---------------------------------------------------------------- create
 
-export type NewEventoValues = { name: string; slug: string; clubId: string };
+export type NewEventoValues = {
+  name: string;
+  slug: string;
+  clubId: string;
+  /** "Mostrar en la lista de eventos" (issue 44): unticked on a new one. */
+  listed: boolean;
+};
+
+/** The form field of "Mostrar en la lista de eventos", and its ticked value. */
+export const LISTED_FIELD = { name: "listed", value: "1" } as const;
+
+/** The "Lista de eventos" row of a listed evento (issue 44). */
+export const LISTED_LABEL = "Aparece en la lista";
+
+/** The hint of the "Mostrar en la lista de eventos" checkbox. */
+export const UNLISTED_HINT =
+  "Si no lo marcás, el evento se ve solo con su link.";
+
+/** Whether the submitted form ticked "Mostrar en la lista de eventos". */
+const listedIn = (field: (name: string) => string) =>
+  field(LISTED_FIELD.name) === LISTED_FIELD.value;
 
 export type NewEventoView = {
   values: NewEventoValues;
@@ -285,7 +313,12 @@ export type NewEventoView = {
   failure?: "save" | "load";
 };
 
-const EMPTY_EVENTO: NewEventoValues = { name: "", slug: "", clubId: "" };
+const EMPTY_EVENTO: NewEventoValues = {
+  name: "",
+  slug: "",
+  clubId: "",
+  listed: false,
+};
 
 /**
  * The new-evento form; on POST, validates and creates a draft with the
@@ -321,6 +354,7 @@ export async function newEventoPage(
     name: field("name"),
     slug: field("slug"),
     clubId: field("clubId"),
+    listed: listedIn(field),
   };
   const render = (
     status: number,
@@ -347,7 +381,10 @@ export async function newEventoPage(
 
   let outcome: "created" | "duplicate";
   try {
-    outcome = await options.eventos.create(validation.value);
+    outcome = await options.eventos.create({
+      ...validation.value,
+      listed: values.listed,
+    });
   } catch (error) {
     failed(options, "create", error);
     return render(503, [], "save");
@@ -594,6 +631,15 @@ export async function eventoPage(
               detail: "Va en los códigos QR: no cambia.",
               editName: "dirección",
             },
+            {
+              label: "Lista de eventos",
+              value: evento.listed ? LISTED_LABEL : UNLISTED_LABEL,
+              detail: evento.listed
+                ? "Se ve en la página de eventos."
+                : "Se ve solo con su link.",
+              editName: "lista de eventos",
+              edit: { action: DETAILS, href: detailsHref },
+            },
           ]),
       ...(settings && {
         operators: operatorsRow(panel, { ...evento, kind: "evento" }),
@@ -685,9 +731,16 @@ async function startEventoEdit(
   return { evento };
 }
 
-export type EventoDetailsValues = { name: string; clubId: string };
+export type EventoDetailsValues = {
+  name: string;
+  clubId: string;
+  listed: boolean;
+};
 
-/** The name and club of an evento; on POST, validates and saves them. */
+/**
+ * The name, club and listing (issue 44) of an evento; on POST, validates
+ * and saves them. An unticked checkbox sends nothing: unlisted.
+ */
 export async function editEventoDetailsPage(
   options: EventoPageOptions
 ): Promise<PageResult<EventoEditView<EventoDetailsValues>>> {
@@ -712,7 +765,11 @@ export async function editEventoDetailsPage(
       status: 200,
       view: {
         evento,
-        values: { name: evento.name, clubId: evento.clubId },
+        values: {
+          name: evento.name,
+          clubId: evento.clubId,
+          listed: evento.listed,
+        },
         errors: [],
         clubs: clubOptions(clubs),
       },
@@ -720,7 +777,11 @@ export async function editEventoDetailsPage(
   }
 
   const field = await readForm(options.request);
-  const values = { name: field("name"), clubId: field("clubId") };
+  const values = {
+    name: field("name"),
+    clubId: field("clubId"),
+    listed: listedIn(field),
+  };
   const render = (
     status: number,
     errors: TournamentFieldError[],
@@ -742,6 +803,7 @@ export async function editEventoDetailsPage(
     outcome = await options.eventos.updateDetails({
       slug: evento.slug,
       ...validation.value,
+      listed: values.listed,
     });
   } catch (error) {
     failed(options, "details", error);

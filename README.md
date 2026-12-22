@@ -38,7 +38,10 @@ Nothing needs a redeploy: public pages read D1 on each request.
   header live dot while in progress. Only one can be in progress at a time.
 - **Evento** (unofficial tournament): `/admin/eventos`. Its own categories,
   each with its own scoring; does not count for stats and never lights the
-  live dot. Several can be in progress at once.
+  live dot. Several can be in progress at once. "Mostrar en la lista de
+  eventos" (on its create and edit forms, unticked by default) decides
+  whether `/eventos` and the evento sitemap list it; unlisted (a
+  cuadrangular), it is public by its link only and marked `noindex`.
 
 Steps, the same for both:
 
