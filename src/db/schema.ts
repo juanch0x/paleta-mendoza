@@ -465,6 +465,11 @@ export const tournamentOperators = sqliteTable(
  * each evento category has its own. There is no single-in-progress index:
  * several eventos can be `in_progress` at once, and alongside a federation
  * tournament in progress.
+ *
+ * `listed` (issue 44): 1 when `/eventos` and the evento sitemap show it, 0
+ * when it is public by link only (a cuadrangular). The admin sets it on
+ * every create, unticked by default; the column default of 1 only covers
+ * the rows that existed before the column (and code that predates it).
  */
 export const unofficialTournaments = sqliteTable(
   "unofficial_tournaments",
@@ -481,6 +486,7 @@ export const unofficialTournaments = sqliteTable(
     delayMinutes: integer("delay_minutes"),
     notice: text("notice"),
     noticeUpdatedAt: text("notice_updated_at"),
+    listed: integer("listed").notNull().default(1),
   },
   table => [
     check(
@@ -491,6 +497,7 @@ export const unofficialTournaments = sqliteTable(
       "unofficial_tournaments_delay_minutes",
       sql`${table.delayMinutes} IS NULL OR (typeof(${table.delayMinutes}) = 'integer' AND ${table.delayMinutes} >= 0)`
     ),
+    check("unofficial_tournaments_listed", sql`${table.listed} IN (0, 1)`),
     index("unofficial_tournaments_club_id_idx").on(table.clubId),
   ]
 );
