@@ -15,15 +15,15 @@
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Migration adds `listed` with the CHECK; existing rows become listed; applies cleanly to local D1
-- [ ] Creating an evento without ticking the box stores it unlisted; ticking it stores it listed; editing toggles it
-- [ ] `/eventos` and `sitemap-eventos.xml` leave out unlisted eventos and drafts, and keep listed ones in the same order as today
-- [ ] An unlisted evento's page, agenda and JSON answer 200 by link; its pages carry `noindex`; listed eventos carry no `noindex`
-- [ ] An unlisted evento in progress does not show in the header live dot or any other public list
-- [ ] Checkbox labeled, at least 44px target, usable on a phone
-- [ ] Migration applied to preview and production D1 with a backup and bookmark recorded here; the Worker checked after the merge
+- [x] Migration adds `listed` with the CHECK; existing rows become listed; applies cleanly to local D1
+- [x] Creating an evento without ticking the box stores it unlisted; ticking it stores it listed; editing toggles it
+- [x] `/eventos` and `sitemap-eventos.xml` leave out unlisted eventos and drafts, and keep listed ones in the same order as today
+- [x] An unlisted evento's page, agenda and JSON answer 200 by link; its pages carry `noindex`; listed eventos carry no `noindex`
+- [x] An unlisted evento in progress does not show in the header live dot or any other public list
+- [x] Checkbox labeled, at least 44px target, usable on a phone
+- [x] Migration applied to preview and production D1 with a backup and bookmark recorded here; the Worker checked after the merge
 
 **Out of scope:**
 
@@ -40,3 +40,6 @@
 - **PRs** target `feat/d1`; the body starts with "## Why this way" then "## Scenarios covered". Vitest runs with `--exclude '.claude/**'`.
 
 ## Comments
+- 2026-12-22 (resolved, PR #79, merge bebd61a): `unofficial_tournaments.listed` (migration 0012, hand-written `ADD COLUMN ... DEFAULT 1 NOT NULL` with a named CHECK; drizzle-kit wanted a table rebuild). The listing rule is `isListedEvento` / `eventoRobots` in `src/domain/evento-listing.ts`; `/eventos` and `sitemap-eventos.xml` read only listed eventos; unlisted pages get `noindex` meta and the JSON `X-Robots-Tag: noindex`. Admin: checkbox on create and edit (unticked on create) and `/admin/eventos/<slug>/lista` (`edit-evento-listing`, admin only, any status). The header live dot reads federation tournaments only, so no evento lights it.
+  - Migration applied before the merge. Preview: export `.wrangler/backups/backup-paleta-mendoza-preview-20261222-1826.sql`, bookmark `00000077-00000000-00005149-5e2220a7cb0af32a6c040413927c32be`. Production: export `.wrangler/backups/backup-paleta-mendoza-20261222-1826.sql`, bookmark `0000001d-00000000-00005149-157295ee92953028e47537b6969dbb91`; `nucleo-gye-2026` is `listed = 1`.
+  - Worker after the merge (Workers build for bebd61a passed): `/eventos/` lists the Núcleo; its page has no robots meta and its JSON no `X-Robots-Tag`; the sitemap lists `/eventos/` and the Núcleo. An unlisted evento was checked on `astro dev` against local D1, not on production (it needs an evento created through the admin).
