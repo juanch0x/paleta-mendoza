@@ -273,6 +273,7 @@ Resolved (owner, 2026-12-18): in an evento a player may be in several pairs of t
 41. [41 Remove `/torneo` and its pages](issues/41-remove-torneo-pages.md)
 42. [42 Remove the Sheets code](issues/42-remove-sheets-code.md)
 43. [43 Docs and the fixture skill describe D1](issues/43-docs-without-sheets.md)
+44. [44 Unlisted eventos](issues/44-unlisted-eventos.md) (added 2026-12-22, before cutover)
 
 Order: 40 → 41 → 42 → 43. No migration and no production D1 step. Cutover (`feat/d1` into `main`, the domain move) comes after 43, on a day with no tournament.
 
@@ -284,6 +285,10 @@ Owner, 2026-12-21:
 - **`/torneo/diagnostico` is removed whole.** The sheet checks (`diagnoseTournamentSheets`) are enforced by the D1 constraints and the admin validation. The likely-promotions check (three consecutive titles in a category with no promotion) is dropped; it may come back later as its own feature. The missing category or position check is replaced by filters on the admin player list (issue 40), with a "Sin cargar" option.
 - A player's position carries forward from the latest year with one (`positionIn`), and a category holds until the next change, so nothing is lost at the start of a year: only a player with no category or no position at all is "Sin cargar".
 - Old `/torneo` links redirect to `/torneos/`.
+
+Owner, 2026-12-22:
+
+- **Eventos can be unlisted.** Eventos will also be used for small things such as a cuadrangular. Each evento has a "Mostrar en la lista de eventos" setting; new eventos start unlisted. An unlisted evento is public by link, left out of `/eventos` and the sitemap, and marked `noindex`. The Núcleo GYE stays listed.
 
 ## Out of scope for phase 6
 
