@@ -44,8 +44,7 @@ const TARGETS = {
   preview: { config: "wrangler.preview-db.jsonc", origin: undefined },
   production: {
     config: "wrangler.jsonc",
-    // Until cutover moves the custom domain to the Worker.
-    origin: "https://paleta-mendoza.thejuasz.workers.dev",
+    origin: "https://paletamendoza.com.ar",
   },
 } as const;
 type Target = keyof typeof TARGETS;

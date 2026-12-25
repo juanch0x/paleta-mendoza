@@ -148,30 +148,16 @@ depends on the Cloudflare plan: 7 days on Workers Free, 30 on Workers Paid.
 
 ## Publish changes
 
-Cloudflare Pages is connected to the `main` branch. A push to `main` builds and
-deploys the site automatically.
+The site is a Cloudflare Worker with static assets, built by Workers Builds. A
+push to `main` builds and deploys it to `https://paletamendoza.com.ar`; every
+other branch gets a Preview URL. The build writes static output to
+`dist/client` and the Worker to `dist/server`.
 
-Cloudflare Pages configuration:
-
-| Setting                | Value        |
-| ---------------------- | ------------ |
-| Production branch      | `main`       |
-| Build command          | `pnpm build` |
-| Build output directory | `dist`       |
-
-This is a static **Pages** project, not a Cloudflare Worker. Do not configure a
-`wrangler deploy` command.
-
-The `feat/d1` branch moves the site to a Cloudflare Worker with static assets
-(see `.scratch/d1-migration/spec.md`). There the build writes static output to
-`dist/client` and the Worker to `dist/server`. The Pages settings above apply
-until cutover.
-
-Worker Builds settings that the code depends on:
+Workers Builds settings that the code depends on:
 
 | Setting                          | Value                  |
 | -------------------------------- | ---------------------- |
-| Production branch                | `feat/d1`              |
+| Production branch                | `main`                 |
 | Deploy command                   | `npx wrangler deploy`  |
 | Non-production (Preview) command | `npx wrangler preview` |
 
@@ -180,9 +166,36 @@ block in `wrangler.jsonc`, which binds `DB` to the `paleta-mendoza-preview`
 database. `npx wrangler versions upload` ignores that block and would bind the
 top-level production `DB` to every branch build.
 
+### Cutover from Cloudflare Pages
+
+These steps replace the old Pages site with the Worker. Do them on a day with
+no tournament, since moving the domain can cause a brief interruption. Delete
+this section and `scripts/check-cutover.ts` afterwards.
+
+1. Save the URLs of the current site:
+   `npx tsx scripts/check-cutover.ts capture https://paletamendoza.com.ar`.
+2. Check the Worker:
+   `npx tsx scripts/check-cutover.ts check https://paleta-mendoza.thejuasz.workers.dev`.
+3. Back up `paleta-mendoza` and write down the bookmark (see "D1 databases and
+   migrations").
+4. Disconnect the Pages project from the repo, so that merging to `main` does
+   not start a Pages build.
+5. Set the Worker's production branch to `main`, then merge `feat/d1` into
+   `main`. In this order the merge is a production build, not a Preview. Check
+   that the deployed version is the merge commit before going on.
+6. Move `paletamendoza.com.ar` from the Pages project to the Worker.
+7. Run the check again on `https://paletamendoza.com.ar`, sign in at
+   `/ingresar` and save a change. If something is broken, move the domain back
+   to the Pages project, which still serves its last deployment.
+8. Redirect `paleta-mendoza.pages.dev` to the new domain.
+
+Until step 6, `pnpm auth:admin -- --target production` needs
+`--origin https://paleta-mendoza.thejuasz.workers.dev`, because its default is
+the public domain.
+
 ### Admin login (Better Auth)
 
-On the `feat/d1` Worker, `/admin/*` and `/api/admin/*` render on demand
+On the Worker, `/admin/*` and `/api/admin/*` render on demand
 behind a Better Auth login with email and password
 (`docs/adr/0001-replace-sheets-with-d1.md`, "Auth"). The admin signs in at
 `/ingresar` and signs out with the "Cerrar sesión" button on every admin
@@ -290,8 +303,8 @@ code as the Worker (`createAuth`, the PBKDF2 hasher, Better Auth's API):
 `remote: true` under the gitignored `.wrangler/tmp/`) and ask you to type the
 target name first. `--origin` is required for `preview`, because every
 Preview shares the preview database; it defaults to `http://localhost:4321`
-for `local` and the `workers.dev` URL for `production`. It needs no secret:
-it never signs a session cookie.
+for `local` and `https://paletamendoza.com.ar` for `production`. It needs no
+secret: it never signs a session cookie.
 
 **Local development** reads secrets from `.dev.vars` (gitignored): put
 `BETTER_AUTH_SECRET=<32+ random characters>` there, run

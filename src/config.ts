@@ -1,5 +1,5 @@
 export const SITE = {
-  website: "https://paleta-mendoza.pages.dev/",
+  website: "https://paletamendoza.com.ar/",
   author: "Paleta Mendoza",
   profile: "",
   desc: "Torneos y novedades de pelota paleta en Mendoza.",
