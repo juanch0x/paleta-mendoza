@@ -103,8 +103,11 @@ async function check() {
     if (!response.headers.get("content-type")?.includes("text/html")) return;
     const html = await response.text();
     const canonical = html.match(/<link rel="canonical" href="([^"]+)"/)?.[1];
-    if (!canonical) failures.push(`${path}: no canonical URL`);
-    else if (new URL(canonical).origin !== publicOrigin)
+    if (!canonical) {
+      // The tanteador is a standalone page without one.
+      if (!UNLISTED_PATHS.includes(path))
+        failures.push(`${path}: no canonical URL`);
+    } else if (new URL(canonical).origin !== publicOrigin)
       failures.push(`${path}: canonical ${canonical}`);
   }
 
