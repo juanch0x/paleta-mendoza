@@ -7,54 +7,16 @@ import IconArrowRight from "@/assets/icons/IconArrowRight.svg";
 import { getCollection } from "astro:content";
 import getSortedPosts from "@/utils/getSortedPosts";
 import { getPath } from "@/utils/getPath";
-import { activeTournamentConfig } from "@/data/active-tournament-config";
-import { hasActiveTournament } from "@/data/tournament-availability";
 
 const latestPosts = getSortedPosts(
   await getCollection("blog", ({ data }) => !data.draft)
 ).slice(0, 3);
-
-const tournamentIsActive = hasActiveTournament();
 ---
 
 <Layout>
   <Header />
   <main id="main-content">
-    {
-      tournamentIsActive && (
-        <section class="pt-8 pb-6 sm:pt-12 sm:pb-8">
-          <div class="border-skin-line border-l-accent bg-skin-fill relative overflow-hidden rounded-xl border border-l-4 p-5 sm:flex sm:items-center sm:justify-between sm:gap-8 sm:p-6">
-            <img
-              src={activeTournamentConfig.clubLogo}
-              alt=""
-              aria-hidden="true"
-              class="pointer-events-none absolute -right-8 -bottom-10 size-48 object-contain opacity-10 sm:-right-4 sm:-bottom-14 sm:size-56"
-            />
-            <div class="relative">
-              <p class="text-accent text-sm font-semibold tracking-[0.2em] uppercase">
-                Torneo activo
-              </p>
-              <h1 class="mt-2 max-w-2xl text-xl leading-tight font-bold sm:text-2xl">
-                {activeTournamentConfig.name}
-              </h1>
-              <p class="text-skin-base/80 mt-3 max-w-xl leading-7">
-                {activeTournamentConfig.description}
-              </p>
-            </div>
-            <LinkButton href="/torneo/" class="relative mt-5 shrink-0 sm:mt-0">
-              Ver torneo <IconArrowRight class="inline-block" />
-            </LinkButton>
-          </div>
-        </section>
-      )
-    }
-
-    <section
-      class:list={{
-        "pt-10": !tournamentIsActive,
-        "py-8": tournamentIsActive,
-      }}
-    >
+    <section class="pt-10">
       <div class="flex items-end justify-between gap-4">
         <div>
           <p

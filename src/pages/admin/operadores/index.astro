@@ -1,0 +1,161 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import { refuseAdminRequest } from "@/server/access/responses";
+import { operatorAccountsFor } from "@/server/admin/database";
+import {
+  LIST_ACTIONS,
+  NEW_OPERATOR_PATH,
+  newLinkPath,
+  OPERATOR_FAILURES,
+  OPERATORS_PATH,
+  operatorListPage,
+} from "@/server/admin/operators";
+
+// Rendered on demand behind src/middleware.ts (admin session and role, and
+// the same-origin rule for POST). GET lists the operators; POST deactivates
+// or reactivates one (the buttons on each row), then redirects back here.
+// There is no delete.
+export const prerender = false;
+
+if (!Astro.locals.admin) {
+  // Unreachable while the middleware guards /admin; never render without it.
+  return new Response("Forbidden", { status: 403 });
+}
+
+const accounts = await operatorAccountsFor(Astro.request);
+if (!accounts) return refuseAdminRequest({ status: "misconfigured" }, false);
+
+const result = await operatorListPage({ request: Astro.request, accounts });
+if (result.kind === "redirect") return Astro.redirect(result.location, 303);
+if (result.kind === "not-found") {
+  return new Response("No encontramos ese operador", {
+    status: 404,
+    headers: { "Content-Type": "text/plain; charset=utf-8" },
+  });
+}
+Astro.response.status = result.status;
+const view = result.view;
+const nameOf = (id: string | undefined) =>
+  "operators" in view
+    ? view.operators.find(operator => operator.id === id)?.name
+    : undefined;
+---
+
+<AdminLayout title="Operadores" backHref="/admin" backLabel="Administración">
+  {
+    !("operators" in view) ? (
+      <Alert
+        tone="danger"
+        id="load-failure"
+        title="No se pudo cargar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{OPERATOR_FAILURES.load}</p>
+        <Button href={OPERATORS_PATH} class="mt-3">
+          Volver a intentar
+        </Button>
+      </Alert>
+    ) : (
+      <>
+        {view.failure === "action" && (
+          <Alert
+            tone="danger"
+            id="action-failure"
+            title="No se hizo el cambio"
+            autofocus
+            class="mt-6"
+          >
+            <p>{OPERATOR_FAILURES.action}</p>
+          </Alert>
+        )}
+        {view.deactivatedId && (
+          <Alert
+            tone="success"
+            title={`Se desactivó a ${nameOf(view.deactivatedId)}`}
+            class="mt-6"
+          >
+            <p>Ya no puede ingresar. Podés reactivarlo cuando quieras.</p>
+          </Alert>
+        )}
+        {view.reactivatedId && (
+          <Alert
+            tone="success"
+            title={`Se reactivó a ${nameOf(view.reactivatedId)}`}
+            class="mt-6"
+          >
+            <p>
+              Puede volver a ingresar con su contraseña de antes. Si no la
+              recuerda, generale un enlace nuevo.
+            </p>
+          </Alert>
+        )}
+
+        <p class="mt-6">
+          Los operadores cargan los resultados de los torneos de su club. Cada
+          uno ingresa con su correo y una contraseña que elige con el enlace que
+          le mandás.
+        </p>
+
+        <Button href={NEW_OPERATOR_PATH} class="mt-6 w-full sm:w-auto">
+          <span aria-hidden="true">+</span> Agregar un operador
+        </Button>
+
+        {view.operators.length === 0 ? (
+          <p class="mt-6">Todavía no hay operadores.</p>
+        ) : (
+          <ul class="mt-6 space-y-3" aria-label="Operadores">
+            {view.operators.map(operator => (
+              <li class="border-border flex flex-col gap-4 rounded-lg border-2 p-4">
+                <div class="min-w-0">
+                  <p class="text-xl font-semibold break-words">
+                    {operator.name}
+                  </p>
+                  <p class="text-base break-words">{operator.email}</p>
+                  <p
+                    class:list={[
+                      "mt-1 text-base font-semibold",
+                      operator.active ? "text-success" : "text-danger",
+                    ]}
+                  >
+                    {operator.active ? "Activo" : "Desactivado"}
+                  </p>
+                </div>
+                <div class="flex flex-col gap-3 sm:flex-row">
+                  {operator.active && (
+                    <Button
+                      variant="secondary"
+                      href={newLinkPath(operator.id)}
+                      class="w-full sm:w-auto"
+                    >
+                      Generar enlace nuevo
+                      <span class="sr-only"> para {operator.name}</span>
+                    </Button>
+                  )}
+                  <form method="post" data-astro-reload>
+                    <input type="hidden" name="id" value={operator.id} />
+                    <Button
+                      variant="secondary"
+                      name="accion"
+                      value={
+                        operator.active
+                          ? LIST_ACTIONS.deactivate
+                          : LIST_ACTIONS.reactivate
+                      }
+                      class="w-full sm:w-auto"
+                    >
+                      {operator.active ? "Desactivar" : "Reactivar"}
+                      <span class="sr-only"> a {operator.name}</span>
+                    </Button>
+                  </form>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </>
+    )
+  }
+</AdminLayout>

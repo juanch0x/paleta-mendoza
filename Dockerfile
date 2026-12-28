@@ -13,5 +13,6 @@ RUN pnpm run build
 
 # Runtime stage for serving the application
 FROM nginx:mainline-alpine-slim AS runtime
-COPY --from=base /app/dist /usr/share/nginx/html
+# Static pages and assets only; on-demand routes such as /api/* need the Worker.
+COPY --from=base /app/dist/client /usr/share/nginx/html
 EXPOSE 80

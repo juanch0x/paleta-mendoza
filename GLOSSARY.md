@@ -53,7 +53,7 @@ _Code_: zone
 _Avoid_: grupo (for the zone itself)
 
 **Fase**:
-The stage a partido belongs to: grupo, repechaje, semifinal or final.
+The stage a partido belongs to: grupo, repechaje, cuartos de final, semifinal or final.
 _Code_: stage
 
 **Repechaje**:

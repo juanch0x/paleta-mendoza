@@ -2,9 +2,21 @@
 import Footer from "@/components/Footer.astro";
 import Header from "@/components/Header.astro";
 import Layout from "@/layouts/Layout.astro";
-import { jsonPlayerRepository } from "@/data/repositories/json";
+import { setPublicCache } from "@/server/public/cache";
+import { isUnavailable, listPublicPlayers } from "@/server/public/pages";
+import { failedPage } from "@/server/public/responses";
+import { publicSources } from "@/server/public/sources";
+import { trailingSlashRedirect } from "@/server/public/urls";
 
-const players = await jsonPlayerRepository.list();
+// Rendered on demand from D1, so an admin edit shows without a deploy.
+export const prerender = false;
+
+const slashed = trailingSlashRedirect(Astro.url);
+if (slashed) return Astro.redirect(slashed, 301);
+
+const players = await listPublicPlayers(await publicSources());
+if (isUnavailable(players)) return failedPage();
+setPublicCache(Astro.response.headers);
 ---
 
 <Layout
@@ -40,7 +52,7 @@ const players = await jsonPlayerRepository.list();
           players.map(player => (
             <li data-player-id={player.id} data-name={player.nombreOficial}>
               <a
-                href={`/jugadores/${player.id}`}
+                href={`/jugadores/${player.id}/`}
                 class="border-border hover:border-accent focus-visible:border-accent flex min-h-14 items-center justify-between gap-3 rounded-xl border px-5 py-4 text-lg font-semibold"
               >
                 <span>{player.nombreOficial}</span>

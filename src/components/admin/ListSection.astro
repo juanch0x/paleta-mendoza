@@ -1,0 +1,31 @@
+---
+// One section of an admin screen: an `h2` and a list card under it. Every
+// section of the tournament and operators screens has this one shape, at
+// the page's one width. The card's border is neutral: the accent color is
+// kept for what can be tapped. Fill it with `<li>` rows; `after` takes
+// anything that goes under the card, such as a form, or instead of it
+// (`list={false}`), such as an empty state.
+
+export interface Props {
+  /** Unique on the page; the heading's id is `<id>-title`. */
+  id: string;
+  title: string;
+  /** Draw the list card; off when the section holds only `after`. */
+  list?: boolean;
+  class?: string;
+}
+
+const { id, title, list = true, class: className } = Astro.props;
+---
+
+<section aria-labelledby={`${id}-title`} class:list={["mt-8", className]}>
+  <h2 id={`${id}-title`} class="text-2xl font-semibold">{title}</h2>
+  {
+    list && (
+      <ul class="border-foreground/25 divide-foreground/25 mt-3 divide-y-2 rounded-lg border-2">
+        <slot />
+      </ul>
+    )
+  }
+  <slot name="after" />
+</section>

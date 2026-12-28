@@ -1,0 +1,45 @@
+---
+import Button from "@/components/admin/Button.astro";
+import type { LifecycleButton } from "@/server/admin/tournament-lifecycle";
+
+// The inside of the tournament's bottom bar (`LifecycleBar`): the step
+// forward as the screen's only filled button, and one line under it, the
+// consequence or, when it cannot happen now, the reason (tied to the
+// disabled button by `aria-describedby`). A disabled action is a
+// `type="button"` outside any form with `aria-disabled`: it stays in the
+// tab order and reads its reason, and activating it does nothing (no
+// JavaScript). `ghost` draws an invisible,
+// inert copy with no ids, which only takes the bar's height in the page.
+
+export interface Props {
+  action: LifecycleButton;
+  ghost?: boolean;
+}
+
+const { action, ghost = false } = Astro.props;
+const reasonId = ghost ? undefined : `accion-${action.transition}-razon`;
+---
+
+<div
+  class="mx-auto w-full max-w-3xl px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
+>
+  {
+    action.state.state === "enabled" ? (
+      <Button href={action.href} class="w-full">
+        {action.label}
+      </Button>
+    ) : (
+      <button
+        type="button"
+        aria-disabled="true"
+        aria-describedby={reasonId}
+        class="border-foreground/25 text-foreground/50 flex min-h-12 w-full cursor-not-allowed items-center justify-center rounded-lg border-2 px-6 py-2 text-lg font-semibold"
+      >
+        {action.label}
+      </button>
+    )
+  }
+  <p id={reasonId} class="text-foreground/75 mt-2 text-center text-base">
+    {action.state.state === "disabled" ? action.state.reason : action.hint}
+  </p>
+</div>

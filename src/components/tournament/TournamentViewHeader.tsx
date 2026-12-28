@@ -1,4 +1,3 @@
-import { activeTournamentConfig } from "@/data/active-tournament-config";
 import type { ClubId } from "@/data/clubs";
 import TournamentIdentity from "./TournamentIdentity";
 
@@ -15,25 +14,11 @@ export type TournamentViewIdentity = {
 
 type Props = {
   activeView: "general" | "agenda";
-  /** Defaults to the federation tournament. */
-  identity?: TournamentViewIdentity;
+  /** The evento shown: its name, host club and view links. */
+  identity: TournamentViewIdentity;
 };
 
-const federationIdentity: TournamentViewIdentity = {
-  eyebrow: "Torneo activo",
-  name: activeTournamentConfig.edition,
-  hostClubName: activeTournamentConfig.hostClubName,
-  clubId: activeTournamentConfig.clubId,
-  generalHref: "/torneo/",
-  agendaHref: "/torneo/agenda/",
-  disclaimer:
-    "Información orientativa. Para horarios, cambios y resultados oficiales, consultá los canales de la Federación de Paleta de Mendoza.",
-};
-
-export default function TournamentViewHeader({
-  activeView,
-  identity = federationIdentity,
-}: Props) {
+export default function TournamentViewHeader({ activeView, identity }: Props) {
   return (
     <header className="mt-8">
       <TournamentIdentity

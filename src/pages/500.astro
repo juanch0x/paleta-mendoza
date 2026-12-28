@@ -1,0 +1,39 @@
+---
+import Layout from "@/layouts/Layout.astro";
+import Header from "@/components/Header.astro";
+import Footer from "@/components/Footer.astro";
+import LinkButton from "@/components/LinkButton.astro";
+import { SITE } from "@/config";
+import { setNoStore } from "@/server/public/cache";
+
+// Astro renders this page when an on-demand page fails, such as a public
+// player page whose D1 read failed. Rendered on demand so it is never cached;
+// it shows no error detail.
+export const prerender = false;
+
+setNoStore(Astro.response.headers);
+---
+
+<Layout title={`Error | ${SITE.title}`}>
+  <Header />
+
+  <main
+    id="main-content"
+    class="mx-auto flex max-w-3xl flex-1 items-center justify-center"
+  >
+    <div class="mb-14 flex flex-col items-center justify-center text-center">
+      <h1 class="text-3xl font-bold sm:text-4xl">
+        No pudimos cargar esta página
+      </h1>
+      <p class="mt-4 text-xl sm:text-2xl">Probá de nuevo en unos minutos.</p>
+      <LinkButton
+        href="/"
+        class="my-6 text-lg underline decoration-dashed underline-offset-8"
+      >
+        Volver al inicio
+      </LinkButton>
+    </div>
+  </main>
+
+  <Footer />
+</Layout>

@@ -1,0 +1,46 @@
+---
+// A labeled checkbox with an optional hint, wired together for screen
+// readers. The whole label is the touch target (at least 44px tall), and the
+// box is large, for people who find small controls hard on a phone. An
+// unticked box sends nothing, so the server reads its absence as "no".
+
+export interface Props {
+  name: string;
+  label: string;
+  /** What a ticked box sends. */
+  value: string;
+  checked?: boolean;
+  hint?: string;
+  /** The input's id; `field-<name>` by default. */
+  id?: string;
+}
+
+const { name, label, value, checked = false, hint } = Astro.props;
+const id = Astro.props.id ?? `field-${name}`;
+const hintId = hint ? `${id}-hint` : undefined;
+---
+
+<div class="mt-6">
+  <label
+    for={id}
+    class="flex min-h-11 cursor-pointer items-start gap-3 text-lg font-semibold"
+  >
+    <input
+      id={id}
+      type="checkbox"
+      name={name}
+      value={value}
+      checked={checked}
+      aria-describedby={hintId}
+      class="accent-accent mt-0.5 size-7 shrink-0"
+    />
+    <span>{label}</span>
+  </label>
+  {
+    hint && (
+      <p id={hintId} class="text-foreground/75 mt-1 pl-10 text-base">
+        {hint}
+      </p>
+    )
+  }
+</div>

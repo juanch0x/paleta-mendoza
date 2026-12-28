@@ -13,7 +13,7 @@ jobs:
   build:
     name: Code standards & build
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 10
 
     steps:
       - name: "☁️ Checkout repository"
@@ -39,5 +39,17 @@ jobs:
       - name: "📝 Checking code format"
         run: pnpm run format:check
 
+      # D1 tests run here too, on an in-memory Miniflare database
+      # with remote bindings off: no Cloudflare credentials are needed.
+      - name: "🧪 Run tests"
+        run: pnpm test
+
       - name: "🚀 Build the project"
         run: pnpm run build
+
+      # Checks dist/client/sitemap*.xml lists no admin or login URL, and that
+      # no public route in dist/server statically loads Better Auth.
+      - name: "🔒 Check the build: sitemap and Better Auth chunk"
+        run: pnpm vitest run src/tests/sitemap-admin-build.test.ts src/tests/auth-chunk-build.test.ts
+        env:
+          REQUIRE_BUILD: "1"

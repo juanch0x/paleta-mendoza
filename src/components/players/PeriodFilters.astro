@@ -1,5 +1,6 @@
 ---
 import type { PeriodFilter } from "@/domain/period-filters";
+import { withTrailingSlash } from "@/server/public/urls";
 
 type Props = {
   /** Page path the filter routes hang from, e.g. "/estadisticas". */
@@ -10,8 +11,11 @@ type Props = {
 };
 
 const { basePath, filtros, anchor } = Astro.props;
-const href = (path: string) =>
-  `${path ? `${basePath}/${path}` : basePath}${anchor ? `#${anchor}` : ""}`;
+// Page URLs end in a slash, as the pages are served.
+const href = (path: string) => {
+  const page = withTrailingSlash(path ? `${basePath}/${path}` : basePath);
+  return anchor ? `${page}#${anchor}` : page;
+};
 ---
 
 {

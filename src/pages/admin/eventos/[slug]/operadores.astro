@@ -1,0 +1,29 @@
+---
+import OperatorsScreen from "@/components/admin/tournaments/OperatorsScreen.astro";
+import { eventoOperatorsRoute } from "@/server/admin/evento-route";
+import { eventoPath, EVENTOS_PATH } from "@/server/admin/eventos";
+import { tournamentOperatorsPage } from "@/server/admin/tournament-operators";
+
+// An evento's operators (issue 38): the federation's screen and handler
+// (issue 26), over the evento's assignments. The evento screen's
+// "Operadores" row links here, and the back link goes there. Only the
+// admin: an operator gets 403 before anything is read. Rendered on demand
+// behind src/middleware.ts.
+export const prerender = false;
+
+const slug = Astro.params.slug ?? "";
+const outcome = await eventoOperatorsRoute(Astro, tournamentOperatorsPage);
+if (outcome.response) return outcome.response;
+const result = outcome.result;
+Astro.response.status = result.kind === "not-found" ? 404 : result.status;
+---
+
+<OperatorsScreen
+  kind="evento"
+  slug={slug}
+  result={result}
+  backHref={eventoPath(slug)}
+  backLabel="Evento"
+  listHref={EVENTOS_PATH}
+  listLabel="Eventos"
+/>

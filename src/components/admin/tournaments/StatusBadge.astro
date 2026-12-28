@@ -1,0 +1,30 @@
+---
+import type { TournamentStatus } from "@/domain/tournament-admin";
+
+// A tournament's status as a colored badge, with its label in words (the
+// color never carries the meaning alone): in progress uses the success
+// tokens, a draft the warning tokens, a finished one the muted tokens.
+
+export interface Props {
+  status: TournamentStatus;
+  label: string;
+  class?: string;
+}
+
+const { status, label, class: className } = Astro.props;
+const TONES: Record<TournamentStatus, string> = {
+  in_progress: "border-success-border bg-success-subtle text-success",
+  draft: "border-warning-border bg-warning-subtle text-warning",
+  finished: "border-border bg-muted/60 text-foreground",
+};
+---
+
+<span
+  class:list={[
+    "inline-block rounded-md border-2 px-2 text-base font-semibold whitespace-nowrap",
+    TONES[status],
+    className,
+  ]}
+>
+  <span class="sr-only">Estado: </span>{label}
+</span>

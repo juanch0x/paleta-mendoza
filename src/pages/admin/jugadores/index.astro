@@ -1,0 +1,230 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import SelectField from "@/components/admin/SelectField.astro";
+import { POSITION_LABELS, POSITIONS } from "@/domain/player-official-change";
+import { NOT_LOADED } from "@/domain/player-search";
+import {
+  categoryRepository,
+  clubAdminRepository,
+  playerAdminRepository,
+} from "@/server/admin/database";
+import {
+  editPlayerPath,
+  NEW_PLAYER_PATH,
+  PLAYER_FAILURES,
+  PLAYERS_PATH,
+  playerListPage,
+} from "@/server/admin/players";
+import { listArchivePlayerProblems } from "@/server/public/archive-player-problems";
+import { publicSources } from "@/server/public/sources";
+
+// Rendered on demand behind src/middleware.ts (admin session and role).
+// Only reads: a GET must never change data. The name, category and position
+// filters run in the browser (src/components/admin/players/player-filter.ts),
+// with nothing in the URL; without JavaScript the full list shows.
+export const prerender = false;
+
+if (!Astro.locals.admin) {
+  // Unreachable while the middleware guards /admin; never render without it.
+  return new Response("Forbidden", { status: 403 });
+}
+
+const result = await playerListPage({
+  url: Astro.url,
+  players: await playerAdminRepository(),
+  clubs: await clubAdminRepository(),
+  categories: await categoryRepository(),
+  // The below-category diagnostic reads D1 and shows here, always,
+  // including between tournaments.
+  archiveCheck: async () => listArchivePlayerProblems(await publicSources()),
+});
+if (result.kind !== "render") return new Response(null, { status: 500 });
+Astro.response.status = result.status;
+const view = result.view;
+const nameOf = (slug: string | undefined) =>
+  "players" in view
+    ? view.players.find(player => player.slug === slug)?.nombreOficial
+    : undefined;
+const countLabel = (count: number) =>
+  count === 1 ? "1 jugador" : `${count} jugadores`;
+const ALL = { value: "", label: "Todas" };
+const NONE = { value: NOT_LOADED, label: "Sin cargar" };
+const categoryFilterOptions =
+  "categories" in view
+    ? [
+        ALL,
+        ...view.categories.map(({ id, name }) => ({ value: id, label: name })),
+        NONE,
+      ]
+    : [];
+const positionFilterOptions = [
+  ALL,
+  ...POSITIONS.map(position => ({
+    value: position,
+    label: POSITION_LABELS[position],
+  })),
+  NONE,
+];
+---
+
+<AdminLayout title="Jugadores" backHref="/admin" backLabel="Administración">
+  {
+    "failure" in view ? (
+      <Alert
+        tone="danger"
+        id="load-failure"
+        title="No se pudo cargar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{PLAYER_FAILURES.load}</p>
+        <Button href={PLAYERS_PATH} class="mt-3">
+          Volver a intentar
+        </Button>
+      </Alert>
+    ) : (
+      <>
+        {view.createdSlug && (
+          <Alert
+            tone="success"
+            title={`Se creó el jugador ${nameOf(view.createdSlug)}`}
+            class="mt-6"
+          />
+        )}
+        {view.savedSlug && (
+          <Alert
+            tone="success"
+            title={`Se guardaron los cambios de ${nameOf(view.savedSlug)}`}
+            class="mt-6"
+          />
+        )}
+
+        {view.archiveCheck?.kind === "problems" && (
+          <Alert
+            tone="danger"
+            id="archive-problems"
+            title="Torneos archivados con problemas"
+            class="mt-6"
+          >
+            <p>
+              Estos jugadores jugaron un torneo en una categoría inferior a su
+              categoría oficial. Mientras tanto, las estadísticas no los
+              cuentan.
+            </p>
+            <ul class="mt-3 space-y-3">
+              {view.archiveCheck.tournaments.map(tournament => (
+                <li>
+                  <p class="font-semibold">{tournament.nombre}</p>
+                  <ul class="list-disc pl-6 text-base">
+                    {tournament.problems.map(problem => (
+                      <li>{problem}</li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+          </Alert>
+        )}
+        {view.archiveCheck?.kind === "failed" && (
+          <Alert
+            tone="warning"
+            id="archive-check-failed"
+            title="No se pudieron revisar los torneos archivados"
+            class="mt-6"
+          >
+            <p>
+              La lista funciona igual. Se puede reintentar recargando la página.
+            </p>
+          </Alert>
+        )}
+
+        <Button href={NEW_PLAYER_PATH} class="mt-6 w-full sm:w-auto">
+          <span aria-hidden="true">+</span> Agregar un jugador
+        </Button>
+
+        {view.players.length === 0 ? (
+          <p class="mt-6">Todavía no hay jugadores cargados.</p>
+        ) : (
+          <>
+            <label for="player-filter" class="mt-8 block text-lg font-semibold">
+              Buscar por nombre
+            </label>
+            <input
+              id="player-filter"
+              type="search"
+              autocomplete="off"
+              spellcheck="false"
+              class="bg-background text-foreground border-foreground/40 mt-2 block min-h-12 w-full rounded-lg border-2 px-4 py-2 text-lg"
+            />
+
+            <div class="sm:grid sm:grid-cols-2 sm:gap-4">
+              <SelectField
+                id="category-filter"
+                name="categoria"
+                label="Categoría"
+                options={categoryFilterOptions}
+              />
+              <SelectField
+                id="position-filter"
+                name="posicion"
+                label="Posición"
+                options={positionFilterOptions}
+              />
+            </div>
+
+            <p id="player-count" class="mt-4 text-base" aria-live="polite">
+              {countLabel(view.players.length)}
+            </p>
+
+            <ul id="player-list" class="mt-3 space-y-3" aria-label="Jugadores">
+              {view.players.map(player => (
+                <li
+                  data-name={player.nombreOficial}
+                  data-category={player.categoryId ?? ""}
+                  data-position={player.posicion ?? ""}
+                  class="border-border flex flex-col gap-3 rounded-lg border-2 p-4 sm:flex-row sm:items-center"
+                >
+                  <div class="min-w-0 flex-1">
+                    <p class="text-xl font-semibold break-words">
+                      {player.nombreOficial}
+                    </p>
+                    <p class="text-foreground/75 text-base break-words">
+                      Categoría: {player.categoria ?? "Sin cargar"} · Posición:{" "}
+                      {player.posicion
+                        ? POSITION_LABELS[player.posicion]
+                        : "Sin cargar"}
+                    </p>
+                    <p class="text-foreground/75 text-base break-words">
+                      Club: {player.clubName ?? "Sin club"}
+                    </p>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    href={editPlayerPath(player.slug)}
+                    class="w-full sm:w-auto"
+                  >
+                    Editar
+                    <span class="sr-only"> {player.nombreOficial}</span>
+                  </Button>
+                </li>
+              ))}
+            </ul>
+
+            <p id="player-empty" class="mt-4 hidden text-lg">
+              No hay jugadores con esos filtros.
+            </p>
+          </>
+        )}
+      </>
+    )
+  }
+</AdminLayout>
+
+<script>
+  import { setUpPlayerFilter } from "@/components/admin/players/player-filter";
+
+  // Runs on the first load and after Astro client-router navigations.
+  document.addEventListener("astro:page-load", () => setUpPlayerFilter());
+</script>

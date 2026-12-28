@@ -1,0 +1,55 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import { eventoRoute } from "@/server/admin/evento-route";
+import {
+  categoryPath,
+  EVENTO_FAILURES,
+  eventoPath,
+  moveEventoCategoryPage,
+} from "@/server/admin/eventos";
+
+// Moves a category up or down in its evento (issue 36): the "Subir" and
+// "Bajar" of the category screen post here. Only while the evento is a
+// draft; admin only; rendered on demand behind src/middleware.ts. A GET
+// goes back to the category; a refused or failed move says why.
+export const prerender = false;
+
+const slug = Astro.params.slug ?? "";
+const id = Number(Astro.params.category ?? "");
+const outcome = await eventoRoute(Astro, moveEventoCategoryPage);
+if (outcome.response) return outcome.response;
+const result = outcome.result;
+Astro.response.status = result.kind === "not-found" ? 404 : result.status;
+const view = result.kind === "render" ? result.view : undefined;
+---
+
+<AdminLayout
+  title={result.kind === "not-found"
+    ? "No encontramos esa categoría"
+    : "No se cambió el orden"}
+  backHref={eventoPath(slug)}
+  backLabel="Volver al evento"
+>
+  {
+    !view ? (
+      <p class="mt-6">
+        No encontramos esa categoría. Volvé al evento y elegila desde ahí.
+      </p>
+    ) : (
+      <Alert
+        tone="warning"
+        id="refused"
+        title="No se cambió el orden"
+        autofocus
+        class="mt-6"
+      >
+        <p>{"refused" in view ? view.refused : EVENTO_FAILURES.load}</p>
+        <Button href={categoryPath(slug, id)} class="mt-3">
+          Volver a la categoría
+        </Button>
+      </Alert>
+    )
+  }
+</AdminLayout>

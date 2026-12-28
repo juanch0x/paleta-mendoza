@@ -1,0 +1,171 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import ErrorSummary from "@/components/admin/ErrorSummary.astro";
+import ScoringFields from "@/components/admin/tournaments/ScoringFields.astro";
+import type { CategoryField } from "@/domain/evento-categories";
+import { eventoRoute } from "@/server/admin/evento-route";
+import {
+  CATEGORY_RESULTS_WARNING,
+  categoryPath,
+  categoryScoringPath,
+  EVENTO_FAILURES,
+  eventoCategoryScoringPage,
+  eventoPath,
+} from "@/server/admin/eventos";
+import { RESULTS_CONFIRM_FIELDS } from "@/server/admin/scoring-change";
+
+// A category's scoring (issue 36): the tournament's scoring form, on one
+// category. Only while the evento is a draft. With results in the
+// category, the issue 25 warning says how many a save deletes (only this
+// category's), and the save needs its checkbox ticked (checked again on
+// the server, for the same count). Admin only; rendered on demand behind
+// src/middleware.ts. Only POST writes, then goes back to the category.
+export const prerender = false;
+
+const slug = Astro.params.slug ?? "";
+const id = Number(Astro.params.category ?? "");
+const outcome = await eventoRoute(Astro, eventoCategoryScoringPage);
+if (outcome.response) return outcome.response;
+const result = outcome.result;
+Astro.response.status = result.kind === "not-found" ? 404 : result.status;
+
+const fieldIds: Partial<Record<CategoryField, string>> = {
+  bestOf: "field-bestOf",
+  targets: "field-targets",
+};
+const view = result.kind === "render" ? result.view : undefined;
+const errors = view && "errors" in view ? view.errors : [];
+const back =
+  view && "category" in view ? categoryPath(slug, id) : eventoPath(slug);
+---
+
+<AdminLayout
+  title={result.kind === "not-found"
+    ? "No encontramos esa categoría"
+    : "Cambiar puntuación"}
+  backHref={back}
+  backLabel="Volver"
+>
+  {
+    !view ? (
+      <p class="mt-6">
+        No encontramos esa categoría. Volvé al evento y elegila desde ahí.
+      </p>
+    ) : !("evento" in view) ? (
+      <Alert
+        tone="danger"
+        id="load-failure"
+        title="No se pudo cargar"
+        autofocus
+        class="mt-6"
+      >
+        <p>{EVENTO_FAILURES.load}</p>
+        <Button href={categoryScoringPath(slug, id)} class="mt-3">
+          Volver a intentar
+        </Button>
+      </Alert>
+    ) : "refused" in view ? (
+      <Alert
+        tone="warning"
+        id="refused"
+        title="No se puede cambiar la puntuación"
+        autofocus
+        class="mt-6"
+      >
+        <p>{view.refused}</p>
+        <Button href={back} class="mt-3">
+          Volver
+        </Button>
+      </Alert>
+    ) : (
+      <>
+        <p class="mt-4 break-words">
+          Categoría: {view.category?.name} · {view.evento.name}
+        </p>
+        {view.failure && (
+          <Alert
+            tone="danger"
+            id="save-failure"
+            title="No se guardó"
+            autofocus
+            class="mt-6"
+          >
+            <p>{EVENTO_FAILURES[view.failure]}</p>
+          </Alert>
+        )}
+
+        {view.results && (
+          <Alert
+            tone="danger"
+            id="results-warning"
+            title={CATEGORY_RESULTS_WARNING.title(view.results.count)}
+            autofocus={!view.failure && errors.length === 0}
+            class="mt-6 border-4 text-xl"
+          >
+            <p>
+              Los partidos de esta categoría quedan sin resultado y hay que
+              cargarlos de nuevo con la puntuación nueva. Las otras categorías
+              no cambian.
+            </p>
+          </Alert>
+        )}
+
+        <ErrorSummary
+          errors={errors.map(error => ({
+            fieldId: fieldIds[error.field] ?? "field-targets",
+            message: error.message,
+          }))}
+        />
+
+        <form method="post" data-astro-reload novalidate class="mt-2">
+          <ScoringFields values={view.values} errors={errors} kind="evento" />
+
+          {view.results && (
+            <div class="border-danger-border bg-danger-subtle mt-8 rounded-lg border-4 px-4 py-3">
+              <input
+                type="hidden"
+                name={RESULTS_CONFIRM_FIELDS.count}
+                value={String(view.results.count)}
+              />
+              {view.results.problem && (
+                <p
+                  id="results-confirm-error"
+                  class="text-danger mb-2 font-semibold"
+                >
+                  {view.results.problem === "changed"
+                    ? CATEGORY_RESULTS_WARNING.changed(view.results.count)
+                    : CATEGORY_RESULTS_WARNING.missing}
+                </p>
+              )}
+              <label class="flex min-h-11 cursor-pointer items-start gap-3 text-xl font-semibold">
+                <input
+                  type="checkbox"
+                  name={RESULTS_CONFIRM_FIELDS.confirm}
+                  value="si"
+                  required
+                  aria-describedby={
+                    view.results.problem ? "results-confirm-error" : undefined
+                  }
+                  aria-invalid={view.results.problem ? "true" : undefined}
+                  class="accent-danger mt-1 size-7 shrink-0"
+                />
+                <span>
+                  {CATEGORY_RESULTS_WARNING.confirm(view.results.count)}
+                </span>
+              </label>
+            </div>
+          )}
+
+          <div class="mt-8 flex flex-col gap-3 sm:flex-row">
+            <Button type="submit">Guardar puntuación</Button>
+            <Button variant="secondary" href={back}>
+              Cancelar
+            </Button>
+          </div>
+        </form>
+      </>
+    )
+  }
+</AdminLayout>

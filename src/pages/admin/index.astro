@@ -1,0 +1,62 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Button from "@/components/admin/Button.astro";
+import { panelHome } from "@/server/admin/menu";
+
+// The one panel for the admin and the operators (issue 20). Rendered on
+// demand: src/middleware.ts reads the Better Auth session and lets in only
+// the admin and active operators. The menu comes from the permission helper
+// (src/server/access/permissions.ts) through src/server/admin/menu.ts.
+// The only admin screen with "Cerrar sesión": every other one gets back
+// here through its back links.
+export const prerender = false;
+
+const panel = Astro.locals.panel;
+if (!panel) {
+  // Unreachable while the middleware guards /admin; never render without it.
+  return new Response("Forbidden", { status: 403 });
+}
+
+const { user, role } = panel;
+// An operator's menu is "Torneos" and "Eventos": their assigned ones (issues
+// 26 and 38). Every entry is an outline button: none is the screen's one
+// main action, so none is filled.
+const { menu } = panelHome(user);
+---
+
+<AdminLayout title="Administración" logout>
+  <dl class="mt-6 space-y-4 text-xl">
+    <div>
+      <dt class="font-semibold">Sesión iniciada como</dt>
+      <dd data-testid="admin-name">{user.name}</dd>
+      <dd data-testid="admin-email">{user.email}</dd>
+    </div>
+    <div>
+      <dt class="font-semibold">Tu rol</dt>
+      <dd data-testid="admin-status">
+        {role === "admin" ? "Administrador" : "Operador"}
+      </dd>
+    </div>
+  </dl>
+
+  {
+    menu.length > 0 && (
+      <>
+        <h2 class="mt-10 text-2xl font-semibold">Pantallas</h2>
+        <ul class="mt-4 space-y-3">
+          {menu.map(item => (
+            <li>
+              <Button
+                variant="secondary"
+                href={item.href}
+                class="w-full sm:w-auto"
+              >
+                {item.label}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </>
+    )
+  }
+</AdminLayout>

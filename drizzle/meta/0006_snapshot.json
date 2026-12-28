@@ -1,0 +1,865 @@
+{
+  "id": "a7cf8f62-dde4-484b-887e-df033dd9af80",
+  "prevId": "fd655e42-3285-4a3f-961a-2805b82b7123",
+  "version": "6",
+  "dialect": "sqlite",
+  "tables": {
+    "admins": {
+      "name": "admins",
+      "columns": {
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "admins_email_normalized": {
+          "name": "admins_email_normalized",
+          "value": "\"admins\".\"email\" = lower(trim(\"admins\".\"email\")) AND \"admins\".\"email\" LIKE '%_@_%'"
+        }
+      }
+    },
+    "categories": {
+      "name": "categories",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "sort_order": {
+          "name": "sort_order",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "categories_name_unique": {
+          "name": "categories_name_unique",
+          "columns": [
+            "name"
+          ],
+          "isUnique": true
+        },
+        "categories_sort_order_unique": {
+          "name": "categories_sort_order_unique",
+          "columns": [
+            "sort_order"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "clubs": {
+      "name": "clubs",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "logo_path": {
+          "name": "logo_path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "matches": {
+      "name": "matches",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "tournament_id": {
+          "name": "tournament_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "category_id": {
+          "name": "category_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "stage_id": {
+          "name": "stage_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "number": {
+          "name": "number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "zone": {
+          "name": "zone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "scheduled_at": {
+          "name": "scheduled_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "sets": {
+          "name": "sets",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "side_a_pair_id": {
+          "name": "side_a_pair_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "side_b_pair_id": {
+          "name": "side_b_pair_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "matches_tournament_number_unique": {
+          "name": "matches_tournament_number_unique",
+          "columns": [
+            "tournament_id",
+            "number"
+          ],
+          "isUnique": true
+        },
+        "matches_tournament_scheduled_at_idx": {
+          "name": "matches_tournament_scheduled_at_idx",
+          "columns": [
+            "tournament_id",
+            "scheduled_at"
+          ],
+          "isUnique": false
+        },
+        "matches_tournament_category_stage_idx": {
+          "name": "matches_tournament_category_stage_idx",
+          "columns": [
+            "tournament_id",
+            "category_id",
+            "stage_id"
+          ],
+          "isUnique": false
+        },
+        "matches_side_a_pair_id_idx": {
+          "name": "matches_side_a_pair_id_idx",
+          "columns": [
+            "side_a_pair_id"
+          ],
+          "isUnique": false
+        },
+        "matches_side_b_pair_id_idx": {
+          "name": "matches_side_b_pair_id_idx",
+          "columns": [
+            "side_b_pair_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "matches_tournament_id_tournaments_id_fk": {
+          "name": "matches_tournament_id_tournaments_id_fk",
+          "tableFrom": "matches",
+          "columnsFrom": [
+            "tournament_id"
+          ],
+          "tableTo": "tournaments",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "matches_category_id_categories_id_fk": {
+          "name": "matches_category_id_categories_id_fk",
+          "tableFrom": "matches",
+          "columnsFrom": [
+            "category_id"
+          ],
+          "tableTo": "categories",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "matches_stage_id_stages_id_fk": {
+          "name": "matches_stage_id_stages_id_fk",
+          "tableFrom": "matches",
+          "columnsFrom": [
+            "stage_id"
+          ],
+          "tableTo": "stages",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "matches_side_a_pair_fk": {
+          "name": "matches_side_a_pair_fk",
+          "tableFrom": "matches",
+          "columnsFrom": [
+            "side_a_pair_id",
+            "tournament_id",
+            "category_id"
+          ],
+          "tableTo": "pairs",
+          "columnsTo": [
+            "id",
+            "tournament_id",
+            "category_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "matches_side_b_pair_fk": {
+          "name": "matches_side_b_pair_fk",
+          "tableFrom": "matches",
+          "columnsFrom": [
+            "side_b_pair_id",
+            "tournament_id",
+            "category_id"
+          ],
+          "tableTo": "pairs",
+          "columnsTo": [
+            "id",
+            "tournament_id",
+            "category_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "matches_distinct_sides": {
+          "name": "matches_distinct_sides",
+          "value": "\"matches\".\"side_a_pair_id\" <> \"matches\".\"side_b_pair_id\""
+        },
+        "matches_sets_need_sides": {
+          "name": "matches_sets_need_sides",
+          "value": "\"matches\".\"sets\" IS NULL OR (\"matches\".\"side_a_pair_id\" IS NOT NULL AND \"matches\".\"side_b_pair_id\" IS NOT NULL)"
+        },
+        "matches_sets_json_array": {
+          "name": "matches_sets_json_array",
+          "value": "\"matches\".\"sets\" IS NULL OR (CASE WHEN json_valid(\"matches\".\"sets\") THEN json_type(\"matches\".\"sets\") = 'array' ELSE 0 END)"
+        },
+        "matches_scheduled_at": {
+          "name": "matches_scheduled_at",
+          "value": "\"matches\".\"scheduled_at\" IS NULL OR strftime('%Y-%m-%dT%H:%M', \"matches\".\"scheduled_at\") IS \"matches\".\"scheduled_at\""
+        },
+        "matches_zone": {
+          "name": "matches_zone",
+          "value": "\"matches\".\"zone\" IS NULL OR (length(\"matches\".\"zone\") = 1 AND \"matches\".\"zone\" GLOB '[A-Z0-9]')"
+        },
+        "matches_grupo_has_zone": {
+          "name": "matches_grupo_has_zone",
+          "value": "\"matches\".\"stage_id\" <> 'grupo' OR \"matches\".\"zone\" IS NOT NULL"
+        }
+      }
+    },
+    "pairs": {
+      "name": "pairs",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "tournament_id": {
+          "name": "tournament_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "category_id": {
+          "name": "category_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "zone": {
+          "name": "zone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "player_1_id": {
+          "name": "player_1_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "player_2_id": {
+          "name": "player_2_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "pairs_id_tournament_category_unique": {
+          "name": "pairs_id_tournament_category_unique",
+          "columns": [
+            "id",
+            "tournament_id",
+            "category_id"
+          ],
+          "isUnique": true
+        },
+        "pairs_tournament_category_zone_idx": {
+          "name": "pairs_tournament_category_zone_idx",
+          "columns": [
+            "tournament_id",
+            "category_id",
+            "zone"
+          ],
+          "isUnique": false
+        },
+        "pairs_player_1_id_idx": {
+          "name": "pairs_player_1_id_idx",
+          "columns": [
+            "player_1_id"
+          ],
+          "isUnique": false
+        },
+        "pairs_player_2_id_idx": {
+          "name": "pairs_player_2_id_idx",
+          "columns": [
+            "player_2_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "pairs_tournament_id_tournaments_id_fk": {
+          "name": "pairs_tournament_id_tournaments_id_fk",
+          "tableFrom": "pairs",
+          "columnsFrom": [
+            "tournament_id"
+          ],
+          "tableTo": "tournaments",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "pairs_category_id_categories_id_fk": {
+          "name": "pairs_category_id_categories_id_fk",
+          "tableFrom": "pairs",
+          "columnsFrom": [
+            "category_id"
+          ],
+          "tableTo": "categories",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "pairs_player_1_id_players_id_fk": {
+          "name": "pairs_player_1_id_players_id_fk",
+          "tableFrom": "pairs",
+          "columnsFrom": [
+            "player_1_id"
+          ],
+          "tableTo": "players",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "pairs_player_2_id_players_id_fk": {
+          "name": "pairs_player_2_id_players_id_fk",
+          "tableFrom": "pairs",
+          "columnsFrom": [
+            "player_2_id"
+          ],
+          "tableTo": "players",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "pairs_distinct_players": {
+          "name": "pairs_distinct_players",
+          "value": "\"pairs\".\"player_1_id\" <> \"pairs\".\"player_2_id\""
+        },
+        "pairs_zone": {
+          "name": "pairs_zone",
+          "value": "\"pairs\".\"zone\" IS NULL OR (length(\"pairs\".\"zone\") = 1 AND \"pairs\".\"zone\" GLOB '[A-Z0-9]')"
+        }
+      }
+    },
+    "player_categories": {
+      "name": "player_categories",
+      "columns": {
+        "player_id": {
+          "name": "player_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "since": {
+          "name": "since",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "category_id": {
+          "name": "category_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "player_categories_player_id_players_id_fk": {
+          "name": "player_categories_player_id_players_id_fk",
+          "tableFrom": "player_categories",
+          "columnsFrom": [
+            "player_id"
+          ],
+          "tableTo": "players",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "player_categories_category_id_categories_id_fk": {
+          "name": "player_categories_category_id_categories_id_fk",
+          "tableFrom": "player_categories",
+          "columnsFrom": [
+            "category_id"
+          ],
+          "tableTo": "categories",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {
+        "player_categories_player_id_since_pk": {
+          "columns": [
+            "player_id",
+            "since"
+          ],
+          "name": "player_categories_player_id_since_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "player_categories_since_date": {
+          "name": "player_categories_since_date",
+          "value": "\"player_categories\".\"since\" GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date(\"player_categories\".\"since\") IS \"player_categories\".\"since\""
+        }
+      }
+    },
+    "player_positions": {
+      "name": "player_positions",
+      "columns": {
+        "player_id": {
+          "name": "player_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "year": {
+          "name": "year",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "position": {
+          "name": "position",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "player_positions_player_id_players_id_fk": {
+          "name": "player_positions_player_id_players_id_fk",
+          "tableFrom": "player_positions",
+          "columnsFrom": [
+            "player_id"
+          ],
+          "tableTo": "players",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {
+        "player_positions_player_id_year_pk": {
+          "columns": [
+            "player_id",
+            "year"
+          ],
+          "name": "player_positions_player_id_year_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "player_positions_position": {
+          "name": "player_positions_position",
+          "value": "\"player_positions\".\"position\" IN ('delantero', 'zaguero')"
+        }
+      }
+    },
+    "players": {
+      "name": "players",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "slug": {
+          "name": "slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "club_id": {
+          "name": "club_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "players_slug_unique": {
+          "name": "players_slug_unique",
+          "columns": [
+            "slug"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "players_club_id_clubs_id_fk": {
+          "name": "players_club_id_clubs_id_fk",
+          "tableFrom": "players",
+          "columnsFrom": [
+            "club_id"
+          ],
+          "tableTo": "clubs",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "stages": {
+      "name": "stages",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "sort_order": {
+          "name": "sort_order",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "stages_sort_order_unique": {
+          "name": "stages_sort_order_unique",
+          "columns": [
+            "sort_order"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "tournaments": {
+      "name": "tournaments",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "slug": {
+          "name": "slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "club_id": {
+          "name": "club_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'draft'"
+        },
+        "scoring": {
+          "name": "scoring",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'{\"bestOf\":3,\"targets\":[12,12,7]}'"
+        },
+        "delay_minutes": {
+          "name": "delay_minutes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "notice": {
+          "name": "notice",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "notice_updated_at": {
+          "name": "notice_updated_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "tournaments_slug_unique": {
+          "name": "tournaments_slug_unique",
+          "columns": [
+            "slug"
+          ],
+          "isUnique": true
+        },
+        "tournaments_single_in_progress": {
+          "name": "tournaments_single_in_progress",
+          "columns": [
+            "status"
+          ],
+          "where": "status = 'in_progress'",
+          "isUnique": true
+        },
+        "tournaments_club_id_idx": {
+          "name": "tournaments_club_id_idx",
+          "columns": [
+            "club_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "tournaments_club_id_clubs_id_fk": {
+          "name": "tournaments_club_id_clubs_id_fk",
+          "tableFrom": "tournaments",
+          "columnsFrom": [
+            "club_id"
+          ],
+          "tableTo": "clubs",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "tournaments_status": {
+          "name": "tournaments_status",
+          "value": "\"tournaments\".\"status\" IN ('draft', 'in_progress', 'finished')"
+        },
+        "tournaments_scoring_json": {
+          "name": "tournaments_scoring_json",
+          "value": "CASE WHEN json_valid(\"tournaments\".\"scoring\") THEN json_type(\"tournaments\".\"scoring\") = 'object' ELSE 0 END"
+        },
+        "tournaments_delay_minutes": {
+          "name": "tournaments_delay_minutes",
+          "value": "\"tournaments\".\"delay_minutes\" IS NULL OR (typeof(\"tournaments\".\"delay_minutes\") = 'integer' AND \"tournaments\".\"delay_minutes\" >= 0)"
+        }
+      }
+    }
+  },
+  "views": {},
+  "enums": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  },
+  "internal": {
+    "indexes": {}
+  }
+}

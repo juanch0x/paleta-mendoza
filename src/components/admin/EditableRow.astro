@@ -1,0 +1,45 @@
+---
+import RowEditLink from "./RowEditLink.astro";
+import type { EditableRowModel } from "@/server/admin/editable-row";
+
+// One editable fact of an admin screen: label, value (and an optional
+// second line), and on the right "Editar" with a pencil, by the refined
+// button rule (src/server/admin/editable-row.ts): a link, a disabled
+// "Editar" with the reason under the row, or nothing. The word carries the
+// meaning; the pencil is decoration. Meant to sit in a list with dividers
+// (`<ul class="divide-y-2 ...">`), on the tournament and pairs screens; the
+// matches list draws its own rows with the same "Editar" (`RowEditLink`).
+
+export interface Props {
+  row: EditableRowModel;
+}
+
+const { row } = Astro.props;
+const reasonId = `row-reason-${(row.id ?? row.label).toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+---
+
+<li class="px-4 py-3">
+  <div class="flex items-center gap-3">
+    <div class="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-4">
+      {
+        row.label && (
+          <p class="text-foreground/75 text-base sm:w-32 sm:shrink-0">
+            {row.label}
+          </p>
+        )
+      }
+      <div class="min-w-0">
+        <p class="text-xl font-semibold break-words">{row.value}</p>
+        {row.detail && <p class="text-base break-words">{row.detail}</p>}
+      </div>
+    </div>
+    <RowEditLink edit={row.edit} editName={row.editName} reasonId={reasonId} />
+  </div>
+  {
+    row.edit.kind === "disabled" && (
+      <p id={reasonId} class="text-foreground/75 mt-1 text-base">
+        {row.edit.reason}
+      </p>
+    )
+  }
+</li>

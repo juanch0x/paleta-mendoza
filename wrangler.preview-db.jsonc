@@ -1,0 +1,21 @@
+// Targets the preview D1 database for migrations and the seed only.
+// `wrangler d1` commands read top-level `d1_databases`, not `previews`, so the
+// preview database needs its own config file. Keep it in sync with
+// `previews.d1_databases` in wrangler.jsonc. Used by `pnpm db:migrate:preview`
+// and `pnpm db:seed:preview`.
+// https://developers.cloudflare.com/workers/previews/resources/
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Not a deployable Worker: the name only differs so a stray `wrangler deploy
+  // --config` with this file cannot target the real Worker.
+  "name": "paleta-mendoza-preview-db",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "paleta-mendoza-preview",
+      "database_id": "c528b583-b2b9-48ef-a76e-c90fd68a199f",
+      "migrations_dir": "drizzle",
+      "migrations_pattern": "drizzle/*.sql",
+    },
+  ],
+}

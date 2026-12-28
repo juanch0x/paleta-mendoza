@@ -14,7 +14,6 @@ export type Player = {
 export type CategoriaOficial = {
   desde: string;
   categoria: string;
-  origen: "federacion" | "ascenso";
 };
 
 export type Posicion = "delantero" | "zaguero";
@@ -22,5 +21,4 @@ export type Posicion = "delantero" | "zaguero";
 export type PosicionAnual = {
   anio: number;
   posicion: Posicion;
-  origen: "provisoria" | "federacion";
 };

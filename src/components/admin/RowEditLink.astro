@@ -1,0 +1,47 @@
+---
+import PencilIcon from "./PencilIcon.astro";
+import type { RowEdit } from "@/server/admin/editable-row";
+
+// The "Editar" on the right of an editable row, by the refined button rule
+// (src/server/admin/editable-row.ts): a link with a pencil, a disabled
+// "Editar" tied to its reason (`reasonId`, which the row draws under
+// itself), or nothing. At least 44px to tap. Shared by `EditableRow` and
+// the matches list.
+
+export interface Props {
+  edit: RowEdit;
+  /** Read after "Editar" by screen readers, such as "club". */
+  editName: string;
+  /** The id of the reason under the row, for a disabled "Editar". */
+  reasonId: string;
+}
+
+const { edit, editName, reasonId } = Astro.props;
+const editClasses =
+  "inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-lg px-3 text-lg font-semibold";
+---
+
+{
+  edit.kind === "link" ? (
+    <a
+      href={edit.href}
+      class:list={[
+        editClasses,
+        "text-accent hover:bg-muted underline-offset-4 hover:underline",
+      ]}
+    >
+      <PencilIcon />
+      Editar<span class="sr-only"> {editName}</span>
+    </a>
+  ) : edit.kind === "disabled" ? (
+    <span
+      role="link"
+      aria-disabled="true"
+      aria-describedby={reasonId}
+      class:list={[editClasses, "text-foreground/50 cursor-not-allowed"]}
+    >
+      <PencilIcon />
+      Editar<span class="sr-only"> {editName}</span>
+    </span>
+  ) : null
+}

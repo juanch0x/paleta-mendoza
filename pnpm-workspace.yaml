@@ -4,3 +4,5 @@ packages:
 allowBuilds:
   esbuild: true
   sharp: true
+  # Wrangler's runtime; install.js checks the platform workerd binary.
+  workerd: true

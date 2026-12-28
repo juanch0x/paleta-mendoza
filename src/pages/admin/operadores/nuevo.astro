@@ -1,0 +1,140 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import Alert from "@/components/admin/Alert.astro";
+import Button from "@/components/admin/Button.astro";
+import ErrorSummary from "@/components/admin/ErrorSummary.astro";
+import TextField from "@/components/admin/TextField.astro";
+import IssuedLink from "@/components/admin/operators/IssuedLink.astro";
+import { refuseAdminRequest } from "@/server/access/responses";
+import { operatorAccountsFor } from "@/server/admin/database";
+import {
+  newOperatorPage,
+  OPERATOR_EMAIL_MAX_LENGTH,
+  OPERATOR_FAILURES,
+  OPERATOR_NAME_MAX_LENGTH,
+  OPERATORS_PATH,
+  type OperatorField,
+} from "@/server/admin/operators";
+
+// Rendered on demand behind src/middleware.ts (admin session and role, and
+// the same-origin rule for POST). GET shows the form; POST creates the
+// operator and shows their set-password link once, in its own answer (never
+// in a URL, so it is not redirected).
+export const prerender = false;
+
+if (!Astro.locals.admin) {
+  return new Response("Forbidden", { status: 403 });
+}
+
+const accounts = await operatorAccountsFor(Astro.request);
+if (!accounts) return refuseAdminRequest({ status: "misconfigured" }, false);
+
+const result = await newOperatorPage({
+  request: Astro.request,
+  origin: Astro.url.origin,
+  accounts,
+});
+if (result.kind !== "render") return new Response(null, { status: 500 });
+Astro.response.status = result.status;
+const view = result.view;
+
+const fieldIds: Record<OperatorField, string> = {
+  name: "field-name",
+  email: "field-email",
+};
+const errorFor = (field: OperatorField) =>
+  view.state === "form"
+    ? view.errors.find(error => error.field === field)?.message
+    : undefined;
+---
+
+<AdminLayout
+  title="Agregar un operador"
+  backHref={OPERATORS_PATH}
+  backLabel="Operadores"
+>
+  {
+    view.state === "created" && (
+      <IssuedLink
+        title={`Se creó la cuenta de ${view.link.name}`}
+        link={view.link}
+      />
+    )
+  }
+  {
+    view.state === "created-without-link" && (
+      <>
+        <Alert
+          tone="warning"
+          id="link-failure"
+          title={`Se creó la cuenta de ${view.name}`}
+          autofocus
+          class="mt-6"
+        >
+          <p>{OPERATOR_FAILURES.link}</p>
+        </Alert>
+        <Button href={OPERATORS_PATH} class="mt-6 w-full sm:w-auto">
+          Ir a operadores
+        </Button>
+      </>
+    )
+  }
+  {
+    view.state === "form" && (
+      <>
+        {view.failure === "save" && (
+          <Alert
+            tone="danger"
+            id="save-failure"
+            title="No se guardó"
+            autofocus
+            class="mt-6"
+          >
+            <p>{OPERATOR_FAILURES.save}</p>
+          </Alert>
+        )}
+        <ErrorSummary
+          errors={view.errors.map(error => ({
+            fieldId: fieldIds[error.field],
+            message: error.message,
+          }))}
+        />
+        <p class="mt-6">
+          Después de guardar vas a ver un enlace para mandarle por WhatsApp. Con
+          ese enlace el operador elige su contraseña.
+        </p>
+        <form method="post" data-astro-reload novalidate class="mt-2">
+          <TextField
+            name="name"
+            label="Nombre"
+            value={view.values.name}
+            hint="Nombre y apellido. Por ejemplo: Ana Pérez."
+            error={errorFor("name")}
+            required
+            maxlength={OPERATOR_NAME_MAX_LENGTH}
+            autocapitalize="words"
+          />
+          <TextField
+            name="email"
+            label="Correo"
+            type="email"
+            inputmode="email"
+            value={view.values.email}
+            hint="Con este correo va a ingresar."
+            error={errorFor("email")}
+            required
+            maxlength={OPERATOR_EMAIL_MAX_LENGTH}
+            autocapitalize="none"
+            spellcheck={false}
+          />
+          <div class="mt-8 flex flex-col gap-3 sm:flex-row">
+            <Button type="submit">Crear operador</Button>
+            <Button variant="secondary" href={OPERATORS_PATH}>
+              Cancelar
+            </Button>
+          </div>
+        </form>
+      </>
+    )
+  }
+</AdminLayout>

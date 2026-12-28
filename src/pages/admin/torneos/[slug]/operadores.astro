@@ -1,0 +1,32 @@
+---
+import OperatorsScreen from "@/components/admin/tournaments/OperatorsScreen.astro";
+import { tournamentOperatorsPage } from "@/server/admin/tournament-operators";
+import { tournamentRoute } from "@/server/admin/tournament-route";
+import { tournamentSettingsPath } from "@/server/admin/tournament-settings";
+import { TOURNAMENTS_PATH } from "@/server/admin/tournaments";
+
+// A tournament's operators (issue 26), on their own screen: the
+// configuration screen's "Operadores" row links here, and the back link
+// goes there. The screen itself is shared with the eventos (issue 38):
+// src/components/admin/tournaments/OperatorsScreen.astro. The handler asks
+// the permission helper first (only the admin, never an operator: 403),
+// writes on POST and comes back here with a notice. Rendered on demand
+// behind src/middleware.ts.
+export const prerender = false;
+
+const slug = Astro.params.slug ?? "";
+const outcome = await tournamentRoute(Astro, tournamentOperatorsPage);
+if (outcome.response) return outcome.response;
+const result = outcome.result;
+Astro.response.status = result.kind === "not-found" ? 404 : result.status;
+---
+
+<OperatorsScreen
+  kind="federation"
+  slug={slug}
+  result={result}
+  backHref={tournamentSettingsPath(slug)}
+  backLabel="Configuración"
+  listHref={TOURNAMENTS_PATH}
+  listLabel="Torneos"
+/>
