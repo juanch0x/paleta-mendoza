@@ -166,33 +166,6 @@ block in `wrangler.jsonc`, which binds `DB` to the `paleta-mendoza-preview`
 database. `npx wrangler versions upload` ignores that block and would bind the
 top-level production `DB` to every branch build.
 
-### Cutover from Cloudflare Pages
-
-These steps replace the old Pages site with the Worker. Do them on a day with
-no tournament, since moving the domain can cause a brief interruption. Delete
-this section and `scripts/check-cutover.ts` afterwards.
-
-1. Save the URLs of the current site:
-   `npx tsx scripts/check-cutover.ts capture https://paletamendoza.com.ar`.
-2. Check the Worker:
-   `npx tsx scripts/check-cutover.ts check https://paleta-mendoza.thejuasz.workers.dev`.
-3. Back up `paleta-mendoza` and write down the bookmark (see "D1 databases and
-   migrations").
-4. Disconnect the Pages project from the repo, so that merging to `main` does
-   not start a Pages build.
-5. Set the Worker's production branch to `main`, then merge `feat/d1` into
-   `main`. In this order the merge is a production build, not a Preview. Check
-   that the deployed version is the merge commit before going on.
-6. Move `paletamendoza.com.ar` from the Pages project to the Worker.
-7. Run the check again on `https://paletamendoza.com.ar`, sign in at
-   `/ingresar` and save a change. If something is broken, move the domain back
-   to the Pages project, which still serves its last deployment.
-8. Redirect `paleta-mendoza.pages.dev` to the new domain.
-
-Until step 6, `pnpm auth:admin -- --target production` needs
-`--origin https://paleta-mendoza.thejuasz.workers.dev`, because its default is
-the public domain.
-
 ### Admin login (Better Auth)
 
 On the Worker, `/admin/*` and `/api/admin/*` render on demand

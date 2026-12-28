@@ -1,5 +1,4 @@
 // Cloudflare Worker for the D1 migration (see docs/adr/0001-replace-sheets-with-d1.md).
-// Steps to replace the Cloudflare Pages site: README, "Cutover from Cloudflare Pages".
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "paleta-mendoza",
@@ -21,7 +20,8 @@
     // https://developers.cloudflare.com/workers/static-assets/binding/#run_worker_first
     "run_worker_first": ["/admin", "/admin/*", "/api/admin", "/api/admin/*"],
   },
-  // Reachable on workers.dev until the custom domain moves at cutover.
+  // The public site is https://paletamendoza.com.ar, a custom domain set in
+  // the Cloudflare dashboard. The Worker also answers on workers.dev.
   "workers_dev": true,
   // Enable workers.dev Preview URLs for uploaded versions.
   "preview_urls": true,
