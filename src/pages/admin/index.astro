@@ -18,6 +18,10 @@ if (!panel) {
 }
 
 const { user, role } = panel;
+const displayName = user.name.trim();
+const hasDistinctName =
+  displayName.length > 0 &&
+  displayName.toLowerCase() !== user.email.trim().toLowerCase();
 // An operator's menu is "Torneos" and "Eventos": their assigned ones (issues
 // 26 and 38). Every entry is an outline button: none is the screen's one
 // main action, so none is filled.
@@ -28,8 +32,23 @@ const { menu } = panelHome(user);
   <dl class="mt-6 space-y-4 text-xl">
     <div>
       <dt class="font-semibold">Sesión iniciada como</dt>
-      <dd data-testid="admin-name">{user.name}</dd>
-      <dd data-testid="admin-email">{user.email}</dd>
+      {
+        hasDistinctName ? (
+          <>
+            <dd data-testid="admin-name">{displayName}</dd>
+            <dd
+              data-testid="admin-email"
+              class="text-foreground/75 text-base break-words italic"
+            >
+              {user.email}
+            </dd>
+          </>
+        ) : (
+          <dd data-testid="admin-email" class="break-words">
+            {user.email}
+          </dd>
+        )
+      }
     </div>
     <div>
       <dt class="font-semibold">Tu rol</dt>
