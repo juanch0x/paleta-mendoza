@@ -140,6 +140,21 @@ const structuredData = {
       )
     }
 
+    {
+      /* The admin's result dialog closes on Back, before the router renders
+         the page again (src/components/admin/tournaments/result-dialog.ts).
+         Browsers may run the `popstate` listeners of `window` in the order
+         they were added, so this one is added before the router's module,
+         and on every page: a visit may start on any of them. It does nothing
+         until the dialog sets the function. */
+    }
+    <script is:inline>
+      window.addEventListener(
+        "popstate",
+        event => window.beforeRouterPopState?.(event),
+        { capture: true }
+      );
+    </script>
     <ClientRouter />
 
     <script>

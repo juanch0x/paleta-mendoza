@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { forgottenMatches } from "../../domain/forgotten-matches";
 import { RESULT_MESSAGES } from "../../domain/result-entry";
 import type {
   MatchAdminEntry,
@@ -22,6 +23,7 @@ import {
   setFieldName,
   type ResultPageView,
 } from "./match-result";
+import type { MatchFilters } from "./tournament-matches";
 import type { PageResult, Panel } from "./tournaments";
 
 const ORIGIN = "https://paleta.example.com";
@@ -59,8 +61,8 @@ const ready = (id: number, overrides: Partial<MatchAdminEntry> = {}) =>
 
 /**
  * Saturday 13: 1 at 18:30, 2 at 19:00 (with a result), 3 at 20:00 with an
- * empty side, 4 at 21:00. Sunday 14: 5 at 10:00 in Cuarta. The clock is
- * Sunday 12:00 in Mendoza, so every Saturday match is due.
+ * empty side, 4 at 21:00. Sunday 14: 5 at 10:00 in Cuarta. Today is Sunday
+ * in Mendoza, so every Saturday match without a result misses it.
  */
 const FIXTURE: MatchAdminEntry[] = [
   ready(1, { scheduledAt: "2027-02-13T18:30" }),
@@ -777,7 +779,7 @@ describe("matchResultPage", () => {
     });
 
     it("keeps Día = Sábado and Falta resultado through ten results in a row, each time at the next one", async () => {
-      // Eleven due matches on Saturday, all with both pairs.
+      // Eleven matches of Saturday, a past day, all with both pairs.
       const saturday = Array.from({ length: 11 }, (_, index) =>
         ready(index + 1, {
           scheduledAt: `2027-02-13T${String(9 + index).padStart(2, "0")}:00`,
@@ -820,15 +822,16 @@ describe("matchResultPage", () => {
     });
 
     it("picks the next match by date and time in the filtered list, skipping those with a result or a missing pair", () => {
-      const now = "2027-02-14T12:00";
-      expect(nextToLoad(FACTS, {}, 1, now)).toBe(4);
-      expect(nextToLoad(FACTS, {}, 4, now)).toBe(5);
-      expect(nextToLoad(FACTS, { day: "2027-02-13" }, 4, now)).toBeUndefined();
-      expect(nextToLoad(FACTS, { categoryId: "cuarta" }, 1, now)).toBe(5);
-      // Falta resultado: only due matches; Sunday 10:00 is due at 12:00.
-      expect(
-        nextToLoad(FACTS, { missing: true }, 4, "2027-02-14T09:00")
-      ).toBeUndefined();
+      const forgotten = forgottenMatches(FACTS, "2027-02-14");
+      const next = (filters: MatchFilters, savedId: number) =>
+        nextToLoad(FACTS, filters, savedId, forgotten);
+      expect(next({}, 1)).toBe(4);
+      expect(next({}, 4)).toBe(5);
+      expect(next({ day: "2027-02-13" }, 4)).toBeUndefined();
+      expect(next({ categoryId: "cuarta" }, 1)).toBe(5);
+      // Falta resultado: only the forgotten ones; Sunday is today.
+      expect(next({ missing: true }, 1)).toBe(4);
+      expect(next({ missing: true }, 4)).toBeUndefined();
     });
 
     it("writes the return with every filter kept", () => {
@@ -887,7 +890,7 @@ describe("matchResultPage", () => {
         )
       );
 
-      // Due and without a result again: it passes Falta resultado.
+      // Of a past day and without a result again: it passes Falta resultado.
       expect(locationOf(result)).toBe(
         "/admin/torneos/t/partidos?dia=2027-02-13&falta=si&partido=resultado-borrado#partido-2"
       );
@@ -965,12 +968,16 @@ describe("matchResultPage", () => {
             },
           },
           // Falta resultado is on: the saved match leaves the list.
-          listed: false,
-          // 3 (missing a pair) and 4 are still due on Saturday.
-          chip: { day: "2027-02-13", missingResult: true },
+          listed: [3, 4],
+          // 3 (missing a pair) and 4 still miss theirs on Saturday.
+          forgotten: [3, 4],
+          days: [
+            { day: "2027-02-13", missingResult: true },
+            { day: "2027-02-14", missingResult: false },
+          ],
           missing: { label: "Falta resultado (2)", pressed: true },
           next: 4,
-          list: "/admin/torneos/t/partidos?dia=2027-02-13&falta=si",
+          list: "/admin/torneos/t/partidos?dia=2027-02-13&falta=si&partido=resultado#partido-4",
         },
       });
       expect(store.calls).toEqual([
@@ -981,7 +988,7 @@ describe("matchResultPage", () => {
       ]);
     });
 
-    it("turns the day's red dot off and the toggle away when the last due match gets its result", async () => {
+    it("turns the day's red dot off and the toggle away when the last forgotten match gets its result", async () => {
       const { options } = setup([
         ready(1, { scheduledAt: "2027-02-13T18:30" }),
         ready(2, { scheduledAt: "2027-02-16T18:30" }),
@@ -1010,10 +1017,136 @@ describe("matchResultPage", () => {
         result.view.step !== "saved"
       )
         throw new Error("not saved");
-      expect(result.view.chip?.missingResult).toBe(false);
+      expect(result.view.days.map(d => d.missingResult)).toEqual([
+        false,
+        false,
+      ]);
+      expect(result.view.forgotten).toEqual([]);
       expect(result.view.missing).toBeUndefined();
-      expect(result.view.listed).toBe(true);
+      expect(result.view.listed).toEqual([1, 2]);
       expect(result.view.next).toBe(2);
+    });
+
+    describe.each(["federation", "evento"] as const)(
+      "the other matches (%s)",
+      kind => {
+        const section = kind === "evento" ? "eventos" : "torneos";
+        const base = `/admin/${section}/t/partidos`;
+        /** Sunday 14, today: 1 at 09:00, 2 at 10:00 in Cuarta, 3 at 11:00. */
+        const sunday = (sets: MatchAdminEntry["sets"]) => [
+          ready(1, { scheduledAt: "2027-02-14T09:00" }),
+          ready(2, { scheduledAt: "2027-02-14T10:00", categoryId: "cuarta" }),
+          ready(3, { scheduledAt: "2027-02-14T11:00", sets }),
+        ];
+        const scoring = { bestOf: 3, targets: [12, 12, 7] };
+        const record: TournamentAdminRecord = {
+          ...tournament({ kind }),
+          ...(kind === "evento" && {
+            scoring: undefined,
+            categoryScorings: { tercera: scoring, cuarta: scoring },
+          }),
+        };
+        const send = async (
+          matches: MatchAdminEntry[],
+          fields: Record<string, string>,
+          query = ""
+        ) => {
+          const { store, options } = setup(matches, record);
+          const result = await matchResultPage(
+            options(post(`${base}/3/resultado${query}`, fields, fragment), "3")
+          );
+          if (
+            result.kind !== "render" ||
+            !("step" in result.view) ||
+            result.view.step !== "saved"
+          )
+            throw new Error(`not saved: ${JSON.stringify(result)}`);
+          // One lean read of the list, whatever it changes.
+          expect(store.calls.filter(c => /^(list|facts)/.test(c))).toEqual([
+            "facts t",
+          ]);
+          return result.view;
+        };
+        const twoSets: [string, string][] = [
+          ["12", "8"],
+          ["12", "10"],
+        ];
+
+        it("get marked by a later result, in any category, on the cards, the day and the count", async () => {
+          const view = await send(
+            sunday(null),
+            resultFields(twoSets, { version: 1, number: 3 })
+          );
+
+          expect(view.forgotten).toEqual([1, 2]);
+          expect(view.listed).toEqual([1, 2, 3]);
+          expect(view.days).toMatchObject([
+            { day: "2027-02-14", missingResult: true },
+          ]);
+          expect(view.missing).toMatchObject({ count: 2, pressed: false });
+          expect(view.card?.missingResult).toBe(false);
+        });
+
+        it("are unmarked when the later result is cleared", async () => {
+          const view = await send(
+            sunday([
+              [12, 8],
+              [12, 10],
+            ]),
+            resultFields(
+              [],
+              { version: 1, number: 3 },
+              { [RESULT_ACTION_FIELD]: RESULT_ACTIONS.confirmClear }
+            )
+          );
+
+          expect(view.outcome).toBe("cleared");
+          expect(view.forgotten).toEqual([]);
+          expect(view.days).toMatchObject([{ missingResult: false }]);
+          expect(view.missing).toBeUndefined();
+          expect(view.card?.missingResult).toBe(false);
+        });
+
+        it("come out right from a retry of a save that had already landed", async () => {
+          const view = await send(
+            sunday([
+              [12, 8],
+              [12, 10],
+            ]),
+            resultFields(twoSets, { version: 0, number: 3 })
+          );
+
+          expect(view.forgotten).toEqual([1, 2]);
+        });
+      }
+    );
+
+    it("goes on to the next match to load of today with Falta resultado on", async () => {
+      const { options } = setup([
+        ready(1, { scheduledAt: "2027-02-14T09:00" }),
+        ready(2, { scheduledAt: "2027-02-14T10:00" }),
+        ready(3, { scheduledAt: "2027-02-14T11:00", sets: [[12, 3]] }),
+        ready(4, { scheduledAt: "2027-02-14T12:00" }),
+      ]);
+
+      const result = await matchResultPage(
+        options(
+          post(
+            `${PATH}?falta=si`,
+            resultFields(
+              [
+                ["12", "8"],
+                ["12", "10"],
+              ],
+              { version: 1, number: 1 }
+            ),
+            fragment
+          ),
+          "1"
+        )
+      );
+
+      expect(result).toMatchObject({ view: { listed: [2], next: 2 } });
     });
 
     it("answers the form with its errors when the result is refused, like a plain form", async () => {
@@ -1045,7 +1178,7 @@ describe("matchResultPage", () => {
   });
 
   describe("the next match to load", () => {
-    const now = "2027-02-14T12:00";
+    const none = new Set<number>();
     const fact = (
       id: number,
       scheduledAt: string | null,
@@ -1066,14 +1199,14 @@ describe("matchResultPage", () => {
         fact(1, "2027-02-13T18:30", { number: 1 }),
         fact(2, "2027-02-13T18:30", { number: 3 }),
       ];
-      expect(nextToLoad(same, {}, 1, now)).toBe(3);
-      expect(nextToLoad(same, {}, 3, now)).toBe(2);
+      expect(nextToLoad(same, {}, 1, none)).toBe(3);
+      expect(nextToLoad(same, {}, 3, none)).toBe(2);
     });
 
     it("goes on to the undated matches after the last dated one", () => {
       const list = [fact(1, "2027-02-13T18:30"), fact(2, null)];
-      expect(nextToLoad(list, {}, 1, now)).toBe(2);
-      expect(nextToLoad(list, {}, 2, now)).toBeUndefined();
+      expect(nextToLoad(list, {}, 1, none)).toBe(2);
+      expect(nextToLoad(list, {}, 2, none)).toBeUndefined();
     });
 
     it("never goes back to an earlier pending match when one is saved out of order", () => {
@@ -1082,8 +1215,8 @@ describe("matchResultPage", () => {
         fact(2, "2027-02-13T19:00"),
         fact(3, "2027-02-13T20:00"),
       ];
-      expect(nextToLoad(list, {}, 2, now)).toBe(3);
-      expect(nextToLoad(list, {}, 3, now)).toBeUndefined();
+      expect(nextToLoad(list, {}, 2, none)).toBe(3);
+      expect(nextToLoad(list, {}, 3, none)).toBeUndefined();
     });
   });
 
@@ -1458,7 +1591,7 @@ describe("matchResultPage", () => {
       expect(first).toMatchObject({
         view: {
           next: 4,
-          list: "/admin/torneos/t/partidos?dia=2027-02-13&falta=si",
+          list: "/admin/torneos/t/partidos?dia=2027-02-13&falta=si&partido=resultado#partido-4",
         },
       });
 
@@ -1488,7 +1621,7 @@ describe("matchResultPage", () => {
             },
           },
           missing: { label: "Falta resultado (1)", pressed: true },
-          list: "/admin/torneos/t/partidos?dia=2027-02-13&falta=si",
+          list: "/admin/torneos/t/partidos?dia=2027-02-13&falta=si&partido=resultado-ultimo",
         },
       });
     });

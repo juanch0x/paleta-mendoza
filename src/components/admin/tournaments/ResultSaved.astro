@@ -4,14 +4,17 @@ import type { ResultSavedView } from "@/server/admin/match-result";
 import { MATCH_NOTICE_TITLES } from "@/server/admin/tournament-matches";
 import DayChip from "./DayChip.astro";
 import MatchRow from "./MatchRow.astro";
+import MissingMark from "./MissingMark.astro";
 import MissingToggle from "./MissingToggle.astro";
 
 // The result screen's answer to the matches page's dialog after a save or a
 // clear (never shown on its own): the match's card as the list draws it
-// now, its day chip and the "Falta resultado" toggle as they are now, and
-// the notice the plain form's return would show. The last element is an
-// end marker: an answer cut short lacks it, and the dialog then loads the
-// list again instead of trusting half a card. The dialog (result-dialog.ts)
+// now, the mark of every match missing its result (a save can mark or unmark
+// other matches), which matches are still listed, the day chips and the
+// "Falta resultado" toggle as they are now, and the notice the plain form's
+// return would show. The last element is an end marker: an answer cut short
+// lacks it, and the dialog then loads the list again instead of trusting
+// half a card. The dialog (result-dialog.ts)
 // swaps each into the list by its `data-` hook. Server-rendered, so the
 // list never draws a result the server has not confirmed.
 
@@ -32,7 +35,8 @@ const notice =
 <div
   data-result-saved
   data-outcome={view.outcome}
-  data-listed={String(view.listed)}
+  data-listed={view.listed.join(" ")}
+  data-played={view.played.join(" ")}
   data-next={view.next === undefined ? undefined : String(view.next)}
   data-list={view.list}
 >
@@ -43,13 +47,12 @@ const notice =
       </ul>
     )
   }
-  {
-    view.chip && (
-      <ul data-saved-chip>
-        <DayChip chip={view.chip} />
-      </ul>
-    )
-  }
+  <div data-saved-marks>
+    {view.forgotten.map(id => <MissingMark matchId={id} />)}
+  </div>
+  <ul data-saved-days>
+    {view.days.map(day => <DayChip chip={day} />)}
+  </ul>
   <div data-missing-slot>
     {view.missing && <MissingToggle toggle={view.missing} />}
   </div>

@@ -1,3 +1,4 @@
+import { forgottenMatches, hasResult } from "../../domain/forgotten-matches";
 import {
   dayShort,
   dayOf,
@@ -55,6 +56,7 @@ import {
   SEEN_FIELDS,
   seenOf,
   type DayChip,
+  type Forgotten,
   type MatchFilters,
   type MatchSeen,
   type MissingToggle,
@@ -82,8 +84,9 @@ import { checkFinishedChange } from "./finished-edit";
 // edit page. With JavaScript the matches page opens this same screen in a
 // dialog over the list (ResultDialog.astro): it loads this page and keeps
 // its form, and posts to it with the {@link FRAGMENT_HEADER} header, which
-// answers the saved card (and the day chip and the "Falta resultado" toggle
-// as they are now) instead of the redirect a plain form gets.
+// answers the saved card (and the missing result marks, the day chips and the
+// "Falta resultado" toggle of the whole list as they are now: a result can
+// mark or unmark other matches) instead of the redirect a plain form gets.
 //
 // The writes are guarded as the match edits are (`MatchSeen`): a save after
 // someone else changed the match writes nothing and shows what is stored
@@ -210,9 +213,11 @@ export type ResultPageView =
 
 /**
  * The answer to the dialog's save or clear: the match's card as the list
- * draws it now, whether it still passes the list's filters, its day chip
- * and the "Falta resultado" toggle as they are now (none: the toggle goes
- * away), and the next match to load. `card` is missing when the write
+ * draws it now, which matches pass the list's filters and which miss their
+ * result (the order decides, so a result can change other matches), every
+ * day chip and the "Falta resultado" toggle as they are now (none: the
+ * toggle goes away), and the next match to load. All of it comes from the
+ * one lean read of the matches. `card` is missing when the write
  * landed but the matches could not be read again: the dialog reloads the
  * list.
  */
@@ -220,12 +225,20 @@ export type ResultSavedView = {
   step: "saved";
   outcome: "saved" | "cleared";
   card?: MatchRowModel;
-  listed: boolean;
-  chip?: DayChip;
+  /** The ids of the matches in the filtered list. */
+  listed: number[];
+  /** The ids of the matches with a result: a list that differs is old. */
+  played: number[];
+  /** The ids of the matches missing their result, listed or not. */
+  forgotten: number[];
+  days: DayChip[];
   missing?: MissingToggle;
   /** The next match to load after this one, in the filtered list. */
   next?: number;
-  /** The list with the same filters (the dialog's fallback). */
+  /**
+   * Where a plain form goes back to, with its notice: the dialog loads it
+   * when the list on screen cannot take this answer.
+   */
   list: string;
 };
 
@@ -233,21 +246,22 @@ export type ResultSavedView = {
  * Whether a match is the next one to load: in the filtered list, without
  * a result, and with both pairs (a match missing a pair cannot take one).
  */
-const pending = (filters: MatchFilters, now: string) => (m: MatchListFacts) =>
-  !m.sets?.length && m.ready && matchesFilter(filters, now)(m);
+const pending =
+  (filters: MatchFilters, forgotten: Forgotten) => (m: MatchListFacts) =>
+    !m.sets?.length && m.ready && matchesFilter(filters, forgotten)(m);
 
 /**
  * The match to load after `savedId`: the next pending one after it in the
  * list's date and time order, with the filters as the list applied them.
- * `now` is Mendoza's local time. Pure.
+ * `forgotten` is what "Falta resultado" keeps. Pure.
  */
 export function nextToLoad(
   matches: readonly MatchListFacts[],
   filters: MatchFilters,
   savedId: number,
-  now: string
+  forgotten: Forgotten
 ): number | undefined {
-  const isPending = pending(filters, now);
+  const isPending = pending(filters, forgotten);
   return nextPendingId(
     [...matches]
       .sort(byDateAndTime)
@@ -585,32 +599,40 @@ export async function matchResultPage(
         ? {
             kind: "render",
             status: 200,
-            view: { step: "saved", outcome, listed: false, list: location },
+            view: {
+              step: "saved",
+              outcome,
+              listed: [],
+              played: [],
+              forgotten: [],
+              days: [],
+              list: location,
+            },
           }
         : { kind: "redirect", location };
     }
     const now = mendozaNow(options.now);
     const resolved = resolveFilters(tournament, matches, filters, now);
     const { written } = resolved;
+    const today = now.slice(0, 10);
+    const forgotten = forgottenMatches(matches, today);
     const saved = matches.find(m => m.id === id);
     const next =
-      outcome === "saved" ? nextToLoad(matches, written, id, now) : undefined;
-    if (!fragment) {
-      return {
-        kind: "redirect",
-        location:
-          outcome === "saved"
-            ? returnAfterResult(at, written, next)
-            : returnToMatches(
-                at,
-                written,
-                "result-cleared",
-                saved && { match: saved, now }
-              ),
-      };
-    }
+      outcome === "saved"
+        ? nextToLoad(matches, written, id, forgotten)
+        : undefined;
+    const location =
+      outcome === "saved"
+        ? returnAfterResult(at, written, next)
+        : returnToMatches(
+            at,
+            written,
+            "result-cleared",
+            saved && { match: saved, forgotten }
+          );
+    if (!fragment) return { kind: "redirect", location };
     const ordered = [...matches].sort(byDateAndTime);
-    const day = dayOf(saved?.scheduledAt ?? null);
+    const missing = missingToggle(at, ordered, written, forgotten);
     return {
       kind: "render",
       status: 200,
@@ -626,23 +648,22 @@ export async function matchResultPage(
               resultPath(at, id, written),
               false
             ),
-            now,
+            missingResult: forgotten.has(id),
           }),
         }),
-        listed: saved ? matchesFilter(written, now)(saved) : false,
-        ...(day && {
-          chip: dayStrip(at, ordered, matchDays(ordered), resolved, {
-            fallback: resolved.fallback,
-            today: now.slice(0, 10),
-            now,
-          }).days.find(chip => chip.day === day),
-        }),
-        ...(() => {
-          const toggle = missingToggle(at, ordered, written, now);
-          return toggle ? { missing: toggle } : {};
-        })(),
+        listed: ordered
+          .filter(matchesFilter(written, forgotten))
+          .map(m => m.id),
+        played: ordered.filter(hasResult).map(m => m.id),
+        forgotten: [...forgotten],
+        days: dayStrip(at, ordered, matchDays(ordered), resolved, {
+          fallback: resolved.fallback,
+          today,
+          forgotten,
+        }).days,
+        ...(missing && { missing }),
         ...(next !== undefined && { next }),
-        list: matchesPath(at, written),
+        list: location,
       },
     };
   };

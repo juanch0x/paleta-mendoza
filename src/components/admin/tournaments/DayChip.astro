@@ -6,7 +6,7 @@ import { CHIP, IDLE_CHIP, SELECTED_CHIP } from "./day-chip-classes";
 // A day with a match missing its result has red text and a red dot (not
 // color alone: its name says "falta cargar resultados"). Drawn by
 // MatchFilterBar, and again by the result screen's answer to the dialog,
-// which swaps this item (`data-day-item`) after a save.
+// which swaps the whole strip after a save.
 
 export interface Props {
   chip: DayChip;
@@ -15,7 +15,7 @@ export interface Props {
 const { chip } = Astro.props;
 ---
 
-<li class="flex" data-day-item={chip.day}>
+<li class="flex">
   <a
     href={chip.href}
     aria-label={chip.label}

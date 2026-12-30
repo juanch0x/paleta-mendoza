@@ -1,3 +1,4 @@
+import { forgottenMatches, hasResult } from "../../domain/forgotten-matches";
 import {
   dayButtonLabel,
   dayChipParts,
@@ -48,7 +49,6 @@ import { checkFinishedChange } from "./finished-edit";
 import { rowEdit, type RowEdit } from "./editable-row";
 import {
   A_DEFINIR,
-  isMissingResult,
   matchAnchor,
   matchRow,
   resultText,
@@ -96,7 +96,7 @@ export type MatchFilters = {
    */
   day?: string;
   categoryId?: string;
-  /** "Falta resultado": only the matches whose result is missing. */
+  /** "Falta resultado": only the forgotten matches (`forgottenMatches`). */
   missing?: boolean;
 };
 
@@ -224,8 +224,10 @@ export const MATCH_NOTICE_TITLES: Record<MatchNotice, string> = {
     "Se guardaron los cambios del partido. Las parejas cambiaron de lado y el resultado se dio vuelta con ellas: gana la misma pareja.",
   deleted: "Se borró el partido",
   "result-saved": "Se guardó el resultado",
+  // Only about what comes after (the save may have marked earlier matches),
+  // and "listos": one still without both pairs cannot take a result.
   "result-last":
-    "Se guardó el resultado. No quedan partidos sin resultado en esta lista.",
+    "Se guardó el resultado. Más abajo en la lista no hay partidos listos para cargar.",
   "result-cleared": "Se borró el resultado",
 };
 
@@ -240,42 +242,50 @@ const SAVED_PARAM = "cual";
 /** The match as the filters see it. */
 type FilteredFacts = Pick<
   MatchAdminEntry,
-  "scheduledAt" | "categoryId" | "sets"
+  "id" | "scheduledAt" | "categoryId" | "sets"
 >;
+
+/**
+ * The ids of the matches missing their result: `forgottenMatches` over every
+ * match of the tournament. Whoever reads the matches computes it once and
+ * hands it on, so the cards, the day strip, the toggle and the return after
+ * a save agree.
+ */
+export type Forgotten = ReadonlySet<number>;
 
 /**
  * Whether `match` passes the filters. "Todos" (or no day) keeps every day,
  * undated matches included; a calendar day keeps only that day's matches.
- * `now` is Mendoza's local time, for "Falta resultado".
+ * "Falta resultado" keeps the `forgotten` ones.
  */
 export const matchesFilter =
-  (filters: MatchFilters, now: string) => (match: FilteredFacts) => {
+  (filters: MatchFilters, forgotten: Forgotten) => (match: FilteredFacts) => {
     const day = filterDay(filters);
     return (
       (!day || dayOf(match.scheduledAt) === day) &&
       (!filters.categoryId || match.categoryId === filters.categoryId) &&
-      (!filters.missing || isMissingResult(match, now))
+      (!filters.missing || forgotten.has(match.id))
     );
   };
 
 /**
  * The filters that would hide `match` (its day, category or missing result
- * no longer matches them), at `now` (Mendoza local time). Pure.
+ * no longer matches them). Pure.
  */
 export function hidingFilters(
   filters: MatchFilters,
   match: FilteredFacts,
-  now: string
+  forgotten: Forgotten
 ): FilterName[] {
   return FILTER_NAMES.filter(
     name =>
       filters[name] !== undefined &&
-      !matchesFilter({ [name]: filters[name] }, now)(match)
+      !matchesFilter({ [name]: filters[name] }, forgotten)(match)
   );
 }
 
-/** A saved match, and Mendoza's local time when it was saved. */
-export type SavedMatch = { match: { id: number } & FilteredFacts; now: string };
+/** A saved match, and the tournament's forgotten matches after the save. */
+export type SavedMatch = { match: FilteredFacts; forgotten: Forgotten };
 
 /**
  * Back to the matches page with the same filters, with a notice and, for a
@@ -292,7 +302,9 @@ export function returnToMatches(
   notice: MatchNotice,
   saved?: SavedMatch
 ): string {
-  const dropped = saved ? hidingFilters(filters, saved.match, saved.now) : [];
+  const dropped = saved
+    ? hidingFilters(filters, saved.match, saved.forgotten)
+    : [];
   const kept = { ...filters };
   for (const name of dropped) delete kept[name];
   if (dropped.includes("day")) kept.day = ALL_DAYS;
@@ -309,13 +321,15 @@ export function returnToMatches(
  * Why the saved match is shown without some filters: one sentence per
  * dropped filter ("El partido pasó al domingo 14 de febrero.", "Se guardó
  * en Segunda.", "El partido ya tiene resultado."), then that the filters
- * were taken off. `now` is Mendoza's local time. Pure.
+ * were taken off. A match without a result that is not forgotten may well
+ * have been played, so the note only says that the filter leaves it out.
+ * `matches` is every match of the tournament. Pure.
  */
 export function movedNotes(
   query: URLSearchParams,
   matches: readonly MatchAdminEntry[],
   categories: readonly Category[],
-  now: string
+  forgotten: Forgotten
 ): string[] {
   const keys = (query.get(DROPPED_PARAM) ?? "").split(",");
   const dropped = FILTER_NAMES.filter(name => keys.includes(FILTER_KEYS[name]));
@@ -330,10 +344,10 @@ export function movedNotes(
     }
     if (name === "categoryId")
       return `Se guardó en ${categories.find(c => c.id === match.categoryId)?.name ?? match.categoryId}.`;
-    if (isMissingResult(match, now)) return [];
-    return match.sets?.length
+    if (forgotten.has(match.id)) return [];
+    return hasResult(match)
       ? "El partido ya tiene resultado."
-      : "El partido todavía no se jugó.";
+      : "Por ahora, el partido no aparece en «Falta resultado».";
   });
   if (notes.length === 0) return [];
   notes.push(
@@ -576,13 +590,17 @@ export function dayStrip(
   matches: readonly FilteredFacts[],
   days: readonly string[],
   filters: { day: string | undefined; written: MatchFilters },
-  context: { fallback: string | undefined; today: string; now: string }
+  context: {
+    fallback: string | undefined;
+    today: string;
+    forgotten: Forgotten;
+  }
 ): DayStrip {
-  const { fallback, today, now } = context;
+  const { fallback, today, forgotten } = context;
   const keep = { ...filters.written };
   const redDays = new Set(
     matches.flatMap(m =>
-      isMissingResult(m, now) ? (dayOf(m.scheduledAt) ?? []) : []
+      forgotten.has(m.id) ? (dayOf(m.scheduledAt) ?? []) : []
     )
   );
   return {
@@ -621,11 +639,10 @@ export function missingToggle(
   slug: TournamentRef,
   matches: readonly FilteredFacts[],
   written: MatchFilters,
-  now: string
+  forgotten: Forgotten
 ): MissingToggle | undefined {
-  const scope = { ...written, missing: undefined };
   const count = matches.filter(
-    m => matchesFilter(scope, now)(m) && isMissingResult(m, now)
+    matchesFilter({ ...written, missing: true }, forgotten)
   ).length;
   const pressed = Boolean(written.missing);
   if (count === 0 && !pressed) return undefined;
@@ -653,8 +670,9 @@ export function clearFiltersHref(
  * The matches page's list: the filter bar (the day strip, the Categoría
  * select, the "Falta resultado" toggle) and the filtered matches grouped by
  * day, in date, time and number order (undated last, only under "Todos").
- * `now` is Mendoza's local time (`mendozaNow`), for "Falta resultado" and
- * today. Pure.
+ * `matches` is every match of the tournament ("Falta resultado" depends on
+ * all of them); `now` is Mendoza's local time (`mendozaNow`), for today.
+ * Pure.
  */
 export function matchesList(
   tournament: Pick<TournamentAdminRecord, "slug" | "status" | "kind">,
@@ -675,6 +693,7 @@ export function matchesList(
   const categoryName = (id: string) =>
     categories.find(c => c.id === id)?.name ?? id;
   const ordered = [...matches].sort(byDateAndTime);
+  const forgotten = forgottenMatches(matches, today);
   const days = matchDays(ordered);
   const withMatches = new Set(ordered.map(m => m.categoryId));
   const { fallback, ...effective } = resolveFilters(
@@ -690,7 +709,7 @@ export function matchesList(
         strip: dayStrip(slug, ordered, days, effective, {
           fallback,
           today,
-          now,
+          forgotten,
         }),
         category: {
           action: matchesPath(slug),
@@ -716,7 +735,7 @@ export function matchesList(
             selected: (written.categoryId ?? "") === option.id,
           })),
         },
-        missing: missingToggle(slug, ordered, written, now),
+        missing: missingToggle(slug, ordered, written, forgotten),
         clearHref: clearFiltersHref(slug, written),
       }
     : undefined;
@@ -730,11 +749,11 @@ export function matchesList(
         resultPath(slug, match.id, written),
         locked
       ),
-      now,
+      missingResult: forgotten.has(match.id),
     });
 
   const groups: MatchDayGroup[] = [];
-  for (const match of ordered.filter(matchesFilter(written, now))) {
+  for (const match of ordered.filter(matchesFilter(written, forgotten))) {
     const key = dayOf(match.scheduledAt) ?? "sin-fecha";
     let group = groups.at(-1);
     if (group?.key !== key) {
@@ -823,7 +842,14 @@ export async function matchesPage(
   const note = finishedNote(tournament, kindOf(tournament), panel?.role);
   const notice = noticeOf(query);
   const now = mendozaNow(options.now);
-  const moved = notice ? movedNotes(query, matches, categories, now) : [];
+  const moved = notice
+    ? movedNotes(
+        query,
+        matches,
+        categories,
+        forgottenMatches(matches, now.slice(0, 10))
+      )
+    : [];
   return {
     kind: "render",
     status: 200,
@@ -1539,24 +1565,36 @@ export async function newMatchPage(
     return render(409, errors, errors.length ? undefined : "conflict");
   }
   const now = mendozaNow(options.now);
+  const match = {
+    id: outcome.created,
+    scheduledAt: check.value.scheduledAt,
+    categoryId: check.value.categoryId,
+    sets: null,
+  };
   return {
     kind: "redirect",
     location: returnToMatches(
       tournament,
       resolveFilters(tournament, data.matches, filters, now).written,
       "added",
-      {
-        match: {
-          id: outcome.created,
-          scheduledAt: check.value.scheduledAt,
-          categoryId: check.value.categoryId,
-          sets: null,
-        },
-        now,
-      }
+      { match, forgotten: forgottenAfter(data.matches, match, now) }
     ),
   };
 }
+
+/**
+ * The forgotten matches once `saved` is stored: the matches the page already
+ * read, with the saved one as it is now (`now` is Mendoza's local time).
+ */
+const forgottenAfter = (
+  matches: readonly FilteredFacts[],
+  saved: FilteredFacts,
+  now: string
+): Forgotten =>
+  forgottenMatches(
+    [...matches.filter(m => m.id !== saved.id), saved],
+    now.slice(0, 10)
+  );
 
 /** Errors in form order. */
 /** The field errors in the words of the tournament's kind. */
@@ -1772,21 +1810,19 @@ export async function editMatchPage(
     return render(409, errors, errors.length ? undefined : "conflict");
   }
   const now = mendozaNow(options.now);
+  const saved = {
+    id: match.id,
+    scheduledAt: check.value.scheduledAt,
+    categoryId: check.value.categoryId,
+    sets: match.sets,
+  };
   return {
     kind: "redirect",
     location: returnToMatches(
       tournament,
       resolveFilters(tournament, data.matches, filters, now).written,
       sidesChange === "swap" ? "saved-swapped" : "saved",
-      {
-        match: {
-          id: match.id,
-          scheduledAt: check.value.scheduledAt,
-          categoryId: check.value.categoryId,
-          sets: match.sets,
-        },
-        now,
-      }
+      { match: saved, forgotten: forgottenAfter(data.matches, saved, now) }
     ),
   };
 }
@@ -1855,15 +1891,19 @@ export async function deleteMatchPage(
     };
   }
 
+  // The list of the whole tournament: a missing result depends on the
+  // other matches.
   const row = matchesList(
     tournament,
-    [match],
+    data.matches,
     data.categories,
     data.stages,
     { day: ALL_DAYS },
     { add: { state: "hidden" }, result: { state: "hidden" } },
     mendozaNow(options.now)
-  ).groups[0].rows[0];
+  )
+    .groups.flatMap(group => group.rows)
+    .find(({ id }) => id === match.id)!;
   const render = (
     status: number,
     failure?: "notDeleted" | "deleteFailed",

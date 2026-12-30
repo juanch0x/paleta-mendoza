@@ -4,16 +4,18 @@ import {
   cardReasonId,
   type MatchRowModel,
 } from "@/server/admin/match-row";
+import MissingMark from "./MissingMark.astro";
 
 // One match of the matches list as a card (the owner's chosen prototype,
 // variant A; `matchRow` in src/server/admin/match-row.ts decides what it
 // shows). First line: on the left the time and the category and stage
 // badges, so they line up across cards; on the right, centered on the first
-// line, a red "!" when the result is missing (decoration: the link's name
-// says it) and the accent chevron of the link. A missing result also turns
-// the border red. Then one line per pair, with each set's games in
-// right-aligned columns, so the two pairs' games line up per set. The whole
-// card body is one link to the match's result screen (issue 24; its
+// line, a red "!" when the result is missing (MissingMark, which also adds
+// its words to the link's name) and the accent chevron of the link. The
+// border is red while the mark is there, so the result dialog only swaps the
+// mark (`data-mark-slot`) when a save changes this card's. Then one line per
+// pair, with each set's games in right-aligned columns, so the two pairs'
+// games line up per set. The whole card body is one link to the match's result screen (issue 24; its
 // accessible name is `row.label`), which links on to the edit page; with
 // JavaScript it opens that screen in a dialog over the list
 // (ResultDialog.astro, through `data-result-link`). A finished tournament
@@ -38,12 +40,10 @@ const pill = "rounded-full px-2 text-sm leading-6 whitespace-nowrap";
 
 <li
   id={row.anchor}
-  class:list={[
-    "scroll-mt-4 rounded-lg border-2",
-    row.missingResult ? "border-danger-border" : "border-border",
-  ]}
+  class="border-border has-[[data-missing-result]]:border-danger-border scroll-mt-4 rounded-lg border-2"
   data-match-row
   data-match-id={row.id}
+  data-played={row.result ? "" : undefined}
 >
   <Body
     {...cardAttributes(row)}
@@ -60,17 +60,9 @@ const pill = "rounded-full px-2 text-sm leading-6 whitespace-nowrap";
         <span class:list={[pill, "bg-muted"]}>{row.stage}</span>
       </div>
       <div class="flex h-7 shrink-0 items-center gap-2">
-        {
-          row.missingResult && (
-            <span
-              aria-hidden="true"
-              data-missing-result
-              class="bg-danger text-background inline-flex size-4.5 shrink-0 items-center justify-center rounded-full text-xs leading-none font-bold"
-            >
-              !
-            </span>
-          )
-        }
+        <span class="contents" data-mark-slot>
+          {row.missingResult && <MissingMark matchId={row.id} />}
+        </span>
         {
           isLink && (
             <svg

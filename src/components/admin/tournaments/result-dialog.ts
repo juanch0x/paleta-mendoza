@@ -13,16 +13,19 @@ import { enhanceResultForm } from "./result-form";
 // server-rendered markup and there is no second template to keep in step.
 //
 // - Back (Android's button or the browser's) closes the dialog instead of
-//   leaving the list: opening it pushes a history entry, and a capturing
-//   `popstate` listener closes the dialog and stops Astro's router from
-//   re-rendering the list for that entry.
+//   leaving the list: opening it pushes a history entry, and `onPopState`
+//   closes the dialog. Astro's router must not render the list again for it
+//   (that would lose the notice and the focus), so `onPopState` runs before
+//   the router's own listener, called by the one Layout.astro adds first.
+//   It stops the event only when the entry is the list already on screen.
 // - Saving: the browser checks first (result-form.ts, the same pure rules
 //   as the server), then the form is sent with `fetch` while the dialog
 //   says "Guardando…" with its inputs disabled. Nothing changes in the list
 //   before the server answers (no optimistic update). The answer is the
-//   saved card, its day chip and the "Falta resultado" toggle, all rendered
-//   by the server (ResultSaved.astro); they replace their twins in the
-//   list, the dialog closes, the notice shows at the top, and the next
+//   saved card, the missing result marks of every match (a result can mark
+//   or unmark others), the day chips and the "Falta resultado" toggle, all
+//   rendered by the server (ResultSaved.astro); they replace their twins in
+//   the list, the dialog closes, the notice shows at the top, and the next
 //   match to load gets the focus.
 // - A refusal (a conflict, a check the server repeats) keeps the dialog
 //   open with the server's panel. A failure keeps it open with what was
@@ -69,13 +72,35 @@ export const DIALOG_LINKS = {
   signIn: "Ingresar",
 } as const;
 
-/** Loading another page; replaced in tests (jsdom cannot navigate). */
+declare global {
+  interface Window {
+    /** Called on `popstate` before Astro's router (Layout.astro). */
+    beforeRouterPopState?: (event: PopStateEvent) => void;
+  }
+}
+
+/** A page's address without its hash. */
+const pageOf = ({ pathname, search }: Location | URL) => pathname + search;
+
+/** Loading the list again; replaced in tests (jsdom cannot navigate). */
 export const dialogEnvironment = {
-  navigate: (url: string) => window.location.assign(url),
+  /**
+   * In place of the list's entry, so Back does not find it twice. An
+   * address that differs only in its hash would not load: that one reloads.
+   */
+  navigate: (url: string) => {
+    const same =
+      pageOf(new URL(url, window.location.href)) === pageOf(window.location);
+    if (!same) return window.location.replace(url);
+    history.replaceState(history.state, "", url);
+    window.location.reload();
+  },
 };
 
 /** The token of the history entry the open dialog pushed, if any. */
 let openEntry: string | undefined;
+/** The list on screen, by its address; none while the router leaves it. */
+let onScreen: string | undefined;
 let listening = false;
 /** A `history.back()` is on its way (a second close must not go back twice). */
 let closing = false;
@@ -104,10 +129,14 @@ function closeNow(dialog: HTMLDialogElement) {
  * Closes the dialog. While it has its history entry, going back pops it
  * (the `popstate` listener closes the dialog), so Back and "Cancelar" leave
  * history as it was before the dialog opened. A second request before the
- * first one's `popstate` arrives does nothing (it would leave the list).
+ * first one's `popstate` arrives does not go back again (it would leave the
+ * list).
  */
 function requestClose(dialog: HTMLDialogElement, then?: () => void) {
-  if (closing) return;
+  if (closing) {
+    afterClose = then ?? afterClose;
+    return;
+  }
   afterClose = then;
   if (openEntry !== undefined) {
     closing = true;
@@ -116,22 +145,20 @@ function requestClose(dialog: HTMLDialogElement, then?: () => void) {
 }
 
 /**
- * Runs before Astro's router (capture, on `window`): leaving the dialog's
- * entry closes the dialog and is not a navigation; landing on a stale entry
- * of a closed dialog (Forward) stays on the list as it is.
+ * Runs before Astro's router. Landing on an entry of the list already on
+ * screen (Back from the dialog, or Forward to its entry once closed) is not
+ * a navigation, so the router does not hear of it. Any other entry is the
+ * router's to render, even one the dialog left behind. Either way, leaving
+ * the dialog's entry closes the dialog.
  */
 function onPopState(event: PopStateEvent) {
   const dialog = dialogOf();
   if (!dialog) return;
+  if (onScreen === pageOf(window.location)) event.stopImmediatePropagation();
   const token = (history.state as Record<string, unknown> | null)?.[ENTRY_KEY];
-  if (openEntry !== undefined) {
-    if (token === openEntry) return;
-    openEntry = undefined;
-    event.stopImmediatePropagation();
-    closeNow(dialog);
-    return;
-  }
-  if (token !== undefined) event.stopImmediatePropagation();
+  if (openEntry === undefined || token === openEntry) return;
+  openEntry = undefined;
+  closeNow(dialog);
 }
 
 const parse = (html: string) =>
@@ -232,14 +259,19 @@ export function setUpResultDialog() {
   openEntry = undefined;
   afterClose = undefined;
   closing = false;
+  onScreen = undefined;
   session++;
   const dialog = dialogOf();
   const list = document.querySelector<HTMLElement>("[data-match-list]");
   if (!dialog || !list || typeof dialog.showModal !== "function") return;
   if (!listening) {
-    window.addEventListener("popstate", onPopState, { capture: true });
+    window.beforeRouterPopState = onPopState;
+    document.addEventListener("astro:before-preparation", () => {
+      onScreen = undefined;
+    });
     listening = true;
   }
+  onScreen = pageOf(window.location);
   const slot = dialog.querySelector<HTMLElement>("[data-result-slot]")!;
   const status = dialog.querySelector<HTMLElement>("[data-result-status]")!;
   const say = (text: string) => {
@@ -330,37 +362,79 @@ export function setUpResultDialog() {
     if (empty) list!.replaceChildren(empty.content.cloneNode(true));
   }
 
-  /** Swaps the server's saved card, chip, toggle and notice into the list. */
-  function applyToList(saved: HTMLElement, card: Element, matchId: string) {
-    const current = list!.querySelector(
-      `[data-match-id="${CSS.escape(matchId)}"]`
+  /**
+   * Whether the list on screen is too old to take the answer in place:
+   * someone else changed other matches, or the default day turned over, so
+   * it lacks a listed card, shows another card with a result it no longer
+   * has (or without the one it has), or is on another day.
+   */
+  function isOutdated(saved: HTMLElement, matchId: string) {
+    const idsOf = (ids: string | undefined) =>
+      (ids ?? "").split(" ").filter(Boolean);
+    const played = new Set(idsOf(saved.dataset.played));
+    /** The selected day's link; none under "Todos". */
+    const dayIn = (strip: Element | null) =>
+      strip?.querySelector("[aria-current]")?.getAttribute("href");
+    return (
+      dayIn(document.querySelector("[data-day-strip]")) !==
+        dayIn(saved.querySelector("[data-saved-days]")) ||
+      idsOf(saved.dataset.listed).some(id => {
+        const row = list!.querySelector<HTMLElement>(
+          `[data-match-id="${CSS.escape(id)}"]`
+        );
+        return (
+          !row || (id !== matchId && played.has(id) !== "played" in row.dataset)
+        );
+      })
     );
-    if (current) {
-      if (saved.dataset.listed === "false") {
-        const group = current.closest("section");
-        current.remove();
-        if (group && !group.querySelector("[data-match-row]")) group.remove();
-        if (!list!.querySelector("[data-match-row]")) showEmptyList();
-      } else {
-        current.replaceWith(document.importNode(card, true));
+  }
+
+  /** Takes a card out of the list, with its day when it was the last one. */
+  function removeCard(row: Element) {
+    const group = row.closest("section");
+    row.remove();
+    if (group && !group.querySelector("[data-match-row]")) group.remove();
+  }
+
+  /** A copy of what the server drew in `source`, for the list. */
+  const copyOf = (source: Element) =>
+    [...source.childNodes].map(node => document.importNode(node, true));
+
+  /**
+   * Swaps the server's saved card, marks, day chips, toggle and notice into
+   * the list. The server says which matches are listed and which are marked;
+   * nothing is decided here.
+   */
+  function applyToList(saved: HTMLElement, card: Element, matchId: string) {
+    const listed = new Set((saved.dataset.listed ?? "").split(" "));
+    for (const row of list!.querySelectorAll<HTMLElement>("[data-match-row]")) {
+      const id = row.dataset.matchId ?? "";
+      if (!listed.has(id)) {
+        removeCard(row);
+        continue;
       }
+      if (id === matchId) {
+        row.replaceWith(document.importNode(card, true));
+        continue;
+      }
+      const mark = saved.querySelector(
+        `[data-saved-marks] [data-missing-result="${CSS.escape(id)}"]`
+      );
+      row
+        .querySelector("[data-mark-slot]")
+        ?.replaceChildren(...(mark ? [document.importNode(mark, true)] : []));
     }
-    const chip = saved.querySelector("[data-saved-chip] > li");
-    const day = chip?.getAttribute("data-day-item");
-    if (chip && day)
+    if (!list!.querySelector("[data-match-row]")) showEmptyList();
+    const days = saved.querySelector("[data-saved-days]");
+    if (days)
       document
-        .querySelector(`[data-day-strip] [data-day-item="${CSS.escape(day)}"]`)
-        ?.replaceWith(document.importNode(chip, true));
+        .querySelector("[data-day-strip]")
+        ?.replaceChildren(...copyOf(days));
     const toggleSlot = saved.querySelector("[data-missing-slot]");
     const pageSlot = document.querySelector(
       "[data-match-filters] [data-missing-slot]"
     );
-    if (toggleSlot && pageSlot)
-      pageSlot.replaceChildren(
-        ...[...toggleSlot.childNodes].map(node =>
-          document.importNode(node, true)
-        )
-      );
+    if (toggleSlot && pageSlot) pageSlot.replaceChildren(...copyOf(toggleSlot));
     const notice = saved.querySelector("[data-saved-notice] > *");
     if (notice)
       document
@@ -475,14 +549,28 @@ export function setUpResultDialog() {
         ? answer.page.querySelector<HTMLElement>("[data-result-saved]")
         : null;
       if (saved) {
+        // The user went to another page while this was being saved: there is
+        // no list to update, and loading it would take them off that page
+        // and lose what they are typing.
+        if (!list!.isConnected) return;
         const card = saved.querySelector("[data-saved-card] > li");
+        const reload = () =>
+          requestClose(dialog!, () =>
+            dialogEnvironment.navigate(
+              saved.dataset.list ?? window.location.href
+            )
+          );
         // Cut short (no end marker), or the matches could not be read
         // again: the list is loaded again, even when the dialog moved on,
         // so it never keeps the card from before a save that landed.
         if (!card || !saved.querySelector("[data-fragment-end]")) {
-          dialogEnvironment.navigate(
-            saved.dataset.list ?? window.location.href
-          );
+          reload();
+          return;
+        }
+        // Too old to patch: loaded again too, unless another match is open
+        // by now (what is being typed there matters more).
+        if ((current() || !dialog!.open) && isOutdated(saved, matchId)) {
+          reload();
           return;
         }
         // The save landed: the list takes it even when the dialog moved on.

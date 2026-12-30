@@ -107,7 +107,7 @@ function setup(
     pairs: pairs.repository,
     matches: store.repository,
     today: "2027-02-10",
-    // 12:00 in Mendoza on the same day: no match is due yet.
+    // 12:00 in Mendoza on the same day: no match misses its result yet.
     now: new Date("2027-02-10T15:00:00Z"),
     log: (message: string) => logs.push(message),
   });
@@ -325,9 +325,9 @@ describe("matchesList", () => {
   });
 
   it("counts Falta resultado in the current day and category, and turns it on keeping them", () => {
-    // Sunday 12:00 in Mendoza: Saturday 20:00 (Tercera) and Sunday 10:00
-    // (Cuarta) have no result; Saturday 18:30 has one.
-    const now = "2027-02-14T12:00";
+    // Monday in Mendoza: Saturday 20:00 (Tercera) and Sunday 10:00 (Cuarta)
+    // have no result and their day has passed; Saturday 18:30 has one.
+    const now = "2027-02-15T00:00";
 
     expect(filterBar(listAt("", now)).missing).toEqual({
       label: "Falta resultado (2)",
@@ -346,11 +346,11 @@ describe("matchesList", () => {
   });
 
   it("hides Falta resultado when no match in scope misses its result", () => {
-    // Before the tournament: nothing is due yet.
+    // Before the tournament: nothing is missing yet.
     expect(filterBar(listOf("")).missing).toBeUndefined();
-    // Saturday 21:00: only Saturday's 20:00 match is due, none in Cuarta.
+    // Sunday: only Saturday's 20:00 match misses its result, none in Cuarta.
     expect(
-      filterBar(listAt("categoria=cuarta", "2027-02-13T21:00")).missing
+      filterBar(listAt("categoria=cuarta", "2027-02-14T21:00")).missing
     ).toBeUndefined();
   });
 
@@ -369,7 +369,7 @@ describe("matchesList", () => {
   });
 
   it("paints a day red when any of its matches misses the result, whatever the category filter", () => {
-    const list = listAt("categoria=cuarta", "2027-02-13T21:00");
+    const list = listAt("categoria=cuarta", "2027-02-14T21:00");
     const [saturday, sunday] = filterBar(list).strip.days;
 
     expect(saturday).toMatchObject({
@@ -520,7 +520,7 @@ describe("matchesList", () => {
   it("ignores a day or category with no match in the tournament, showing Todos / Todas selected", () => {
     const list = listAt(
       "dia=2027-03-01&categoria=primera&falta=si",
-      "2027-02-14T12:00"
+      "2027-02-15T12:00"
     );
     const bar = filterBar(list);
 
@@ -581,6 +581,97 @@ describe("matchesList", () => {
   });
 });
 
+describe.each(["federation", "evento"] as const)(
+  "Falta resultado in the list (%s)",
+  kind => {
+    /** What each part of the page says, on Saturday 13 at 23:00. */
+    const shown = (matches: MatchAdminEntry[], filters = "") => {
+      const list = listAt(
+        filters,
+        "2027-02-13T23:00",
+        tournament({ status: "in_progress", kind }),
+        matches
+      );
+      const bar = filterBar(list);
+      const rows = list.groups.flatMap(g => g.rows);
+      return {
+        rows: rows.filter(r => r.missingResult).map(r => r.id),
+        days: bar.strip.days.filter(d => d.missingResult).map(d => d.day),
+        count: bar.missing?.count ?? 0,
+        listed: rows.map(r => r.id),
+      };
+    };
+    const at = (id: number, scheduledAt: string | null, categoryId?: string) =>
+      storedMatch(id, { scheduledAt, ...(categoryId && { categoryId }) });
+    const played = (
+      id: number,
+      scheduledAt: string | null,
+      categoryId?: string
+    ) =>
+      ({
+        ...at(id, scheduledAt, categoryId),
+        sets: [[12, 3]],
+      }) as MatchAdminEntry;
+
+    it("marks nothing of today while no later match has a result, however late it is", () => {
+      expect(
+        shown([at(1, "2027-02-13T09:00"), at(2, "2027-02-13T10:00")])
+      ).toEqual({ rows: [], days: [], count: 0, listed: [1, 2] });
+    });
+
+    it("marks a match once a later one has a result, in its category or another", () => {
+      for (const category of ["tercera", "cuarta"])
+        expect(
+          shown([
+            at(1, "2027-02-13T09:00", "tercera"),
+            played(2, "2027-02-13T10:00", category),
+          ])
+        ).toEqual({
+          rows: [1],
+          days: ["2027-02-13"],
+          count: 1,
+          listed: [1, 2],
+        });
+    });
+
+    it("sees the later result even when the filters leave it out", () => {
+      const matches = [
+        at(1, "2027-02-13T09:00", "tercera"),
+        played(2, "2027-02-14T10:00", "cuarta"),
+      ];
+
+      expect(
+        shown(matches, "dia=2027-02-13&categoria=tercera&falta=si")
+      ).toEqual({ rows: [1], days: ["2027-02-13"], count: 1, listed: [1] });
+    });
+
+    it("agrees across cards, day chips and count with two forgotten matches, a past day and an undated one", () => {
+      const matches = [
+        at(1, "2027-02-12T09:00"),
+        at(2, "2027-02-13T09:00"),
+        at(3, "2027-02-13T10:00"),
+        played(4, "2027-02-13T11:00"),
+        at(5, "2027-02-13T12:00"),
+        at(6, null),
+      ];
+      const forgotten = {
+        rows: [1, 2, 3],
+        days: ["2027-02-12", "2027-02-13"],
+        count: 3,
+      };
+
+      expect(shown(matches, "dia=todos")).toEqual({
+        ...forgotten,
+        listed: [1, 2, 3, 4, 5, 6],
+      });
+      expect(shown(matches, "dia=todos&falta=si")).toEqual({
+        ...forgotten,
+        listed: [1, 2, 3],
+      });
+    });
+  }
+);
+
 describe("matchesPage", () => {
   it("reads the matches once, with the categories and stages for their names", async () => {
     const { store, pairs, options } = setup();
@@ -598,28 +689,34 @@ describe("matchesPage", () => {
     expect(pairs.calls).toEqual(["categories"]);
   });
 
-  it("flags Falta resultado by the injected clock, in Mendoza time, with no extra read", async () => {
-    const { store, options } = setup();
-
-    // 23:30 UTC on Saturday is 20:30 in Mendoza: the 20:00 match without a
-    // result is due, the 18:30 one has a result, Sunday's is still ahead.
-    const result = await matchesPage({
-      ...options(get("/admin/torneos/t/partidos")),
-      now: new Date("2027-02-13T23:30:00Z"),
-    });
-
-    if (result.kind !== "render" || "failure" in result.view)
-      throw new Error("expected the list");
-    expect(
-      result.view.list.groups.flatMap(g =>
+  it("flags Falta resultado once the day has passed in Mendoza, not in UTC, with no extra read", async () => {
+    const flagged = async (now: string) => {
+      const { store, options } = setup();
+      const result = await matchesPage({
+        ...options(get("/admin/torneos/t/partidos")),
+        now: new Date(now),
+      });
+      if (result.kind !== "render" || "failure" in result.view)
+        throw new Error("expected the list");
+      expect(store.calls).toEqual(["list t", "stages"]);
+      return result.view.list.groups.flatMap(g =>
         g.rows.map(r => [r.id, r.missingResult])
-      )
-    ).toEqual([
+      );
+    };
+
+    // 23:59 on Saturday in Mendoza, though UTC is already Sunday: the 20:00
+    // match has no result, but it may just be running late.
+    expect(await flagged("2027-02-14T02:59:00Z")).toEqual([
+      [2, false],
+      [1, false],
+      [3, false],
+    ]);
+    // 00:00 on Sunday in Mendoza.
+    expect(await flagged("2027-02-14T03:00:00Z")).toEqual([
       [2, false],
       [1, true],
       [3, false],
     ]);
-    expect(store.calls).toEqual(["list t", "stages"]);
   });
 
   it("says why a saved match shows without some filters", async () => {
@@ -659,7 +756,7 @@ describe("matchesPage", () => {
     };
 
     expect(await moved(3, "2027-02-13T23:30:00Z")).toEqual([
-      "El partido todavía no se jugó.",
+      "Por ahora, el partido no aparece en «Falta resultado».",
       "Para mostrártelo, se quitó ese filtro.",
     ]);
     expect(await moved(2, "2027-02-13T23:30:00Z")).toEqual([
@@ -906,6 +1003,25 @@ describe("newMatchPage", () => {
       kind: "redirect",
       location:
         "/admin/torneos/t/partidos?dia=todos&categoria=tercera&partido=agregado&fuera=dia%2Cfalta&cual=4#partido-4",
+    });
+  });
+
+  it("keeps Falta resultado for a new match before one with a result", async () => {
+    const { options } = setup();
+
+    // Match 2, on Saturday at 18:30, has a result.
+    const result = await newMatchPage(
+      options(
+        post(
+          `${NEW}?falta=si`,
+          matchFields({ scheduledAt: "2027-02-13T17:00" })
+        )
+      )
+    );
+
+    expect(result).toEqual({
+      kind: "redirect",
+      location: "/admin/torneos/t/partidos?falta=si&partido=agregado#partido-4",
     });
   });
 
@@ -1460,11 +1576,11 @@ describe("editMatchPage", () => {
     expect(writes(moved.store.calls)).toEqual([]);
   });
 
-  it("turns the Día filter to Todos when the match moves to another day, keeping Falta resultado while still due", async () => {
+  it("turns the Día filter to Todos when the match moves to another day, keeping Falta resultado while still missing", async () => {
     const { options } = setup();
     const path = "/admin/torneos/t/partidos/1?dia=2027-02-13&falta=si";
 
-    // Monday in Mendoza: Sunday 20:00 is still past, with no result.
+    // Monday in Mendoza: Sunday has passed too, with no result.
     const result = await editMatchPage({
       ...options(post(path, match1({ scheduledAt: "2027-02-14T20:00" })), "1"),
       now: new Date("2027-02-15T15:00:00Z"),
@@ -1477,20 +1593,34 @@ describe("editMatchPage", () => {
     });
   });
 
-  it("drops Falta resultado when the match moves to a time not yet due", async () => {
-    const { options } = setup();
+  it("drops Falta resultado when the match moves after the last result", async () => {
     const path = "/admin/torneos/t/partidos/1?falta=si";
+    // Saturday in Mendoza. Match 4, at 21:00, has a result, so match 1, at
+    // 20:00, misses its own.
+    const moveTo = async (scheduledAt: string) => {
+      const { store, options } = setup([
+        ...FIXTURE,
+        storedMatch(4, { scheduledAt: "2027-02-13T21:00", sets: [[12, 3]] }),
+      ]);
+      const result = await editMatchPage({
+        ...options(post(path, match1({ scheduledAt })), "1"),
+        now: new Date("2027-02-13T15:00:00Z"),
+      });
+      expect(store.calls.filter(call => /^(list|facts)/.test(call))).toEqual([
+        "list t",
+      ]);
+      return result;
+    };
 
-    // Saturday 20:30 in Mendoza: the 20:00 match is due; Sunday's is not.
-    const result = await editMatchPage({
-      ...options(post(path, match1({ scheduledAt: "2027-02-14T20:00" })), "1"),
-      now: new Date("2027-02-13T23:30:00Z"),
-    });
-
-    expect(result).toEqual({
+    expect(await moveTo("2027-02-13T22:00")).toEqual({
       kind: "redirect",
       location:
         "/admin/torneos/t/partidos?partido=guardado&fuera=falta&cual=1#partido-1",
+    });
+    // Still before it: still missing, so the filter stays.
+    expect(await moveTo("2027-02-13T20:30")).toEqual({
+      kind: "redirect",
+      location: "/admin/torneos/t/partidos?falta=si&partido=guardado#partido-1",
     });
   });
 
@@ -1560,7 +1690,7 @@ describe("editMatchPage", () => {
 
     const result = await editMatchPage({
       ...options(post(path, match1()), "1"),
-      now: new Date("2027-02-13T23:30:00Z"),
+      now: new Date("2027-02-14T15:00:00Z"),
     });
 
     expect(result).toEqual({
@@ -1857,12 +1987,14 @@ describe("deleteMatchPage", () => {
         sideA: ANA_BETO,
         sideB: null,
       }),
+      // A later result: match 1 misses its own, which only the whole
+      // tournament tells.
+      storedMatch(2, { scheduledAt: "2027-02-13T21:00", sets: [[12, 3]] }),
     ]);
 
-    const result = await deleteMatchPage({
-      ...options(get("/admin/torneos/t/partidos/1/borrar"), "1"),
-      now: new Date("2027-02-13T23:30:00Z"),
-    });
+    const result = await deleteMatchPage(
+      options(get("/admin/torneos/t/partidos/1/borrar"), "1")
+    );
 
     if (result.kind !== "render" || !("match" in result.view))
       throw new Error("expected the confirmation");
