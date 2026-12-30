@@ -47,6 +47,9 @@ const {
 const id = Astro.props.id ?? `field-${name}`;
 const hintId = hint ? `${id}-hint` : undefined;
 const errorId = error ? `${id}-error` : undefined;
+// Safari on an iPhone sizes its own date and time fields: they ignore the
+// width and push the whole page sideways unless their look is ours.
+const ownLook = type === "date" || type === "time" || type === "datetime-local";
 const describedBy = [errorId, hintId].filter(Boolean).join(" ") || undefined;
 ---
 
@@ -88,6 +91,7 @@ const describedBy = [errorId, hintId].filter(Boolean).join(" ") || undefined;
     aria-describedby={describedBy}
     class:list={[
       "bg-background text-foreground mt-2 block min-h-12 w-full rounded-lg border-2 px-4 py-2 text-lg",
+      ownLook && "appearance-none",
       error ? "border-danger-border" : "border-foreground/40",
       readonly && "bg-muted/60 cursor-not-allowed",
     ]}
