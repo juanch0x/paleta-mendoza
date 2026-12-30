@@ -312,6 +312,14 @@ export const NO_TOURNAMENTS_YET = "Todavía no hay torneos cargados.";
 /** The empty list of an operator, who sees only their assigned ones. */
 export const NO_TOURNAMENTS_ASSIGNED = "Todavía no tenés torneos asignados.";
 
+/** What the list reads; the panel's home reads it too (./home.ts). */
+export type TournamentListOptions = Pick<
+  TournamentPageOptions,
+  "panel" | "log"
+> & {
+  tournaments: Pick<TournamentAdminRepository, "list" | "listAssignedTo">;
+};
+
 /**
  * The Torneos list, the one in progress and the drafts first. The admin
  * sees every tournament; an operator only those assigned to them in draft
@@ -319,7 +327,7 @@ export const NO_TOURNAMENTS_ASSIGNED = "Todavía no tenés torneos asignados.";
  * writes.
  */
 export async function tournamentListPage(
-  options: TournamentPageOptions
+  options: TournamentListOptions
 ): Promise<PageResult<TournamentListView>> {
   const { panel, log = defaultLog } = options;
   if (

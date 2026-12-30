@@ -10,7 +10,7 @@ import {
   createD1TournamentAdminRepository,
 } from "./d1";
 import { createD1EventoAdminRepository } from "./d1-eventos";
-import type { TournamentLifecycle } from "./types";
+import type { TournamentAdminRepository, TournamentLifecycle } from "./types";
 
 // The lifecycle (issue 25), the delay and notice (issue 27) and the
 // finished-edit stamp (issue 30), shared by both kinds (issue 39), run on a
@@ -99,7 +99,9 @@ const KINDS: {
   a: string;
   /** A result of category A under its scoring. */
   setsA: [number, number][];
-  store: (database: D1Database) => TournamentLifecycle;
+  store: (
+    database: D1Database
+  ) => TournamentLifecycle & Pick<TournamentAdminRepository, "list">;
 }[] = [
   {
     kind: "federation",
@@ -368,6 +370,10 @@ describe.each(KINDS)("the lifecycle statements on a $kind", k => {
         notice: "Se juega en la cancha 1",
         at: "2026-12-18T19:00:00.000Z",
       });
+      // The lists carry them too, for the panel's home.
+      expect(
+        (await store().list()).find(t => t.slug === "en-juego")
+      ).toMatchObject({ delayMinutes: 35, notice: "Se juega en la cancha 1" });
       for (const slug of ["lista", "terminado", "nada"]) {
         await expect(store().updateLiveStatus({ ...live, slug })).resolves.toBe(
           "not-in-progress"

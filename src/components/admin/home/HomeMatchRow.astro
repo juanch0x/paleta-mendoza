@@ -1,0 +1,57 @@
+---
+import type { HomeMatch } from "@/server/admin/home";
+
+// One match on a home card: when it is, its category and both pairs, and
+// "Cargar". The whole row is one link to its result screen, named by
+// `link.label`. A match with an undecided pair takes no result, so it is
+// plain text that says why. Pair names use the system sans-serif, as on the
+// matches list (MatchRow.astro).
+
+export interface Props {
+  match: HomeMatch;
+}
+
+const { match } = Astro.props;
+const Tag = match.link ? "a" : "div";
+---
+
+<Tag
+  href={match.link?.href}
+  aria-label={match.link?.label}
+  class:list={[
+    "flex min-h-14 flex-wrap items-center gap-x-3 px-[min(1rem,5vw)] pt-1.5 pb-3",
+    match.link && "hover:bg-muted text-foreground no-underline",
+  ]}
+>
+  <span class="min-w-[min(12rem,100%)] flex-1">
+    <span class="flex flex-wrap items-center gap-x-2">
+      <strong class="text-lg tabular-nums">{match.when}</strong>
+      <span
+        class="bg-muted rounded-full px-2 text-sm leading-6 whitespace-nowrap"
+      >
+        {match.category}
+      </span>
+    </span>
+    {
+      match.sides.map(side => (
+        <span class="block font-sans text-base leading-normal break-normal">
+          {side}
+        </span>
+      ))
+    }
+    {
+      !match.link && (
+        <span class="text-foreground/75 block text-base">
+          Faltan las parejas para cargar el resultado.
+        </span>
+      )
+    }
+  </span>
+  {
+    match.link && (
+      <span class="text-accent text-lg font-semibold underline underline-offset-4">
+        Cargar
+      </span>
+    )
+  }
+</Tag>

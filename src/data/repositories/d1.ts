@@ -251,7 +251,8 @@ export function createD1OperatorAssignments(
       // by its primary key: only the operator's own rows are read.
       return db.all<TournamentListEntry>(sql`
         SELECT t.slug AS slug, t.name AS name, t.club_id AS "clubId",
-          c.name AS "clubName", t.status AS status
+          c.name AS "clubName", t.status AS status,
+          t.delay_minutes AS "delayMinutes", t.notice AS notice
         FROM ${tables.operators} AS o
         JOIN ${tables.tournaments} AS t ON t.id = o.tournament_id
         JOIN clubs AS c ON c.id = t.club_id
@@ -347,6 +348,8 @@ export function createD1TournamentAdminRepository(
     clubId: tournaments.clubId,
     clubName: clubs.name,
     status: tournaments.status,
+    delayMinutes: tournaments.delayMinutes,
+    notice: tournaments.notice,
   };
   const withResults = exists(
     db
@@ -387,8 +390,6 @@ export function createD1TournamentAdminRepository(
           scoring: tournaments.scoring,
           hasResults: sql<number>`${withResults}`,
           operatorIds,
-          delayMinutes: tournaments.delayMinutes,
-          notice: tournaments.notice,
           noticeUpdatedAt: tournaments.noticeUpdatedAt,
         })
         .from(tournaments)

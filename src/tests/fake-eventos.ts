@@ -82,19 +82,22 @@ export function fakeEventos(initial: EventoAdminRecord[] = []) {
       .map(c => ({ ...c })),
   });
 
+  const listEntry = (row: EventoAdminRecord) => ({
+    slug: row.slug,
+    name: row.name,
+    clubId: row.clubId,
+    clubName: row.clubName,
+    status: row.status,
+    delayMinutes: row.delayMinutes,
+    notice: row.notice,
+  });
+
   const repository: EventoAdminRepository = {
     async list() {
       guard("list");
       return [...rows.values()]
         .reverse()
-        .map(({ slug, name, clubId, clubName, status, listed }) => ({
-          slug,
-          name,
-          clubId,
-          clubName,
-          status,
-          listed,
-        }));
+        .map(row => ({ ...listEntry(row), listed: row.listed }));
     },
     async listAssignedTo(userId) {
       guard("listAssignedTo");
@@ -103,13 +106,7 @@ export function fakeEventos(initial: EventoAdminRecord[] = []) {
         .filter(
           row => row.status !== "finished" && row.operatorIds.includes(userId)
         )
-        .map(({ slug, name, clubId, clubName, status }) => ({
-          slug,
-          name,
-          clubId,
-          clubName,
-          status,
-        }));
+        .map(listEntry);
     },
     async assignOperator({ slug, userId }) {
       guard("assignOperator");

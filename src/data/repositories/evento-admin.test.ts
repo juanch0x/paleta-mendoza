@@ -62,6 +62,8 @@ describe("D1 EventoAdminRepository", () => {
         clubId: "gye",
         clubName: "GYE",
         status: "finished",
+        delayMinutes: null,
+        notice: null,
         listed: true,
       },
       {
@@ -70,6 +72,8 @@ describe("D1 EventoAdminRepository", () => {
         clubId: "regatas",
         clubName: "Regatas",
         status: "in_progress",
+        delayMinutes: null,
+        notice: null,
         listed: true,
       },
       {
@@ -78,6 +82,8 @@ describe("D1 EventoAdminRepository", () => {
         clubId: "gye",
         clubName: "GYE",
         status: "draft",
+        delayMinutes: null,
+        notice: null,
         listed: true,
       },
     ]);

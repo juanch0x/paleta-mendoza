@@ -20,10 +20,7 @@ export interface Props {
 }
 
 const { title, backHref, backLabel = "Volver" } = Astro.props;
-// "Administración" once, also on the panel's home, whose title it is.
-const tabTitle = [...new Set([title, "Administración", SITE.title])].join(
-  " | "
-);
+const tabTitle = [title, "Administración", SITE.title].join(" | ");
 // Set by src/middleware.ts only for a user it let into the panel.
 const { panel } = Astro.locals;
 ---

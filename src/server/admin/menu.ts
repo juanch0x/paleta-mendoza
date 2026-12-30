@@ -16,8 +16,8 @@ import { TOURNAMENTS_PATH } from "./tournaments";
 // The panel's menu, built by role from the permission helper: a user sees
 // only the entries `can` lets them open. Hiding an entry is convenience; the
 // middleware and each handler decide. One list, in one order, for every
-// place that shows it: the bottom bar and "Más" on phones, the sidebar on
-// desktop, and /admin.
+// place that shows it: the bottom bar and "Más" on phones, and the sidebar
+// on desktop.
 //
 // Torneos is listed for both roles (issue 26), and so is Eventos (issue
 // 38): the admin's lists hold every tournament and evento, an operator's
@@ -98,11 +98,6 @@ const toItem = ({ section, label, href }: MenuEntry): MenuItem => ({
   label,
   href,
 });
-
-/** The sections `user` may open, in menu order. */
-export function panelMenu(user: ActingUser): MenuItem[] {
-  return allowed(user, [...DAILY, ...OTHER]).map(toItem);
-}
 
 /** The rows of "Más": the sections with no place in the bottom bar. */
 export function moreSections(

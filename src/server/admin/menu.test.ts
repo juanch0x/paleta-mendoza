@@ -1,32 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { moreSections, panelAccount, panelMenu, panelNav } from "./menu";
+import { moreSections, panelAccount, panelNav } from "./menu";
 
 const admin = { id: "u1", role: "admin" };
 const operator = { id: "u2", role: "user" };
-
-describe("panelMenu", () => {
-  it("gives the admin Torneos, Eventos, Jugadores, Clubes and Operadores", () => {
-    expect(panelMenu(admin)).toEqual([
-      { section: "tournaments", label: "Torneos", href: "/admin/torneos" },
-      { section: "eventos", label: "Eventos", href: "/admin/eventos" },
-      { section: "players", label: "Jugadores", href: "/admin/jugadores" },
-      { section: "clubs", label: "Clubes", href: "/admin/clubes" },
-      { section: "operators", label: "Operadores", href: "/admin/operadores" },
-    ]);
-  });
-
-  it("gives an operator Torneos and Eventos (their assigned ones, issue 38)", () => {
-    expect(panelMenu(operator)).toEqual([
-      { section: "tournaments", label: "Torneos", href: "/admin/torneos" },
-      { section: "eventos", label: "Eventos", href: "/admin/eventos" },
-    ]);
-  });
-
-  it("gives a user with an unknown role nothing", () => {
-    expect(panelMenu({ id: "u3", role: "superadmin" })).toEqual([]);
-  });
-});
 
 describe("panelNav (the fixed menu)", () => {
   const labels = (items: { label: string }[]) => items.map(i => i.label);

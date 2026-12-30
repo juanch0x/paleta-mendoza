@@ -220,10 +220,14 @@ const LISTING: TournamentAction = { type: "edit-evento-listing" };
 export const FINISHED_LISTING_NOTE =
   "También podés cambiar si aparece en la lista de eventos.";
 
-const log = (options: EventoPageOptions) => options.log ?? defaultLog;
+const log = (options: Pick<EventoPageOptions, "log">) =>
+  options.log ?? defaultLog;
 
-const failed = (options: EventoPageOptions, action: string, error: unknown) =>
-  logFailure(log(options), `eventos ${action}`, error);
+const failed = (
+  options: Pick<EventoPageOptions, "log">,
+  action: string,
+  error: unknown
+) => logFailure(log(options), `eventos ${action}`, error);
 
 const FORBIDDEN = { kind: "forbidden" } as const;
 const LOAD_FAILURE = {
@@ -254,13 +258,18 @@ export const NO_EVENTOS_YET = "Todavía no hay eventos cargados.";
 /** The empty list of an operator, who sees only their assigned ones. */
 export const NO_EVENTOS_ASSIGNED = "Todavía no tenés eventos asignados.";
 
+/** What the list reads; the panel's home reads it too (./home.ts). */
+export type EventoListOptions = Pick<EventoPageOptions, "panel" | "log"> & {
+  eventos: Pick<EventoAdminRepository, "list" | "listAssignedTo">;
+};
+
 /**
  * The Eventos list: the ones in progress and the drafts first. The admin
  * sees every evento; an operator only those assigned to them in draft or
  * in progress, read by their own id (never a finished one).
  */
 export async function eventoListPage(
-  options: EventoPageOptions
+  options: EventoListOptions
 ): Promise<PageResult<EventoListView>> {
   const { panel } = options;
   if (!panel || !eventosAllowed(panel)) return FORBIDDEN;

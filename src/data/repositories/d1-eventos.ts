@@ -53,7 +53,8 @@ const EVENTOS = KIND_TABLES.evento;
 
 /** The columns of an evento in a list, joined to its club. */
 const ENTRY = sql`e.slug AS slug, e.name AS name, e.club_id AS "clubId",
-  c.name AS "clubName", e.status AS status, e.listed AS listed`;
+  c.name AS "clubName", e.status AS status, e.listed AS listed,
+  e.delay_minutes AS "delayMinutes", e.notice AS notice`;
 
 /** A list row as D1 returns it: `listed` is the stored 0 or 1. */
 type EntryRow = Omit<EventoListEntry, "listed"> & { listed: number };
@@ -112,7 +113,6 @@ export function createD1EventoAdminRepository(
     async get(slug) {
       const [eventos = [], categories = []] = await runBatch(database, [
         sql`SELECT ${ENTRY},
-            e.delay_minutes AS "delayMinutes", e.notice AS notice,
             e.notice_updated_at AS "noticeUpdatedAt",
             (SELECT json_group_array(o.user_id) FROM ${EVENTOS.operators} AS o
               WHERE o.tournament_id = e.id) AS "operatorIds",
@@ -136,8 +136,6 @@ export function createD1EventoAdminRepository(
         | (EntryRow & {
             operatorIds: unknown;
             hasResults: number;
-            delayMinutes: number | null;
-            notice: string | null;
             noticeUpdatedAt: string | null;
           })
         | undefined;

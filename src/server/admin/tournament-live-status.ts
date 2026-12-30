@@ -23,6 +23,7 @@ import {
   type Panel,
   type PageResult,
   type KindPageOptions,
+  type TournamentFactsRecord,
   type TournamentRef,
 } from "./tournaments";
 
@@ -78,7 +79,8 @@ export type LiveStatusRow = { href: string; summary: string };
  */
 export function liveStatusRow(
   panel: Panel | undefined,
-  tournament: TournamentAdminRecord
+  tournament: TournamentFactsRecord &
+    Pick<TournamentAdminRecord, "slug" | "delayMinutes" | "notice">
 ): LiveStatusRow | undefined {
   if (
     !permissionFor(panel, { type: "edit-delay-and-notice" }, tournament).allowed
