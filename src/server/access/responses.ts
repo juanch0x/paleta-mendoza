@@ -99,6 +99,25 @@ const BACK_LINKS: Partial<Record<Refusal["status"], string>> = {
   "not-your-evento": '<a href="/admin/eventos">Volver a tus eventos</a>',
 };
 
+/** Refusals only an operator gets: they are signed in and keep their menu. */
+const KEEPS_MENU: ReadonlySet<Refusal["status"]> = new Set([
+  "admin-only",
+  "not-your-tournament",
+  "not-your-evento",
+]);
+
+/**
+ * An operator's menu, written out: building it (../admin/menu.ts) would load
+ * the panel's modules with the middleware, on every public page. A test
+ * holds it to `panelNav`.
+ */
+const OPERATOR_MENU = `<nav aria-label="Panel">
+<a href="/admin">Inicio</a>
+<a href="/admin/torneos">Torneos</a>
+<a href="/admin/eventos">Eventos</a>
+<a href="/admin/mas">Más</a>
+</nav>`;
+
 /** The refusal for an admin page or API route. */
 export function refuseAdminRequest(refusal: Refusal, isApi: boolean): Response {
   const status = STATUS[refusal.status];
@@ -120,6 +139,8 @@ export function refuseAdminRequest(refusal: Refusal, isApi: boolean): Response {
 body{font-family:system-ui,sans-serif;font-size:1.25rem;line-height:1.5;max-width:36rem;margin:3rem auto;padding:0 1.25rem;color:#1f2937}
 h1{font-size:1.75rem}
 a{color:#1d4ed8}
+nav{display:flex;flex-wrap:wrap;gap:0 1.5rem;margin-top:2rem;padding-top:.5rem;border-top:1px solid #9ca3af}
+nav a{display:inline-flex;align-items:center;min-height:48px}
 </style>
 </head>
 <body>
@@ -128,6 +149,7 @@ a{color:#1d4ed8}
 <p data-refusal-message>${escapeHtml(body)}</p>
 <p>${BACK_LINKS[refusal.status] ?? '<a href="/">Volver al inicio</a>'}</p>
 </main>
+${KEEPS_MENU.has(refusal.status) ? OPERATOR_MENU : ""}
 </body>
 </html>`;
 

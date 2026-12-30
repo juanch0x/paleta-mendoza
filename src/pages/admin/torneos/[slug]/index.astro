@@ -6,7 +6,7 @@ import Button from "@/components/admin/Button.astro";
 import GearIcon from "@/components/admin/GearIcon.astro";
 import LinkRow from "@/components/admin/LinkRow.astro";
 import ListSection from "@/components/admin/ListSection.astro";
-import LifecycleBar from "@/components/admin/tournaments/LifecycleBar.astro";
+import LifecycleStep from "@/components/admin/tournaments/LifecycleStep.astro";
 import StatusBadge from "@/components/admin/tournaments/StatusBadge.astro";
 import { tournamentRoute } from "@/server/admin/tournament-route";
 import {
@@ -27,10 +27,10 @@ import {
 // counts, a link to the matches page). While the tournament is in progress,
 // "Demora y aviso" comes first (issue 27): one row with their state, a link
 // to their screen, for the admin and the assigned operators. The step forward (start, finish;
-// issue 25) is the screen's only filled button, in a bar fixed to the
-// bottom (`LifecycleBar`), a link to its confirmation page; a disabled one
+// issue 25) is the screen's only filled button, after the sections
+// (`LifecycleStep`), a link to its confirmation page; a disabled one
 // is a focusable `aria-disabled` button (it does nothing) tied to its
-// visible reason. An operator gets no bar and no "Configurar". No
+// visible reason. An operator gets no step and no "Configurar". No
 // JavaScript.
 export const prerender = false;
 
@@ -186,7 +186,7 @@ const NOTICES: Record<
         />
       </ListSection>
 
-      {result.view.bar && <LifecycleBar slot="bar" action={result.view.bar} />}
+      {result.view.forward && <LifecycleStep action={result.view.forward} />}
     </AdminLayout>
   )
 }

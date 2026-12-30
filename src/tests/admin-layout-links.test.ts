@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-// "Cerrar sesión" lives only on the panel's home, /admin: AdminLayout
-// draws it only when a page asks (`logout`), and only that page asks. So
-// every other admin screen must lead back there: each one sets a back link
-// (to its list, which leads to /admin). The .astro pages cannot be
-// rendered under Vitest (see admin-tournament-routes.test.ts), so this
-// reads their source.
+// Where "Cerrar sesión" lives: in the panel's sidebar (wide screens) and on
+// "Más" (phones, one tap away in the bottom bar of every screen), and
+// nowhere else. The two screens the menu itself opens at the top, /admin and
+// /admin/mas, have no back link; every other one sets one (to its list, or
+// to /admin). This reads the pages' source; admin-shell.test.ts renders the
+// menu.
 
 type Source = Record<string, string>;
 
@@ -41,30 +41,23 @@ const usesLayout = Object.entries(pages).filter(
 );
 
 describe("Cerrar sesión and the back links", () => {
-  it("leaves Cerrar sesión out unless a page asks for it", () => {
-    expect(pages[LAYOUT]).toMatch(/logout = false/);
+  it("draws Cerrar sesión only in the sidebar and on Más", () => {
     expect(
       Object.entries(pages)
-        .filter(([, source]) => source.includes("LogoutButton"))
+        .filter(([, source]) => source.includes("<LogoutButton"))
         .map(([file]) => file)
-        .filter(file => !file.endsWith("/LogoutButton.astro"))
-    ).toEqual([LAYOUT]);
+        .sort()
+    ).toEqual([
+      "../components/admin/shell/PanelSidebar.astro",
+      "../pages/admin/mas.astro",
+    ]);
   });
 
-  it("asks for Cerrar sesión only on /admin", () => {
-    expect(
-      usesLayout
-        .filter(([, source]) =>
-          layoutTags(source).some(tag => /\blogout\b/.test(tag))
-        )
-        .map(([file]) => file)
-    ).toEqual(["../pages/admin/index.astro"]);
-  });
-
-  it("gives every other admin screen a back link", () => {
+  it("gives every admin screen a back link, except the menu's own two", () => {
+    const topLevel = ["../pages/admin/index.astro", "../pages/admin/mas.astro"];
     const admin = usesLayout.filter(
       ([file]) =>
-        file !== "../pages/admin/index.astro" &&
+        !topLevel.includes(file) &&
         (file.startsWith("../pages/admin/") ||
           file.startsWith("../components/admin/"))
     );

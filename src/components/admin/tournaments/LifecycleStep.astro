@@ -1,0 +1,50 @@
+---
+import Button from "@/components/admin/Button.astro";
+import { forKind, type TournamentKind } from "@/domain/tournament-kind";
+import type { LifecycleButton } from "@/server/admin/tournament-lifecycle";
+
+// The tournament screen's step forward (start a draft, finish one in
+// progress), after its sections and set apart from them: the screen's only
+// filled button, and one line under it, the consequence or, when it cannot
+// happen now, the reason (tied to the disabled button by
+// `aria-describedby`). A disabled action is a `type="button"` outside any
+// form with `aria-disabled`: it stays in the tab order and reads its
+// reason, and activating it does nothing (no JavaScript).
+
+export interface Props {
+  action: LifecycleButton;
+  /** Issue 39: an evento's screen has the same step. */
+  kind?: TournamentKind;
+}
+
+const { action, kind = "federation" } = Astro.props;
+const reasonId = `accion-${action.transition}-razon`;
+---
+
+<section
+  aria-label={forKind("Estado del torneo", kind)}
+  data-lifecycle-step
+  class="mt-12"
+>
+  <div class="border-foreground/25 border-t-2 pt-6">
+    {
+      action.state.state === "enabled" ? (
+        <Button href={action.href} class="w-full sm:w-auto">
+          {action.label}
+        </Button>
+      ) : (
+        <button
+          type="button"
+          aria-disabled="true"
+          aria-describedby={reasonId}
+          class="border-foreground/25 text-foreground/50 inline-flex min-h-12 w-full cursor-not-allowed items-center justify-center rounded-lg border-2 px-6 py-2 text-lg font-semibold sm:w-auto"
+        >
+          {action.label}
+        </button>
+      )
+    }
+    <p id={reasonId} class="text-foreground/75 mt-2 text-base">
+      {action.state.state === "disabled" ? action.state.reason : action.hint}
+    </p>
+  </div>
+</section>

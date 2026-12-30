@@ -506,10 +506,10 @@ export type TournamentView =
       liveStatus?: LiveStatusRow;
       /**
        * The step forward (issue 25), start or finish, enabled or disabled
-       * with the reason: the bar at the bottom. None for an operator, or
-       * once nothing leaves the status; then there is no bar.
+       * with the reason, after the sections. None for an operator, or once
+       * nothing leaves the status.
        */
-      bar?: LifecycleButton;
+      forward?: LifecycleButton;
       /**
        * The quiet "Configurar" link next to the title, to the
        * configuration screen: only for the admin.
@@ -733,7 +733,7 @@ export async function loadTournament(
  * A tournament's screen, a summary: name, status and address (with the
  * admin's "Configurar" link), then one row per category with its pair
  * count, linking to the category's page, the "Partidos" row with two
- * counts, linking to the matches page, and the step forward for the bar.
+ * counts, linking to the matches page, and the step forward.
  */
 export async function tournamentPage(
   options: TournamentPageOptions
@@ -762,8 +762,8 @@ export async function tournamentPage(
     logFailure(options.log ?? defaultLog, "screen (reading pairs)", error);
     return { kind: "render", status: 503, view: { failure: "load" } };
   }
-  // From the counts already read: the bar adds no read.
-  const bar = forwardAction(panel, tournament, {
+  // From the counts already read: the step adds no read.
+  const forward = forwardAction(panel, tournament, {
     pairs: counts.reduce((sum, row) => sum + row.count, 0),
     matches: matchCounts.total,
   });
@@ -780,7 +780,7 @@ export async function tournamentPage(
       categories: categoriesSummary(tournament.slug, categories, counts),
       matches: matchesSummary(tournament.slug, matchCounts),
       ...(live && { liveStatus: live }),
-      ...(bar && { bar }),
+      ...(forward && { forward }),
       ...(settingsVisible && {
         settingsHref: tournamentSettingsPath(tournament.slug),
       }),

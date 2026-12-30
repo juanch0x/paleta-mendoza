@@ -29,23 +29,21 @@ if (!accounts) return refuseAdminRequest({ status: "misconfigured" }, false);
 
 const result = await operatorListPage({ request: Astro.request, accounts });
 if (result.kind === "redirect") return Astro.redirect(result.location, 303);
-if (result.kind === "not-found") {
-  return new Response("No encontramos ese operador", {
-    status: 404,
-    headers: { "Content-Type": "text/plain; charset=utf-8" },
-  });
-}
-Astro.response.status = result.status;
-const view = result.view;
+Astro.response.status = result.kind === "not-found" ? 404 : result.status;
+const view = result.kind === "not-found" ? undefined : result.view;
 const nameOf = (id: string | undefined) =>
-  "operators" in view
+  view && "operators" in view
     ? view.operators.find(operator => operator.id === id)?.name
     : undefined;
 ---
 
 <AdminLayout title="Operadores" backHref="/admin" backLabel="Administración">
   {
-    !("operators" in view) ? (
+    !view ? (
+      <p class="mt-6">
+        No encontramos ese operador. Volvé a la lista y elegilo desde ahí.
+      </p>
+    ) : !("operators" in view) ? (
       <Alert
         tone="danger"
         id="load-failure"

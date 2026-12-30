@@ -4,7 +4,7 @@ import Alert from "@/components/admin/Alert.astro";
 import Button from "@/components/admin/Button.astro";
 import EditableRow from "@/components/admin/EditableRow.astro";
 import FinishedNote from "@/components/admin/tournaments/FinishedNote.astro";
-import LifecycleBar from "@/components/admin/tournaments/LifecycleBar.astro";
+import LifecycleStep from "@/components/admin/tournaments/LifecycleStep.astro";
 import LinkRow from "@/components/admin/LinkRow.astro";
 import ListSection from "@/components/admin/ListSection.astro";
 import StatusBadge from "@/components/admin/tournaments/StatusBadge.astro";
@@ -29,8 +29,8 @@ import {
 // "Operadores": the count, a link to the evento's operators screen (issue
 // 38). Issue 39, as the tournament screen: while in progress, "Demora y
 // aviso" comes first (the admin and the assigned operators); the step
-// forward (start, finish) is the screen's only filled button, in the bar
-// fixed to the bottom (`LifecycleBar`), and the step back ("Pasar a
+// forward (start, finish) is the screen's only filled button, after the
+// sections (`LifecycleStep`), and the step back ("Pasar a
 // borrador") a quiet row at the end of "Datos", both the admin's only. A
 // finished evento shows the admin its note (corrections are checked again)
 // and anyone else its lock. An assigned operator sees only "Demora y
@@ -248,8 +248,8 @@ const NOTICES: Record<EventoNotice, string> = {
         </>
       )}
 
-      {result.view.bar && (
-        <LifecycleBar slot="bar" action={result.view.bar} kind="evento" />
+      {result.view.forward && (
+        <LifecycleStep action={result.view.forward} kind="evento" />
       )}
     </AdminLayout>
   )

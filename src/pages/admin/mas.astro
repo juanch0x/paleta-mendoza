@@ -1,0 +1,46 @@
+---
+import AdminLayout from "@/components/admin/AdminLayout.astro";
+import LinkRow from "@/components/admin/LinkRow.astro";
+import LogoutButton from "@/components/admin/LogoutButton.astro";
+import { moreSections, panelAccount } from "@/server/admin/menu";
+
+// "Más": what the phone's bottom bar has no room for. The admin's other
+// sections (an operator has none), and for both roles the account, with
+// "Cerrar sesión". On a wide screen the sidebar already has all of it, and
+// nothing links here. Rendered on demand behind src/middleware.ts.
+export const prerender = false;
+
+const panel = Astro.locals.panel;
+if (!panel) {
+  // Unreachable while the middleware guards /admin; never render without it.
+  return new Response("Forbidden", { status: 403 });
+}
+
+const sections = moreSections(panel.user);
+const account = panelAccount(panel);
+---
+
+<AdminLayout title="Más">
+  {
+    sections.length > 0 && (
+      <ul class="border-foreground/25 divide-foreground/25 mt-4 divide-y-2 rounded-lg border-2">
+        {sections.map(item => (
+          <LinkRow href={item.href} value={item.label} sub={item.about} />
+        ))}
+      </ul>
+    )
+  }
+
+  <h2
+    class:list={["text-2xl font-semibold", sections.length ? "mt-9" : "mt-6"]}
+  >
+    Tu cuenta
+  </h2>
+  <p class="mt-2 font-semibold break-words" data-testid="account-name">
+    {account.name}
+  </p>
+  <p class="text-foreground/75 text-base" data-testid="account-role">
+    {account.roleLabel}
+  </p>
+  <LogoutButton class="mt-4" />
+</AdminLayout>

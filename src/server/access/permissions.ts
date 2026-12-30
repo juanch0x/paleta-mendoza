@@ -21,8 +21,9 @@ import { isAdminRole, isOperatorRole } from "../auth/roles";
 export type PanelRole = "admin" | "operator";
 
 /**
- * The panel's sections. `home` is `/admin` itself, open to both roles; the
- * menu on it is built by role.
+ * The panel's sections. `home` is `/admin` itself and `more` is `/admin/mas`
+ * ("Más": the other sections and the account), both open to both roles; the
+ * menu is built by role.
  */
 export type PanelSection =
   | "home"
@@ -30,7 +31,8 @@ export type PanelSection =
   | "clubs"
   | "players"
   | "operators"
-  | "eventos";
+  | "eventos"
+  | "more";
 
 export type { TournamentStatus };
 
@@ -205,6 +207,8 @@ const SECTION_ROLES: Record<PanelSection, readonly PanelRole[]> = {
   // Both roles since issue 38: an operator's Eventos list holds only the
   // eventos assigned to them, and each evento route checks its own action.
   eventos: ["admin", "operator"],
+  // Where anyone signs out on a phone; its rows are built by role.
+  more: ["admin", "operator"],
 };
 
 /**

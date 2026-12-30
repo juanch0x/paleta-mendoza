@@ -1,0 +1,45 @@
+---
+import Footer from "@/components/Footer.astro";
+import Header from "@/components/Header.astro";
+import { panelAccount, panelNav } from "@/server/admin/menu";
+import PanelBar from "./PanelBar.astro";
+import PanelHeader from "./PanelHeader.astro";
+import PanelSidebar from "./PanelSidebar.astro";
+
+// What goes around an admin screen's `<main id="main-content">` (the slot).
+// For a signed-in user, the panel's own shell: a header and a bottom bar on
+// phones and tablets, a sidebar from 1024px up, where it fits beside the
+// content's 768px. Only one of the two menus is drawn at a time, so a screen
+// reader finds one. On the signed-out pages, the site's header and footer.
+
+export interface Props {
+  /** The signed-in user; without one there is no menu to show. */
+  panel: App.Locals["panel"];
+}
+
+const { panel } = Astro.props;
+const nav = panel && panelNav(panel.user, Astro.url.pathname);
+---
+
+{
+  panel && nav ? (
+    <div class="flex flex-1 flex-col lg:flex-row">
+      <a
+        href="#main-content"
+        class="bg-background text-accent absolute -top-full left-4 z-50 inline-flex min-h-12 items-center px-3 focus:top-2"
+      >
+        Ir al contenido
+      </a>
+      <PanelHeader />
+      <PanelSidebar nav={nav} account={panelAccount(panel)} />
+      <slot />
+      <PanelBar items={nav.bar} />
+    </div>
+  ) : (
+    <>
+      <Header />
+      <slot />
+      <Footer />
+    </>
+  )
+}

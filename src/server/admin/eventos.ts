@@ -558,10 +558,10 @@ export type EventoView =
       liveStatus?: LiveStatusRow;
       /**
        * The step forward (start, finish), enabled or disabled with the
-       * reason: the bar at the bottom, the admin's only. None once
+       * reason, after the sections: the admin's only. None once
        * finished.
        */
-      bar?: LifecycleButton;
+      forward?: LifecycleButton;
       /** The step back ("Pasar a borrador"), a quiet row: the admin's only. */
       backward?: LifecycleButton[];
       notice?: EventoNotice;
@@ -631,13 +631,13 @@ export async function eventoPage(
   const settings = eventoSettingsAllowed(panel);
 
   // The evento as the shared lifecycle and delay handlers read it; its
-  // counts come with it, so the bar costs no read of its own.
+  // counts come with it, so the step costs no read of its own.
   const asTournament = eventoAsTournament(evento);
   const fixture = {
     pairs: sum(evento.categories.map(c => c.pairs)),
     matches: sum(evento.categories.map(c => c.matches)),
   };
-  const bar = forwardAction(panel, asTournament, fixture);
+  const forward = forwardAction(panel, asTournament, fixture);
   const liveStatus = liveStatusRow(panel, asTournament);
   const backward = backwardActions(panel, asTournament);
 
@@ -648,7 +648,7 @@ export async function eventoPage(
       screen: eventoScreen(evento, panel?.role),
       settings,
       ...(liveStatus && { liveStatus }),
-      ...(bar && { bar }),
+      ...(forward && { forward }),
       ...(backward.length > 0 && { backward }),
       rows: !settings
         ? []

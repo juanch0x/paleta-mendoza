@@ -1,0 +1,72 @@
+---
+import LogoutButton from "@/components/admin/LogoutButton.astro";
+import { SITE } from "@/config";
+import type { PanelNav } from "@/server/admin/menu";
+import { ADMIN_HOME_PATH } from "@/server/auth/paths";
+import SectionIcon from "./SectionIcon.astro";
+
+// The panel's menu on a wide screen, in place of the header and the bottom
+// bar: every section the role may open, the way out to the public pages,
+// and the account. It stays in sight while the page scrolls, and scrolls on
+// its own when the window is too short for it.
+
+export interface Props {
+  nav: PanelNav;
+  account: { name: string; roleLabel: string };
+}
+
+const { nav, account } = Astro.props;
+const groups = [nav.daily, nav.more].filter(group => group.length > 0);
+const row = "flex min-h-12 items-center gap-3 rounded-lg px-3 py-2";
+---
+
+<header
+  class="border-foreground/25 sticky top-0 hidden h-dvh w-59 shrink-0 flex-col gap-1 overflow-y-auto border-r px-3 py-4 text-lg leading-relaxed lg:flex"
+>
+  <a
+    href={ADMIN_HOME_PATH}
+    class="mb-3 flex min-h-12 items-center px-3 text-xl font-semibold whitespace-nowrap"
+  >
+    {SITE.title}
+  </a>
+  <nav aria-label="Panel">
+    {
+      groups.map((group, index) => (
+        <ul
+          class:list={[
+            "space-y-1",
+            index > 0 && "border-foreground/25 mt-2 border-t pt-2",
+          ]}
+        >
+          {group.map(item => (
+            <li>
+              <a
+                href={item.href}
+                aria-current={item.current}
+                class:list={[
+                  row,
+                  item.current
+                    ? "bg-muted/50 text-accent font-bold"
+                    : "hover:bg-muted",
+                ]}
+              >
+                <SectionIcon section={item.section} />
+                {item.label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      ))
+    }
+  </nav>
+  <div class="mt-auto pt-6">
+    <a href="/" class:list={[row, "hover:bg-muted"]}>Ver el sitio</a>
+    <div class="border-foreground/25 mt-2 border-t pt-3">
+      <p class="px-3 text-base break-words">
+        <span class="block font-semibold">{account.name}</span>
+        <span class="text-foreground/75 block">{account.roleLabel}</span>
+      </p>
+      <LogoutButton look="row" class="mt-1" />
+    </div>
+  </div>
+</header>

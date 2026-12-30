@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { panelNav } from "../admin/menu";
 import { refuseAdminRequest } from "./responses";
 
 describe("refuseAdminRequest", () => {
@@ -46,6 +47,32 @@ describe("refuseAdminRequest", () => {
     await expect(api.json()).resolves.toEqual({
       error: "No tenés acceso a esta sección",
     });
+  });
+
+  it.each(["admin-only", "not-your-tournament", "not-your-evento"] as const)(
+    "keeps the operator's whole menu on a %s refusal",
+    async status => {
+      const html = await refuseAdminRequest({ status }, false).text();
+      const nav = html.match(/<nav aria-label="Panel">.*<\/nav>/s)?.[0] ?? "";
+      const links = [...nav.matchAll(/<a href="([^"]+)">([^<]+)<\/a>/g)];
+      const { bar } = panelNav({ id: "u2", role: "user" }, "/admin");
+
+      expect(links.map(([, href, label]) => [label, href])).toEqual(
+        bar.map(item => [item.label, item.href])
+      );
+    }
+  );
+
+  it.each([
+    "unauthenticated",
+    "forbidden",
+    "misconfigured",
+    "cross-site",
+    "error",
+  ] as const)("shows no menu on a %s refusal", async status => {
+    const html = await refuseAdminRequest({ status }, false).text();
+
+    expect(html).not.toContain("<nav");
   });
 
   it.each([
