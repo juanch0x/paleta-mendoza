@@ -19,6 +19,7 @@ export default [
       "dist/**",
       ".astro",
       ".wrangler",
+      ".claude/**",
       "public/pagefind/**",
       "worker-configuration.d.ts",
     ],
