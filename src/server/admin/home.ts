@@ -19,6 +19,7 @@ import { matchRow } from "./match-row";
 import {
   ALL_DAYS,
   byDateAndTime,
+  editMatchPath,
   matchDays,
   matchesPath,
   NO_DATE,
@@ -61,18 +62,23 @@ export type HomeMatch = {
   category: string;
   sides: [string, string];
   /**
-   * Its result screen, with the link's whole name for screen readers (the
-   * match, its day and the tournament). None while a pair is undecided: it
-   * takes no result.
+   * Its result screen; while a pair is undecided it takes no result, so the
+   * edit screen, where the pairs are chosen, and nothing for a user who may
+   * not edit it. `label` is the link's whole name for screen readers (the
+   * match, its day and the tournament) and holds `text`, what it shows.
    */
-  link?: { href: string; label: string };
+  link?: { href: string; label: string; text: "Cargar" | "Elegir parejas" };
+  /** A pair is undecided. */
+  undecided: boolean;
+  /** Its day has not come: nothing to load yet, so its link is quiet. */
+  later: boolean;
 };
 
 export type HomeCard = {
   /** Unique on the page: the two kinds may share a slug. */
   id: string;
   name: string;
-  /** "Torneo · Regatas". */
+  /** "Torneo en curso · Regatas". */
   about: string;
   /** "Ver todos los partidos". */
   matchesHref: string;
@@ -81,10 +87,19 @@ export type HomeCard = {
 } & (
   | {
       /** "Hoy: 3 de 7 partidos con resultado". */
-      today: string;
+      today?: string;
+      /** Every result of today, or of the whole tournament, is loaded. */
+      done?: string;
+      /** All of it is loaded: where the admin finishes the tournament. */
+      finish?: { href: string; value: string };
       /** Only with forgotten matches: how many, and the first to load. */
-      forgotten?: { title: string; several: boolean; match?: HomeMatch };
-      /** "Próximo a cargar". */
+      forgotten?: {
+        title: string;
+        match?: HomeMatch;
+        /** With several, the list with all of them and nothing else. */
+        all?: { href: string; text: string };
+      };
+      /** "Próximo a cargar", or "Próximo partido" on a later day. */
       next?: HomeMatch;
     }
   /** Its matches could not be read: no count, which would be wrong. */
@@ -104,8 +119,9 @@ export type HomeView =
   | { failure: "load" };
 
 export const HOME_FAILURES = {
-  load: "No pudimos cargar lo que está en curso. Revisá tu conexión y volvé a intentar.",
-  card: "No pudimos cargar los partidos. Revisá tu conexión y volvé a intentar.",
+  // Whoever reads these got the page: their connection is not to blame.
+  load: "No pudimos cargar lo que está en curso. Volvé a intentar en un momento.",
+  card: "No pudimos cargar los partidos. Volvé a intentar en un momento.",
   torneos:
     "No pudimos cargar los torneos. Puede haber uno en curso que no ves acá.",
   eventos:
@@ -142,13 +158,15 @@ const about = (item: Item) => `${KIND_LABELS[item.kind]} · ${item.clubName}`;
 
 /** What a card says of its matches, before any name is read. Pure. */
 export type HomeSummary = {
-  today: string;
+  today?: string;
+  done?: "today" | "all";
   forgotten: number;
   /** The oldest forgotten match that takes a result, else the oldest. */
   oldest?: MatchListFacts;
   /**
-   * The next match that takes a result; when none does, the next one left,
-   * so the card says what it waits for.
+   * The first match left that takes a result, among those of the next day
+   * with any left. When none of that day does, its first one, so the card
+   * says what it waits for and never passes over a day.
    */
   next?: MatchListFacts;
 };
@@ -161,9 +179,23 @@ export function homeSummary(
   const pending = matches.filter(m => !hasResult(m)).sort(byDateAndTime);
   const missed = pending.filter(m => forgotten.has(m.id));
   const upcoming = pending.filter(m => !forgotten.has(m.id));
-  const next = upcoming.find(m => m.ready) ?? upcoming[0];
+  const nextDay = upcoming[0] && dayOf(upcoming[0].scheduledAt);
+  const next =
+    upcoming.find(m => m.ready && dayOf(m.scheduledAt) === nextDay) ??
+    upcoming[0];
+  const ofToday = matches.filter(m => dayOf(m.scheduledAt) === today);
+  const all = matches.length > 0 && pending.length === 0;
+  const done = all
+    ? "all"
+    : ofToday.length > 0 && ofToday.every(hasResult)
+      ? "today"
+      : undefined;
   return {
-    today: todayLine(matches, today, next),
+    // Once all is loaded, that says it better than "Hoy no hay partidos.".
+    ...((!all || ofToday.length > 0) && {
+      today: todayLine(matches, today, next),
+    }),
+    ...(done && { done }),
     forgotten: missed.length,
     oldest: missed.find(m => m.ready) ?? missed[0],
     next,
@@ -172,8 +204,8 @@ export function homeSummary(
 
 /**
  * How today is going, or when the next matches are. The day is left out when
- * `next`, shown under it, is on a later one (an undecided pair was skipped):
- * two "next" days would contradict each other.
+ * `next`, shown under it, is on another one (the matches of the first day
+ * already have results): two "next" days would contradict each other.
  */
 function todayLine(
   matches: readonly MatchListFacts[],
@@ -197,12 +229,29 @@ function todayLine(
   return `Hoy no hay partidos. El próximo es el ${heading[0].toLowerCase()}${heading.slice(1)}.`;
 }
 
+/** Why a match takes no result yet. */
+export const MISSING_PAIRS = "Faltan las parejas para cargar el resultado.";
+
+/** What a card says when nothing is left to load. */
+const DONE: Record<TournamentKind, { all: string; open: string }> = {
+  federation: {
+    all: "Ya están cargados todos los resultados del torneo.",
+    open: "Abrir el torneo",
+  },
+  evento: {
+    all: "Ya están cargados todos los resultados del evento.",
+    open: "Abrir el evento",
+  },
+};
+const DONE_TODAY = "Ya están cargados todos los resultados de hoy.";
+
 /** Reads the match `facts` names and says what its row shows. */
 async function homeMatch(
   item: Item,
   matches: HomePageOptions["matches"],
   facts: MatchListFacts | undefined,
-  today: string
+  today: string,
+  mayEdit: boolean
 ): Promise<HomeMatch | undefined> {
   if (!facts) return undefined;
   const match = await matches.get(item.slug, facts.id);
@@ -212,17 +261,21 @@ async function homeMatch(
   const otherDay = day !== undefined && day !== today;
   // The list it goes back to after saving opens on today by default, so a
   // match that is not there says where it is: its day, or every day.
-  const href = resultPath(
-    item,
-    match.id,
-    !day ? { day: ALL_DAYS } : otherDay ? { day } : {}
-  );
+  const filters = !day ? { day: ALL_DAYS } : otherDay ? { day } : {};
+  const href = resultPath(item, match.id, filters);
   const row = matchRow(match, {
     categoryName: match.categoryName,
     stage: { id: match.stageId, name: match.stageName },
     edit: { kind: "link", href },
     missingResult: false,
   });
+  const link = row.ready
+    ? { href, text: "Cargar" as const, label: row.label }
+    : mayEdit && {
+        href: editMatchPath(item, match.id, filters),
+        text: "Elegir parejas" as const,
+        label: row.label.replace(/^.*?partido/, "Elegir parejas del partido"),
+      };
   return {
     when: !day
       ? NO_DATE
@@ -231,10 +284,18 @@ async function homeMatch(
         : row.time,
     category: row.category,
     sides: [row.sides[0].name, row.sides[1].name],
-    ...(row.ready && {
+    undecided: !row.ready,
+    later: day !== undefined && day > today,
+    ...(link && {
       link: {
-        href,
-        label: [row.label, otherDay && `${dayHeading(day)}.`, `${item.name}.`]
+        ...link,
+        label: [
+          // As the row shows it: without a day there is no hour to miss.
+          day ? link.label : link.label.replace("sin hora", "sin fecha"),
+          otherDay && `${dayHeading(day)}.`,
+          `${item.name}.`,
+          !row.ready && MISSING_PAIRS,
+        ]
           .filter(Boolean)
           .join(" "),
       },
@@ -250,18 +311,18 @@ async function homeCard(
   const { panel, log = defaultLog } = options;
   const matches =
     item.kind === "evento" ? options.eventoMatches : options.matches;
-  const card = (hasResults: boolean) => {
+  const factsOf = (hasResults: boolean) => ({
+    ...item,
+    hasResults,
     // The lists already say whose it is: an operator's holds only theirs.
-    const operatorIds = panel.role === "admin" ? [] : [panel.user.id];
-    const liveStatus = liveStatusRow(panel, {
-      ...item,
-      hasResults,
-      operatorIds,
-    });
+    operatorIds: panel.role === "admin" ? [] : [panel.user.id],
+  });
+  const card = (hasResults: boolean) => {
+    const liveStatus = liveStatusRow(panel, factsOf(hasResults));
     return {
       id: `${item.kind}-${item.slug}`,
       name: item.name,
-      about: about(item),
+      about: `${KIND_LABELS[item.kind]} en curso · ${item.clubName}`,
       matchesHref: matchesPath(item),
       ...(liveStatus && { liveStatus }),
     };
@@ -269,21 +330,38 @@ async function homeCard(
   try {
     const facts = await matches.facts(item.slug);
     const summary = homeSummary(facts, today);
+    const hasResults = facts.some(hasResult);
+    const may = (type: "edit-match" | "finish-tournament") =>
+      permissionFor(panel, { type }, factsOf(hasResults)).allowed;
+    const mayEdit = may("edit-match");
     const [oldest, next] = await Promise.all([
-      homeMatch(item, matches, summary.oldest, today),
-      homeMatch(item, matches, summary.next, today),
+      homeMatch(item, matches, summary.oldest, today, mayEdit),
+      homeMatch(item, matches, summary.next, today, mayEdit),
     ]);
     return {
-      ...card(facts.some(hasResult)),
-      today: summary.today,
+      ...card(hasResults),
+      ...(summary.today && { today: summary.today }),
+      ...(summary.done && {
+        done: summary.done === "all" ? DONE[item.kind].all : DONE_TODAY,
+      }),
+      ...(summary.done === "all" &&
+        may("finish-tournament") && {
+          finish: { href: tournamentPath(item), value: DONE[item.kind].open },
+        }),
       ...(summary.forgotten > 0 && {
         forgotten: {
           title:
             summary.forgotten === 1
               ? "Quedó 1 partido sin cargar"
               : `Quedaron ${summary.forgotten} partidos sin cargar`,
-          several: summary.forgotten > 1,
-          ...(oldest && { match: oldest }),
+          // It was missed, even if a later one of its own day was played early.
+          ...(oldest && { match: { ...oldest, later: false } }),
+          ...(summary.forgotten > 1 && {
+            all: {
+              href: matchesPath(item, { day: ALL_DAYS, missing: true }),
+              text: `Ver los ${summary.forgotten} sin cargar`,
+            },
+          }),
         },
       }),
       ...(next && { next }),

@@ -113,7 +113,7 @@ describe("the home, with something in progress", () => {
         {
           id: "federation-apertura",
           name: "Apertura",
-          about: "Torneo · Regatas",
+          about: "Torneo en curso · Regatas",
           matchesHref: "/admin/torneos/apertura/partidos",
           liveStatus: {
             href: "/admin/torneos/apertura/demora",
@@ -124,7 +124,10 @@ describe("the home, with something in progress", () => {
             when: "16:15",
             category: "Tercera",
             sides: ["Ana Díaz / Beto Paz", "Caro Sosa / Dani Gil"],
+            undecided: false,
+            later: false,
             link: {
+              text: "Cargar",
               href: "/admin/torneos/apertura/partidos/2/resultado",
               label:
                 "Cargar resultado del partido de las 16:15, Tercera, Zona A: Ana Díaz / Beto Paz contra Caro Sosa / Dani Gil. Apertura.",
@@ -142,9 +145,9 @@ describe("the home, with something in progress", () => {
 
     expect(view.forgotten).toMatchObject({
       title: "Quedó 1 partido sin cargar",
-      several: false,
-      match: { when: "15:30" },
+      match: { when: "15:30", later: false },
     });
+    expect(view.forgotten).not.toHaveProperty("all");
     expect(view.next?.when).toBe("17:00");
   });
 
@@ -159,7 +162,10 @@ describe("the home, with something in progress", () => {
 
     expect(view.forgotten).toMatchObject({
       title: "Quedaron 2 partidos sin cargar",
-      several: true,
+      all: {
+        href: "/admin/torneos/apertura/partidos?dia=todos&falta=si",
+        text: "Ver los 2 sin cargar",
+      },
       match: {
         when: "Jue 11 feb · 21:30",
         link: {
@@ -183,7 +189,7 @@ describe("the home, with something in progress", () => {
     expect(view.forgotten?.match?.when).toBe("Vie 12 feb · 20:00");
   });
 
-  it("offers no link for a forgotten match with an undecided pair", async () => {
+  it("sends a forgotten match with an undecided pair to its edit screen", async () => {
     const view = await card({
       matches: [match(1, "2027-02-12T20:00", { sideB: null })],
     });
@@ -193,6 +199,14 @@ describe("the home, with something in progress", () => {
       when: "Vie 12 feb · 20:00",
       category: "Tercera",
       sides: ["Ana Díaz / Beto Paz", "A definir"],
+      undecided: true,
+      later: false,
+      link: {
+        text: "Elegir parejas",
+        href: "/admin/torneos/apertura/partidos/1?dia=2027-02-12",
+        label:
+          "Elegir parejas del partido de las 20:00, Tercera, Zona A: Ana Díaz / Beto Paz contra A definir. Viernes 12 de febrero. Apertura. Faltan las parejas para cargar el resultado.",
+      },
     });
   });
 
@@ -212,8 +226,52 @@ describe("the home, with something in progress", () => {
     });
 
     expect(view.today).toBe("Hoy: 2 de 2 partidos con resultado");
+    expect(view.done).toBe(
+      "Ya están cargados todos los resultados del torneo."
+    );
+    expect(view.finish).toEqual({
+      href: "/admin/torneos/apertura",
+      value: "Abrir el torneo",
+    });
     expect(view).not.toHaveProperty("next");
     expect(view).not.toHaveProperty("forgotten");
+  });
+
+  it("closes the day when only later matches are left", async () => {
+    const view = await card({
+      matches: [played(1, "15:30"), match(2, "2027-02-20T20:00")],
+    });
+
+    expect(view.today).toBe("Hoy: 1 de 1 partido con resultado");
+    expect(view.done).toBe("Ya están cargados todos los resultados de hoy.");
+    expect(view).not.toHaveProperty("finish");
+    expect(view.next).toMatchObject({ later: true, link: { text: "Cargar" } });
+  });
+
+  it("says the tournament is complete on any later day", async () => {
+    const view = await card({ matches: [played(1, "2027-02-12T20:00")] });
+
+    expect(view).not.toHaveProperty("today");
+    expect(view.done).toBe(
+      "Ya están cargados todos los resultados del torneo."
+    );
+  });
+
+  it.each([
+    ["an undated match", match(2, null)],
+    ["an undecided match", match(2, "2027-02-20T20:00", { sideB: null })],
+  ])("is not complete with %s left", async (_, left) => {
+    const view = await card({ matches: [played(1, "15:30"), left] });
+
+    expect(view.done).toBe("Ya están cargados todos los resultados de hoy.");
+    expect(view).not.toHaveProperty("finish");
+  });
+
+  it("does not call a day done with nothing loaded or no matches", async () => {
+    expect(await card({ matches: [match(1, "15:30")] })).not.toHaveProperty(
+      "done"
+    );
+    expect(await card({ matches: [] })).not.toHaveProperty("done");
   });
 
   it("says 1 partido, in the singular", async () => {
@@ -238,9 +296,9 @@ describe("the home, with something in progress", () => {
   });
 
   it("promises no next match when there is none", async () => {
-    expect(
-      (await card({ matches: [played(1, "2027-02-12T20:00")] })).today
-    ).toBe("Hoy no hay partidos.");
+    expect((await card({ matches: [match(1, null)] })).today).toBe(
+      "Hoy no hay partidos."
+    );
     expect((await card({ matches: [] })).today).toBe(
       "Todavía no hay partidos cargados."
     );
@@ -269,6 +327,7 @@ describe("the home, with something in progress", () => {
 
     const alone = await card({ matches: [undated, played(2, "15:30")] });
     expect(alone.next?.when).toBe("Sin fecha");
+    expect(alone.next?.link?.label).toContain("sin fecha, Tercera");
     expect(alone.next?.link?.href).toBe(
       // Today's list, the default one, would not hold it.
       "/admin/torneos/apertura/partidos/1/resultado?dia=todos"
@@ -285,10 +344,18 @@ describe("the home, with something in progress", () => {
       when: "17:00",
       category: "Tercera",
       sides: ["Ana Díaz / Beto Paz", "A definir"],
+      undecided: true,
+      later: false,
+      link: {
+        text: "Elegir parejas",
+        href: "/admin/torneos/apertura/partidos/2",
+        label:
+          "Elegir parejas del partido de las 17:00, Tercera, Zona A: Ana Díaz / Beto Paz contra A definir. Apertura. Faltan las parejas para cargar el resultado.",
+      },
     });
   });
 
-  it("names one next day when the first one waits for its pairs", async () => {
+  it("never passes over a day whose matches wait for their pairs", async () => {
     const view = await card({
       matches: [
         match(1, "2027-02-20T20:00", { sideB: null }),
@@ -296,8 +363,54 @@ describe("the home, with something in progress", () => {
       ],
     });
 
+    expect(view.today).toBe(
+      "Hoy no hay partidos. El próximo es el sábado 20 de febrero."
+    );
+    expect(view.next).toMatchObject({
+      when: "Sáb 20 feb · 20:00",
+      link: { text: "Elegir parejas" },
+    });
+
+    const today = await card({
+      matches: [
+        match(1, "17:00", { sideB: null }),
+        match(2, "2027-02-20T20:00"),
+      ],
+    });
+    expect(today.next).toMatchObject({ when: "17:00", later: false });
+  });
+
+  it("names one next day when the first one is already loaded", async () => {
+    const view = await card({
+      matches: [played(1, "2027-02-20T20:00"), match(2, "2027-02-27T20:00")],
+    });
+
     expect(view.today).toBe("Hoy no hay partidos.");
     expect(view.next?.when).toBe("Sáb 27 feb · 20:00");
+  });
+
+  it("offers to load a match missed on a day played ahead of its date", async () => {
+    const view = await card({
+      matches: [match(1, "2027-02-14T10:00"), played(2, "2027-02-14T12:00")],
+    });
+
+    expect(view.forgotten?.match).toMatchObject({
+      later: false,
+      link: { text: "Cargar" },
+    });
+  });
+
+  it("names an evento, not a torneo, when all of it is loaded", async () => {
+    const { open } = setup({
+      torneos: [],
+      eventos: [liveEvento()],
+      eventoMatches: [played(7, "17:30")],
+    });
+
+    expect(cardsOf((await open()).view)[0]).toMatchObject({
+      done: "Ya están cargados todos los resultados del evento.",
+      finish: { href: "/admin/eventos/nucleo", value: "Abrir el evento" },
+    });
   });
 
   it("changes day at midnight in Mendoza, not in UTC", async () => {
@@ -328,8 +441,8 @@ describe("the home, with something in progress", () => {
     const cards = cardsOf((await open()).view);
 
     expect(cards.map(c => [c.about, c.matchesHref])).toEqual([
-      ["Torneo · Regatas", "/admin/torneos/apertura/partidos"],
-      ["Evento · GYE", "/admin/eventos/nucleo/partidos"],
+      ["Torneo en curso · Regatas", "/admin/torneos/apertura/partidos"],
+      ["Evento en curso · GYE", "/admin/eventos/nucleo/partidos"],
     ]);
     expect(cards[1]).toMatchObject({
       next: { link: { href: "/admin/eventos/nucleo/partidos/7/resultado" } },
@@ -393,6 +506,24 @@ describe("the home, for an operator", () => {
     });
     expect(tournaments.calls).toEqual(["listAssignedTo u2"]);
     expect(eventos.calls).toEqual(["listAssignedTo"]);
+  });
+
+  it("lets them choose the pairs of a match, and never finish", async () => {
+    const torneos = [live({ operatorIds: ["u2"] })];
+    const waiting = await card({
+      panel: operator,
+      torneos,
+      matches: [match(1, "17:00", { sideB: null })],
+    });
+    expect(waiting.next?.link?.text).toBe("Elegir parejas");
+
+    const complete = await card({
+      panel: operator,
+      torneos,
+      matches: [played(1, "15:30")],
+    });
+    expect(complete.done).toBeDefined();
+    expect(complete).not.toHaveProperty("finish");
   });
 
   it.each([

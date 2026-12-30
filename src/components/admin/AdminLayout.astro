@@ -32,7 +32,7 @@ const { panel } = Astro.locals;
       class:list={[
         "mx-auto w-full max-w-3xl pb-12 text-lg leading-relaxed",
         panel
-          ? "min-w-0 flex-1 pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))]"
+          ? "min-w-0 flex-1 pr-[max(min(1rem,5vw),env(safe-area-inset-right))] pl-[max(min(1rem,5vw),env(safe-area-inset-left))]"
           : "px-4",
       ]}
     >
@@ -54,7 +54,10 @@ const { panel } = Astro.locals;
           </div>
         ) : (
           <h1
-            class:list={["text-3xl font-semibold", backHref ? "mt-2" : "mt-8"]}
+            class:list={[
+              "text-3xl font-semibold",
+              backHref ? "mt-2" : panel ? "mt-5" : "mt-8",
+            ]}
           >
             {title}
           </h1>

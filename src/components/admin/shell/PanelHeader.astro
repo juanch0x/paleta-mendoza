@@ -4,15 +4,17 @@ import { ADMIN_HOME_PATH } from "@/server/auth/paths";
 
 // The panel's header where there is no sidebar: the site's name goes to the
 // panel's home, and "Ver el sitio" is the one way out to the public pages.
+// With a large text size the two go one under the other and the name wraps;
+// the padding keeps their focus outlines on the screen.
 ---
 
 <header class="border-foreground/25 border-b lg:hidden">
   <div
-    class="mx-auto flex min-h-17 max-w-3xl flex-wrap items-center justify-between gap-x-3 pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))]"
+    class="mx-auto flex min-h-17 max-w-3xl flex-wrap items-center justify-between gap-x-3 py-1 pr-[max(min(1rem,5vw),env(safe-area-inset-right))] pl-[max(min(1rem,5vw),env(safe-area-inset-left))]"
   >
     <a
       href={ADMIN_HOME_PATH}
-      class="inline-flex min-h-12 items-center text-lg font-semibold whitespace-nowrap min-[360px]:text-xl"
+      class="inline-flex min-h-12 items-center text-lg font-semibold min-[360px]:text-xl"
     >
       {SITE.title}
     </a>

@@ -36,7 +36,8 @@ const Tag = href ? "a" : "div";
   <Tag
     href={href}
     class:list={[
-      "flex min-h-12 items-center gap-3 px-4 py-3",
+      // Never over 5% of the width: 1rem is 32px at 200% text.
+      "flex min-h-12 items-center gap-3 px-[min(1rem,5vw)] py-3",
       href && "hover:bg-muted no-underline",
     ]}
   >

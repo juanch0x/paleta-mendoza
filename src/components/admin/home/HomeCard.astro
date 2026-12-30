@@ -7,7 +7,8 @@ import HomeMatchRow from "./HomeMatchRow.astro";
 
 // One torneo or evento in progress on the panel's home. From top to bottom:
 // how today is going, what was forgotten (only then), the next match to
-// load, and the ways into the rest. Nothing here is filled: with several
+// load, and the ways into the rest. The matches are what the page is for, so
+// only their action has the shape of a button. Nothing here is filled: with several
 // cards there is no one main action.
 
 export interface Props {
@@ -18,15 +19,17 @@ const { card } = Astro.props;
 const titleId = `${card.id}-title`;
 // Never over 5% of the width: 1rem is 32px at 200% text.
 const inset = "px-[min(1rem,5vw)]";
-const label = "pt-3 text-lg font-semibold";
+const label = "pt-2 text-lg font-semibold";
 ---
 
 <section
   aria-labelledby={titleId}
   class="border-foreground/25 divide-foreground/25 divide-y-2 rounded-lg border-2 px-0"
 >
-  <div class:list={[inset, "py-4"]}>
-    <h2 id={titleId} class="text-2xl font-semibold break-words">{card.name}</h2>
+  <div class:list={[inset, "py-3"]}>
+    <h2 id={titleId} class="text-2xl leading-tight font-semibold break-words">
+      {card.name}
+    </h2>
     <p class="text-foreground/75 text-base break-words">{card.about}</p>
     {
       "failure" in card ? (
@@ -41,58 +44,80 @@ const label = "pt-3 text-lg font-semibold";
           </Button>
         </>
       ) : (
-        <p class="mt-2">{card.today}</p>
+        <>
+          {card.today && <p class="mt-1">{card.today}</p>}
+          {card.done && <p class="mt-1 font-semibold">{card.done}</p>}
+        </>
       )
     }
   </div>
 
   {
-    "today" in card && card.forgotten && (
+    "forgotten" in card && card.forgotten && (
       <div>
         <h3 class:list={[inset, label, "text-danger"]}>
           {card.forgotten.title}
         </h3>
-        {card.forgotten.several && card.forgotten.match?.link && (
+        {card.forgotten.all && card.forgotten.match && (
           <p class:list={[inset, "text-foreground/75 text-base"]}>
             Empezá por este:
           </p>
         )}
         {card.forgotten.match && <HomeMatchRow match={card.forgotten.match} />}
+        {card.forgotten.all && (
+          <a
+            href={card.forgotten.all.href}
+            class:list={[
+              inset,
+              "text-accent hover:bg-muted/50 flex min-h-12 items-center pb-1 text-lg font-semibold underline underline-offset-4",
+            ]}
+          >
+            <span>
+              {card.forgotten.all.text}
+              <span class="sr-only"> de {card.name}</span>
+            </span>
+          </a>
+        )}
       </div>
     )
   }
 
   {
-    "today" in card && card.next && (
+    "next" in card && card.next && (
       <div>
-        <h3 class:list={[inset, label]}>Próximo a cargar</h3>
+        <h3 class:list={[inset, label]}>
+          {card.next.later ? "Próximo partido" : "Próximo a cargar"}
+        </h3>
         <HomeMatchRow match={card.next} />
       </div>
     )
   }
 
-  <div class:list={[inset, "py-4"]}>
-    <Button
-      variant="secondary"
+  <ul class="divide-foreground/25 divide-y-2">
+    {
+      "finish" in card && card.finish && (
+        <LinkRow
+          href={card.finish.href}
+          value={card.finish.value}
+          context={card.name}
+          sub="Si no faltan partidos, ahí podés terminarlo."
+        />
+      )
+    }
+    <LinkRow
       href={card.matchesHref}
-      class="w-full px-4! text-center sm:w-auto"
-    >
-      <span>
-        Ver todos los partidos<span class="sr-only"> de {card.name}</span>
-      </span>
-    </Button>
-  </div>
-
-  {
-    card.liveStatus && (
-      <ul>
+      value="Ver todos los partidos"
+      context={`de ${card.name}`}
+    />
+    {
+      card.liveStatus && (
         <LinkRow
           href={card.liveStatus.href}
           value="Demora y aviso"
           context={`de ${card.name}`}
           sub={card.liveStatus.summary}
         />
-      </ul>
-    )
-  }
+      )
+    }
+  </ul>
 </section>

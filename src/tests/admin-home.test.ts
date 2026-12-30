@@ -3,6 +3,7 @@ import { experimental_AstroContainer as AstroContainer } from "astro/container";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import HomePage from "../pages/admin/index.astro";
+import { HOME_FAILURES } from "../server/admin/home";
 import { eventoRecord, fakeEventos } from "./fake-eventos";
 import { fakeMatches, storedMatch } from "./fake-matches";
 import { fakeTournaments, tournamentRecord } from "./fake-tournaments";
@@ -98,18 +99,22 @@ describe("the panel's home", () => {
     const { status, document, main } = await open(admin);
 
     expect(status).toBe(200);
-    expect(document.title).toMatch(/^En curso \| Administración \| /);
-    expect(text(main.querySelector("h1"))).toBe("En curso");
+    expect(document.title).toMatch(/^Inicio \| Administración \| /);
+    expect(text(main.querySelector("h1"))).toBe("Inicio");
     expect([...main.querySelectorAll("h2, h3")].map(text)).toEqual([
       "Apertura",
       "Quedaron 2 partidos sin cargar",
-      "Próximo a cargar",
+      "Próximo partido",
     ]);
     const pairs = "Ana Díaz / Beto Paz contra Caro Sosa / Dani Gil.";
     expect(links(main)).toEqual([
       [
         `Cargar resultado del partido de las 15:30, Tercera, Zona A: ${pairs} Sábado 8 de febrero. Apertura.`,
         "/admin/torneos/apertura/partidos/1/resultado?dia=2020-02-08",
+      ],
+      [
+        "Ver los 2 sin cargar de Apertura",
+        "/admin/torneos/apertura/partidos?dia=todos&falta=si",
       ],
       [
         `Cargar resultado del partido de las 17:00, Tercera, Zona A: ${pairs} Sábado 11 de febrero. Apertura.`,
@@ -196,17 +201,59 @@ describe("the panel's home", () => {
     expect(text(main.querySelector("h2"))).toBe("Apertura");
   });
 
-  it("explains a forgotten match with no pairs, without a link", async () => {
+  it("gives the shape of a button only to what can be loaded now", async () => {
+    const { main } = await open(admin);
+    const [forgotten, later] = [...main.querySelectorAll("[data-action]")];
+
+    expect(text(forgotten)).toBe("Cargar");
+    expect(forgotten.classList).toContain("border-2");
+    expect(text(later)).toBe("Cargar");
+    expect(later.classList).not.toContain("border-2");
+    expect(main.querySelector("a a, a button")).toBeNull();
+  });
+
+  it("closes a complete tournament, with the way to finish it", async () => {
+    fill({ stored: [{ ...matches[0], sets: [[12, 8]] }] });
+    const { main } = await open(admin);
+
+    expect(text(main)).toContain(
+      "Ya están cargados todos los resultados del torneo."
+    );
+    expect(links(main)[0]).toEqual([
+      "Abrir el torneo Apertura Si no faltan partidos, ahí podés terminarlo.",
+      "/admin/torneos/apertura",
+    ]);
+  });
+
+  it("never blames the reader's connection for a failed read", () => {
+    expect(Object.values(HOME_FAILURES).join()).not.toMatch(/conexión/i);
+  });
+
+  it("explains a forgotten match with no pairs, and where to choose them", async () => {
     fill({ stored: [matches[1]] });
     const { main } = await open(admin);
 
     expect(text(main)).toContain(
       "Faltan las parejas para cargar el resultado."
     );
-    expect(links(main).map(([name]) => name)).toEqual([
-      "Ver todos los partidos de Apertura",
-      "Demora y aviso de Apertura Sin demora ni aviso",
+    expect(links(main).map(([, href]) => href)).toEqual([
+      "/admin/torneos/apertura/partidos/2?dia=2020-02-08",
+      "/admin/torneos/apertura/partidos",
+      "/admin/torneos/apertura/demora",
     ]);
+  });
+
+  it("marks its content in every state, to be read again on return", async () => {
+    const marked = async (panel: Panel) =>
+      text((await open(panel)).main.querySelector("[data-panel-home]"));
+
+    expect(await marked(admin)).toContain("Apertura");
+    expect(await marked(operator)).toContain("No tenés torneos ni eventos");
+    const { tournaments, eventos } = fill();
+    tournaments.state.fails = eventos.state.fails = true;
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await marked(admin)).toContain("No se pudo cargar");
+    log.mockRestore();
   });
 
   it("answers 403 without a panel user", async () => {
