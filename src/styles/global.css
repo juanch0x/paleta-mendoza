@@ -1,4 +1,8 @@
 @import "tailwindcss";
+/* Agent tooling, not site code: keep its class names out of the site's CSS. */
+@source not "../../.agents";
+@source not "../../.claude";
+@source not "../../.cursor";
 @import "./typography.css";
 
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
