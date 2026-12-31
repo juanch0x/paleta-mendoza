@@ -37,7 +37,7 @@ Each phase ends with the old source and the D1 source producing the same output 
 5. **Unofficial tournaments (Eventos)**, in two stages. Stage 1 migrates what exists: the `unofficial_*` tables and `unofficial_tournament_operators`, the Núcleo GYE import, the evento pages on D1, the `/eventos` index and one fixed "Eventos" menu link. Stage 2 runs live eventos through the phase 4 code, made to work for both kinds: the evento and its categories, pairs, matches and results, operators, and the lifecycle with delay, notice, polling and finished edits. Broken into issues below (32 to 39).
 6. **Sheets code removal**: delete `csv.ts`, the `sheet` source and `freeze` once everything is imported and passes parity.
 
-**Cutover** (`feat/d1` into `main`, and the domain move) happens only after phase 6, when no Sheets dependency remains (owner, 2026-12-18).
+**Cutover** (`feat/d1` into `main`, and the domain move) happens only after phase 6, when no Sheets dependency remains (owner, 2026-12-18). Done on 2026-12-28 (PR #81).
 
 ## Issues for the clubs tramo
 
