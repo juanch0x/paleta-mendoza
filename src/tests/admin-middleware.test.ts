@@ -235,21 +235,24 @@ describe("admin middleware", () => {
   });
 
   describe("a signed-in operator", () => {
-    it("gets into /admin, with the security headers and their panel role in locals", async () => {
-      const { response, next, locals } = await call({
-        url: `${ORIGIN}/admin`,
-        cookie: operatorCookie,
-      });
+    it.each(["/admin", "/admin/mas"])(
+      "gets into %s, with the security headers and their panel role in locals",
+      async path => {
+        const { response, next, locals } = await call({
+          url: `${ORIGIN}${path}`,
+          cookie: operatorCookie,
+        });
 
-      expect(next).toHaveBeenCalledOnce();
-      expect(response.status).toBe(200);
-      expectSecurityHeaders(response);
-      expect(locals.panel).toMatchObject({
-        role: "operator",
-        user: { email: "operador@example.com", role: "user" },
-      });
-      expect(locals.admin).toBeUndefined();
-    });
+        expect(next).toHaveBeenCalledOnce();
+        expect(response.status).toBe(200);
+        expectSecurityHeaders(response);
+        expect(locals.panel).toMatchObject({
+          role: "operator",
+          user: { email: "operador@example.com", role: "user" },
+        });
+        expect(locals.admin).toBeUndefined();
+      }
+    );
 
     it("finds every admin-only page to check", () => {
       expect(adminOnlyPages.map(([, routePattern]) => routePattern)).toEqual(

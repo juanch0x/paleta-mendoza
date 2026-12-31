@@ -150,6 +150,7 @@ describe("panelSectionOf", () => {
     ["/api/admin/torneos", "tournaments"],
     ["/api/admin/torneos/clausura-2027", "tournaments"],
     ["/api/admin/clubes", "clubs"],
+    ["/admin/mas", "more"],
     ["/admin/eventos", "eventos"],
     ["/admin/eventos/nucleo-gye-2026/categorias/3/puntuacion", "eventos"],
   ])("puts %s in the %s section", (path, section) => {
@@ -187,12 +188,14 @@ describe("panelRouteAccess", () => {
     expect(panelRouteAccess(admin, paths)).toEqual({ allowed: true });
   });
 
-  it.each([["/admin"], ["/admin/torneos"], ["/api/admin/torneos/x"]])(
-    "lets an operator open %s",
-    (...paths) => {
-      expect(panelRouteAccess(operator, paths)).toEqual({ allowed: true });
-    }
-  );
+  it.each([
+    ["/admin"],
+    ["/admin/mas"],
+    ["/admin/torneos"],
+    ["/api/admin/torneos/x"],
+  ])("lets an operator open %s", (...paths) => {
+    expect(panelRouteAccess(operator, paths)).toEqual({ allowed: true });
+  });
 
   it.each([
     ["/admin/clubes"],

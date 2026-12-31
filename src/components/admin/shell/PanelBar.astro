@@ -1,0 +1,83 @@
+---
+import type { NavItem } from "@/server/admin/menu";
+import SectionIcon from "./SectionIcon.astro";
+
+// The panel's menu where there is no sidebar: a bar at the bottom of the
+// screen. It is sticky, not fixed: it comes last in the page, so it takes
+// its own room there and never covers the end, whatever its height. Its
+// bottom padding includes the phone's safe area.
+//
+// The page scrolls a focused element or an anchor to above the bar
+// (`scroll-padding-bottom`). On a phone on its side the icons go next to
+// their labels, for a lower bar; on a screen shorter still (zoomed in), it
+// stays at the end of the page instead of taking a good part of the screen.
+// That limit is 256px (a 1280x1024 screen at 400%) and must stay under what
+// Safari leaves on an iPhone on its side: 280px on an iPhone 13 with its tab
+// strip showing, about 15px less on the smallest ones.
+//
+// The labels grow with the phone's text size only as far as the screen's
+// width lets them stay on one line without touching. The sideways rule is
+// in pixels for the same reason: `rem` in a media query grows with the text.
+
+export interface Props {
+  items: NavItem[];
+}
+
+const { items } = Astro.props;
+---
+
+<nav
+  aria-label="Panel"
+  data-panel-bar
+  class="border-foreground/25 bg-background sticky bottom-0 z-20 border-t pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] lg:hidden"
+>
+  <ul class="mx-auto flex max-w-3xl">
+    {
+      items.map(item => (
+        <li class="min-w-0 flex-1">
+          <a
+            href={item.href}
+            aria-current={item.current}
+            class:list={[
+              "flex min-h-16 flex-col items-center justify-center gap-0.5 text-[min(1rem,5.4vw)] leading-tight -outline-offset-4",
+              item.current
+                ? "text-accent font-bold shadow-[inset_0_3px_0_var(--accent)]"
+                : "hover:bg-muted",
+            ]}
+          >
+            <SectionIcon section={item.section} />
+            {item.label}
+          </a>
+        </li>
+      ))
+    }
+  </ul>
+</nav>
+
+<style is:global>
+  @media (width < 64rem) {
+    html:has([data-panel-bar]) {
+      scroll-padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+    }
+  }
+
+  @media (width >= 480px) and (width < 64rem) and (max-height: 500px) {
+    html:has([data-panel-bar]) {
+      scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+    }
+    [data-panel-bar] a {
+      min-height: 48px;
+      flex-direction: row;
+      gap: 0.5rem;
+    }
+  }
+
+  @media (width < 64rem) and (max-height: 256px) {
+    html:has([data-panel-bar]) {
+      scroll-padding-bottom: 0;
+    }
+    [data-panel-bar] {
+      position: static;
+    }
+  }
+</style>

@@ -239,7 +239,7 @@ describe("the admin corrects a finished tournament (issue 30)", () => {
       PERMISSION_REASONS.finishedCorrections
     );
     expect(view.screen.lockNotice).toBeUndefined();
-    expect(view.bar).toBeUndefined();
+    expect(view.forward).toBeUndefined();
   });
 
   it("links every match card to its result screen, and hides Agregar partido", async () => {

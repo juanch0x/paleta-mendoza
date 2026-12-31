@@ -1,18 +1,15 @@
 ---
-import Footer from "@/components/Footer.astro";
-import Header from "@/components/Header.astro";
 import { SITE } from "@/config";
 import Layout from "@/layouts/Layout.astro";
-import LogoutButton from "./LogoutButton.astro";
+import AdminShell from "./shell/AdminShell.astro";
 
-// Page shell for every admin screen: the site header and footer, a large
-// base font for phones, an optional "back" link above the title, and,
-// only where asked (the panel's home, /admin), the "Cerrar sesión" button.
-// Every other admin screen reaches /admin through its back links. A page
-// that needs more than a plain title (a badge, a line under it) fills the
-// `heading` slot with its own `<h1>`; `title` still names the browser tab.
-// The `bar` slot, after the footer, takes a bar fixed to the bottom of the
-// screen (the tournament's status change), with its own room in the page.
+// Page layout for every admin screen: a large base font for phones, an
+// optional "back" link above the title, and around them the panel's own
+// header and menu (`AdminShell`). The two signed-out pages (/ingresar,
+// /crear-contrasena) use it too: they get the site's header and footer
+// instead, as nobody is known yet to build a menu for. A page that needs
+// more than a plain title (a badge, a line under it) fills the `heading`
+// slot with its own `<h1>`; `title` still names the browser tab.
 
 export interface Props {
   /** Page heading, also used in the browser tab title. */
@@ -20,50 +17,53 @@ export interface Props {
   /** Where the back link goes, such as the list a form belongs to. */
   backHref?: string;
   backLabel?: string;
-  /** Show "Cerrar sesión". Only the panel's home (/admin) turns it on. */
-  logout?: boolean;
 }
 
-const { title, backHref, backLabel = "Volver", logout = false } = Astro.props;
-// "Administración" once, also on the panel's home, whose title it is.
-const tabTitle = [...new Set([title, "Administración", SITE.title])].join(
-  " | "
-);
+const { title, backHref, backLabel = "Volver" } = Astro.props;
+const tabTitle = [title, "Administración", SITE.title].join(" | ");
+// Set by src/middleware.ts only for a user it let into the panel.
+const { panel } = Astro.locals;
 ---
 
-<Layout title={tabTitle}>
-  <Header />
-
-  <main
-    id="main-content"
-    class="mx-auto w-full max-w-3xl px-4 pb-12 text-lg leading-relaxed"
-  >
-    {
-      backHref && (
-        <a
-          href={backHref}
-          class="text-accent mt-6 inline-flex min-h-12 items-center gap-2 text-lg underline underline-offset-4"
-        >
-          <span aria-hidden="true">←</span>
-          {backLabel}
-        </a>
-      )
-    }
-    {
-      Astro.slots.has("heading") ? (
-        <div class:list={[backHref ? "mt-2" : "mt-8"]}>
-          <slot name="heading" />
-        </div>
-      ) : (
-        <h1 class:list={["text-3xl font-semibold", backHref ? "mt-2" : "mt-8"]}>
-          {title}
-        </h1>
-      )
-    }
-    <slot />
-    {logout && <LogoutButton class="border-muted mt-12 border-t-2 pt-6" />}
-  </main>
-
-  <Footer />
-  <slot name="bar" />
+<Layout title={tabTitle} viewportFitCover={panel !== undefined}>
+  <AdminShell panel={panel}>
+    <main
+      id="main-content"
+      class:list={[
+        "mx-auto w-full max-w-3xl pb-12 text-lg leading-relaxed",
+        panel
+          ? "min-w-0 flex-1 pr-[max(min(1rem,5vw),env(safe-area-inset-right))] pl-[max(min(1rem,5vw),env(safe-area-inset-left))]"
+          : "px-4",
+      ]}
+    >
+      {
+        backHref && (
+          <a
+            href={backHref}
+            class="text-accent mt-6 inline-flex min-h-12 items-center gap-2 text-lg underline underline-offset-4"
+          >
+            <span aria-hidden="true">←</span>
+            {backLabel}
+          </a>
+        )
+      }
+      {
+        Astro.slots.has("heading") ? (
+          <div class:list={[backHref ? "mt-2" : "mt-8"]}>
+            <slot name="heading" />
+          </div>
+        ) : (
+          <h1
+            class:list={[
+              "text-3xl font-semibold",
+              backHref ? "mt-2" : panel ? "mt-5" : "mt-8",
+            ]}
+          >
+            {title}
+          </h1>
+        )
+      }
+      <slot />
+    </main>
+  </AdminShell>
 </Layout>

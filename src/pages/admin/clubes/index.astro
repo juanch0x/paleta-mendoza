@@ -31,7 +31,7 @@ const nameOf = (id: string | undefined) =>
   "clubs" in view ? view.clubs.find(club => club.id === id)?.name : undefined;
 ---
 
-<AdminLayout title="Clubes" backHref="/admin" backLabel="Administración">
+<AdminLayout title="Clubes" backHref="/admin" backLabel="Inicio">
   {
     "failure" in view ? (
       <Alert

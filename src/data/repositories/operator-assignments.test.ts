@@ -154,6 +154,11 @@ describe("D1 operator assignments, on both kinds", () => {
             : "unofficial_tournament_operators"
         } (tournament_id, user_id) VALUES (3, 'op-1')`
       ).run();
+      await proxy.env.DB.prepare(
+        `UPDATE ${
+          kind === "federation" ? "tournaments" : "unofficial_tournaments"
+        } SET delay_minutes = 20, notice = 'Sin luz' WHERE slug = 'en-juego'`
+      ).run();
 
       expect(await repository.listAssignedTo("op-1")).toEqual([
         {
@@ -162,6 +167,8 @@ describe("D1 operator assignments, on both kinds", () => {
           clubId: "regatas",
           clubName: "Regatas",
           status: "draft",
+          delayMinutes: null,
+          notice: null,
         },
         {
           slug: "en-juego",
@@ -169,6 +176,8 @@ describe("D1 operator assignments, on both kinds", () => {
           clubId: "regatas",
           clubName: "Regatas",
           status: "in_progress",
+          delayMinutes: 20,
+          notice: "Sin luz",
         },
       ]);
       expect(await repository.listAssignedTo("op-2")).toEqual([]);

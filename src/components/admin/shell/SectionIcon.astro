@@ -1,0 +1,30 @@
+---
+import IconCalendar from "@/assets/icons/IconCalendar.svg";
+import IconHome from "@/assets/icons/IconHome.svg";
+import IconKey from "@/assets/icons/IconKey.svg";
+import IconMapPin from "@/assets/icons/IconMapPin.svg";
+import IconMenu from "@/assets/icons/IconMenu.svg";
+import IconTrophy from "@/assets/icons/IconTrophy.svg";
+import IconUser from "@/assets/icons/IconUser.svg";
+import type { PanelSection } from "@/server/access/permissions";
+
+// The icon of a menu entry. Decoration only: hidden from screen readers, as
+// the label next to it carries the meaning.
+
+export interface Props {
+  section: PanelSection;
+}
+
+const ICONS: Record<PanelSection, typeof IconHome> = {
+  home: IconHome,
+  tournaments: IconTrophy,
+  eventos: IconCalendar,
+  players: IconUser,
+  clubs: IconMapPin,
+  operators: IconKey,
+  more: IconMenu,
+};
+const Icon = ICONS[Astro.props.section];
+---
+
+<Icon aria-hidden="true" class="size-6 shrink-0" />

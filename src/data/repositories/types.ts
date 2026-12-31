@@ -334,6 +334,12 @@ export type TournamentListEntry = {
   clubId: string;
   clubName: string;
   status: TournamentStatus;
+  /**
+   * The delay and the notice of the tournament in progress (issue 27),
+   * `null` when there is none: the panel's home shows them on its card.
+   */
+  delayMinutes: number | null;
+  notice: string | null;
 };
 
 /** A federation tournament as the admin's tournament screen shows it. */
@@ -348,12 +354,6 @@ export type TournamentAdminRecord = TournamentListEntry & {
    * extra read. Any order.
    */
   operatorIds: string[];
-  /**
-   * The delay and the notice of the tournament in progress (issue 27),
-   * `null` when there is none, read in the same query as the rest.
-   */
-  delayMinutes: number | null;
-  notice: string | null;
   /** When the notice last changed, an ISO instant; `null` without one. */
   noticeUpdatedAt: string | null;
   /**
@@ -520,12 +520,6 @@ export type EventoAdminRecord = EventoListEntry & {
   hasResults: boolean;
   /** Its categories in their order (`sort_order`, then id). */
   categories: EventoCategoryAdmin[];
-  /**
-   * The delay and the notice of the evento in progress (issue 39, as
-   * issue 27), `null` when there is none.
-   */
-  delayMinutes: number | null;
-  notice: string | null;
   /** When the notice last changed, an ISO instant; `null` without one. */
   noticeUpdatedAt: string | null;
 };

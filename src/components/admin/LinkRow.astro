@@ -10,6 +10,8 @@ export interface Props {
   /** Shown before the value, as the label of an editable row. */
   label?: string;
   value: string;
+  /** Read after the value by screen readers only: which one it is of. */
+  context?: string;
   /** Shown after the value, smaller: a count. */
   detail?: string;
   /** Shown under the value, smaller: a longer fact, such as a scoring. */
@@ -18,7 +20,15 @@ export interface Props {
   truncate?: boolean;
 }
 
-const { href, label, value, detail, sub, truncate = false } = Astro.props;
+const {
+  href,
+  label,
+  value,
+  context,
+  detail,
+  sub,
+  truncate = false,
+} = Astro.props;
 const Tag = href ? "a" : "div";
 ---
 
@@ -26,7 +36,8 @@ const Tag = href ? "a" : "div";
   <Tag
     href={href}
     class:list={[
-      "flex min-h-12 items-center gap-3 px-4 py-3",
+      // Never over 5% of the width: 1rem is 32px at 200% text.
+      "flex min-h-12 items-center gap-3 px-[min(1rem,5vw)] py-3",
       href && "hover:bg-muted no-underline",
     ]}
   >
@@ -42,7 +53,7 @@ const Tag = href ? "a" : "div";
         class:list={[
           "block text-xl font-semibold",
           truncate ? "truncate" : "break-words",
-        ]}>{value}</span
+        ]}>{value}{context && <span class="sr-only"> {context}</span>}</span
       >
       {sub && <span class="text-foreground/75 block text-base">{sub}</span>}
     </span>

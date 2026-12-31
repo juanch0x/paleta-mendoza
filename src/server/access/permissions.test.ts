@@ -48,13 +48,14 @@ describe("can open a panel section", () => {
     "players",
     "operators",
     "eventos",
+    "more",
   ];
 
   it.each(sections)("lets the admin open %s", section => {
     expect(can(admin, open(section))).toEqual({ allowed: true });
   });
 
-  it.each(["home", "tournaments", "eventos"] as const)(
+  it.each(["home", "tournaments", "eventos", "more"] as const)(
     "lets an operator open %s",
     section => {
       expect(can(operator, open(section))).toEqual({ allowed: true });

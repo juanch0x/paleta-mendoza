@@ -25,9 +25,11 @@ const classes = [
   "inline-flex min-h-12 items-center justify-center gap-2 rounded-lg border-2 px-6 py-2 text-lg font-semibold no-underline",
   variant === "primary"
     ? "border-accent bg-accent text-background hover:opacity-90"
-    : "border-accent text-accent bg-background hover:bg-muted",
+    : "border-accent text-accent bg-background hover:bg-muted/50",
   className,
 ];
+// The hover background is the muted one at half strength, here and wherever
+// the text is accent: at full strength the accent falls under 4.5:1.
 ---
 
 {

@@ -57,8 +57,8 @@ import {
 // <expected>` and the rule it needs), so a stale screen cannot apply it
 // twice, and a refused write is explained by checking again. Nothing ever
 // leaves `finished` in phase 4 (issue 30 edits finished tournaments). The
-// tournament screen links here from a bar fixed to the bottom of the
-// screen (`forwardAction`); its configuration screen, for a step back, from
+// tournament screen links here from the end of its sections
+// (`forwardAction`); its configuration screen, for a step back, from
 // a quiet row (`backwardActions`).
 
 /** A status change of a tournament. */
@@ -267,9 +267,8 @@ function buttonsFor(
 
 /**
  * The step forward (start a draft, finish one in progress): the tournament
- * screen's only filled button, in the bar at the bottom. None when nothing
- * leaves the status or the role can never change it (an operator), and
- * then there is no bar. Starting needs the fixture's counts. Pure.
+ * screen's only filled button, after its sections. None when nothing
+ * leaves the status or the role can never change it (an operator). Starting needs the fixture's counts. Pure.
  */
 export function forwardAction(
   panel: Panel | undefined,

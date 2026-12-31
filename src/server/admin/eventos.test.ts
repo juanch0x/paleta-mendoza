@@ -506,7 +506,7 @@ describe("eventoPage", () => {
       ["Dirección", "none"],
       ["Lista de eventos", "link"],
     ]);
-    expect(screen.bar).toBeUndefined();
+    expect(screen.forward).toBeUndefined();
     expect(screen.backward).toBeUndefined();
     expect(screen.liveStatus).toBeUndefined();
   });

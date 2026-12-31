@@ -396,8 +396,8 @@ describe("tournamentPage", () => {
       "/admin/torneos/borrador/configuracion"
     );
     expect(Object.keys(result.view).sort()).toEqual([
-      "bar",
       "categories",
+      "forward",
       "matches",
       "notice",
       "screen",
@@ -1011,7 +1011,7 @@ describe("editTournamentScoringPage in a draft with results (issue 25)", () => {
   });
 });
 
-describe("the status changes: the bottom bar and the quiet row", () => {
+describe("the status changes: the step forward and the quiet row", () => {
   const screenOf = async (
     tournament: TournamentAdminRecord,
     fixture: { pairs?: PairAdminEntry[]; matches?: MatchAdminEntry[] } = {}
@@ -1032,7 +1032,7 @@ describe("the status changes: the bottom bar and the quiet row", () => {
   it("offers Empezar on a draft with pairs and matches", async () => {
     const view = await screenOf(record("t"), ready);
 
-    expect(view.bar).toEqual({
+    expect(view.forward).toEqual({
       transition: "start",
       label: "Empezar torneo",
       hint: "El torneo se ve en el sitio y la puntuación queda fija.",
@@ -1049,11 +1049,13 @@ describe("the status changes: the bottom bar and the quiet row", () => {
     async (_, fixture, reason) => {
       const view = await screenOf(record("t"), fixture);
 
-      expect(view.bar).toMatchObject({ state: { state: "disabled", reason } });
+      expect(view.forward).toMatchObject({
+        state: { state: "disabled", reason },
+      });
     }
   );
 
-  it("puts Terminar in the bar and Pasar a borrador as a quiet row of the configuration on a tournament in progress", async () => {
+  it("offers Terminar as the step forward and Pasar a borrador as a quiet row of the configuration on a tournament in progress", async () => {
     const stored = record("t", { status: "in_progress" });
     const view = await screenOf(stored, ready);
     const settings = await settingsOf(setup([stored], ready).options, "t");
@@ -1064,7 +1066,7 @@ describe("the status changes: the bottom bar and the quiet row", () => {
       action.state,
     ];
 
-    expect(view.bar && shown(view.bar)).toEqual([
+    expect(view.forward && shown(view.forward)).toEqual([
       "Terminar torneo",
       "Queda cerrado y sus resultados cuentan para las estadísticas.",
       "/admin/torneos/t/terminar",
@@ -1080,11 +1082,11 @@ describe("the status changes: the bottom bar and the quiet row", () => {
     ]);
   });
 
-  it("has no bar and no quiet row on a finished tournament: nothing reopens it", async () => {
+  it("has no step forward and no quiet row on a finished tournament: nothing reopens it", async () => {
     const stored = record("t", { status: "finished" });
     const view = await screenOf(stored, ready);
 
-    expect(view.bar).toBeUndefined();
+    expect(view.forward).toBeUndefined();
     expect((await settingsOf(setup([stored]).options, "t")).quiet).toEqual([]);
   });
 
@@ -1144,14 +1146,14 @@ describe("the tournament and configuration screens by status and role", () => {
     ["in_progress", "Terminar torneo", ["Pasar a borrador"]],
     ["finished", undefined, []],
   ] as const)(
-    "as the admin in %s, the bar shows %s and the configuration's quiet rows %o",
-    async (status, bar, quiet) => {
+    "as the admin in %s, the step forward is %s and the configuration's quiet rows %o",
+    async (status, forward, quiet) => {
       const { view, settings } = await screensAs(
         admin,
         record("t", { status, operatorIds: ["u2"] })
       );
 
-      expect(view.bar?.label).toBe(bar);
+      expect(view.forward?.label).toBe(forward);
       expect(view.settingsHref).toBe("/admin/torneos/t/configuracion");
       expect(settingsView(settings).quiet.map(action => action.label)).toEqual(
         quiet
@@ -1160,7 +1162,7 @@ describe("the tournament and configuration screens by status and role", () => {
   );
 
   it.each(["draft", "in_progress"] as const)(
-    "as an assigned operator in %s: no bar, no Configurar, and 403 on the configuration before any read",
+    "as an assigned operator in %s: no step forward, no Configurar, and 403 on the configuration before any read",
     async status => {
       const { db, options } = setup([
         record("t", { status, operatorIds: ["u2"] }),
@@ -1175,7 +1177,7 @@ describe("the tournament and configuration screens by status and role", () => {
       );
       if (screen.kind !== "render" || "failure" in screen.view)
         throw new Error("expected the screen");
-      expect(screen.view.bar).toBeUndefined();
+      expect(screen.view.forward).toBeUndefined();
       expect(screen.view.settingsHref).toBeUndefined();
 
       db.calls.length = 0;
@@ -1400,7 +1402,7 @@ describe("the tournament pages as an operator (issue 26)", () => {
   });
 
   describe("the tournament screen", () => {
-    it("shows an assigned operator the screen with no bar, no Configurar and no configuration rows", async () => {
+    it("shows an assigned operator the screen with no step forward, no Configurar and no configuration rows", async () => {
       const { options } = setup([
         record("t", { status: "in_progress", operatorIds: ["u2"] }),
       ]);
@@ -1420,7 +1422,7 @@ describe("the tournament pages as an operator (issue 26)", () => {
 
       if (result.kind !== "render" || "failure" in result.view)
         throw new Error("expected the screen");
-      expect(result.view.bar).toBeUndefined();
+      expect(result.view.forward).toBeUndefined();
       expect(result.view.settingsHref).toBeUndefined();
       expect(result.view.screen).not.toHaveProperty("rows");
       // The accounts are the admin's to read.

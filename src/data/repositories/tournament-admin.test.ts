@@ -64,6 +64,8 @@ describe("D1 TournamentAdminRepository", () => {
         clubId: "regatas",
         clubName: "Regatas",
         status: "draft",
+        delayMinutes: null,
+        notice: null,
       },
       {
         slug: "clausura-regatas-2027",
@@ -71,6 +73,8 @@ describe("D1 TournamentAdminRepository", () => {
         clubId: "regatas",
         clubName: "Regatas",
         status: "draft",
+        delayMinutes: null,
+        notice: null,
       },
       {
         slug: "apertura-villa-emilia-2027",
@@ -78,6 +82,8 @@ describe("D1 TournamentAdminRepository", () => {
         clubId: "villa-emilia",
         clubName: "Villa Emilia",
         status: "in_progress",
+        delayMinutes: null,
+        notice: null,
       },
       {
         slug: "clausura-regatas-2026",
@@ -85,6 +91,8 @@ describe("D1 TournamentAdminRepository", () => {
         clubId: "regatas",
         clubName: "Regatas",
         status: "finished",
+        delayMinutes: null,
+        notice: null,
       },
     ]);
   });
@@ -215,6 +223,8 @@ describe("D1 TournamentAdminRepository", () => {
         clubId: "regatas",
         clubName: "Regatas",
         status: "draft",
+        delayMinutes: null,
+        notice: null,
       });
       await expect(repository().listAssignedTo("op-3")).resolves.toEqual([]);
       await expect(repository().listAssignedTo("nadie")).resolves.toEqual([]);

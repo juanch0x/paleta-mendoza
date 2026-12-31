@@ -1,0 +1,25 @@
+---
+import { MISSING_RESULT, missingMarkId } from "@/server/admin/match-row";
+
+// The red "!" of a match card whose result is missing. The card's name
+// points at it (`cardAttributes`), so its words join the name while it is
+// there; it is hidden on its own. Drawn by MatchRow, and again by the result
+// screen's answer to the dialog, which puts it on every card that has it now
+// and takes it off the others.
+
+export interface Props {
+  matchId: number;
+}
+
+const { matchId } = Astro.props;
+---
+
+<span
+  id={missingMarkId(matchId)}
+  aria-hidden="true"
+  aria-label={`${MISSING_RESULT}.`}
+  data-missing-result={matchId}
+  class="bg-danger text-background inline-flex size-4.5 shrink-0 items-center justify-center rounded-full text-xs leading-none font-bold"
+>
+  !
+</span>

@@ -389,9 +389,9 @@ describe("the evento screen's lifecycle (issue 39)", () => {
     return result.view;
   };
 
-  it("gives the admin the start bar on a draft, with its counts from the evento read", async () => {
+  it("gives the admin the start step on a draft, with its counts from the evento read", async () => {
     const view = await screen(admin, {});
-    expect(view.bar).toMatchObject({
+    expect(view.forward).toMatchObject({
       label: "Empezar evento",
       href: "/admin/eventos/x/empezar",
       state: { state: "enabled" },
@@ -407,14 +407,14 @@ describe("the evento screen's lifecycle (issue 39)", () => {
         { ...B, matches: 0 },
       ],
     });
-    expect(view.bar).toMatchObject({
+    expect(view.forward).toMatchObject({
       state: { state: "disabled", reason: "Falta cargar partidos" },
     });
   });
 
   it("gives the admin finish, back to draft and the delay while in progress", async () => {
     const view = await screen(admin, { status: "in_progress" });
-    expect(view.bar).toMatchObject({
+    expect(view.forward).toMatchObject({
       label: "Terminar evento",
       hint: "Queda cerrado con sus resultados.",
       href: "/admin/eventos/x/terminar",
@@ -428,10 +428,10 @@ describe("the evento screen's lifecycle (issue 39)", () => {
     expect(view.liveStatus).toMatchObject({ href: "/admin/eventos/x/demora" });
   });
 
-  it("gives an assigned operator the delay row, and no bar or step back", async () => {
+  it("gives an assigned operator the delay row, and no step forward or back", async () => {
     const view = await screen(operator, { status: "in_progress" });
     expect(view.liveStatus).toMatchObject({ href: "/admin/eventos/x/demora" });
-    expect(view.bar).toBeUndefined();
+    expect(view.forward).toBeUndefined();
     expect(view.backward).toBeUndefined();
   });
 });

@@ -66,6 +66,8 @@ export function fakeTournaments(
     clubId: row.clubId,
     clubName: row.clubName,
     status: row.status,
+    delayMinutes: row.delayMinutes,
+    notice: row.notice,
   });
 
   const repository: TournamentAdminRepository = {

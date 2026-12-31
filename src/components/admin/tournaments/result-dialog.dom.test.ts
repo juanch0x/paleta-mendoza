@@ -10,6 +10,7 @@ import {
 } from "vitest";
 
 import { RESULT_MESSAGES } from "../../../domain/result-entry";
+import { addRouterForwarder } from "../../../tests/layout-popstate";
 import { FRAGMENT_HEADER } from "../../../server/admin/result-fragment";
 import {
   DIALOG_LINKS,
@@ -28,6 +29,7 @@ import {
 // and the dialog's state reset, so the tests pass in any order.
 
 beforeAll(() => {
+  addRouterForwarder();
   const proto = HTMLDialogElement.prototype as HTMLDialogElement & {
     showModal: () => void;
   };
@@ -49,16 +51,19 @@ beforeAll(() => {
     vi.stubGlobal("CSS", { escape: (value: string) => value });
 });
 
+const mark = (id: number) =>
+  `<span id="partido-${id}-falta" data-missing-result="${id}" aria-hidden="true">!</span>`;
+
 const card = (id: number, missing: boolean, result = "") => `
-  <li id="partido-${id}" data-match-row data-match-id="${id}">
+  <li id="partido-${id}" data-match-row data-match-id="${id}"${result && " data-played"}>
     <a href="/admin/torneos/t/partidos/${id}/resultado?dia=2027-02-13" data-result-link>
-      ${missing ? '<span data-missing-result aria-hidden="true">!</span>' : ""}
+      <span data-mark-slot>${missing ? mark(id) : ""}</span>
       Partido ${id} ${result}
     </a>
   </li>`;
 
 const chip = (missing: boolean) => `
-  <li class="flex" data-day-item="2027-02-13">
+  <li class="flex">
     <a href="?dia=2027-02-13" data-day-chip aria-label="Sábado 13/2${missing ? ", falta cargar resultados" : ""}">
       ${missing ? '<span data-missing-dot aria-hidden="true"></span>' : ""}Sáb
     </a>
@@ -67,7 +72,7 @@ const chip = (missing: boolean) => `
 const toggle = (count: number) =>
   `<a href="?falta=si" data-missing-toggle>Falta resultado (${count})</a>`;
 
-function drawList(ids: number[] = [1, 4]) {
+function drawList(ids: number[] = [1, 4], marked = ids) {
   document.body.innerHTML = `
     <main>
       <div data-result-notices></div>
@@ -76,7 +81,7 @@ function drawList(ids: number[] = [1, 4]) {
         <div data-missing-slot>${toggle(2)}</div>
       </nav>
       <div data-match-list>
-        <section><h2>Sábado</h2><ul>${ids.map(id => card(id, true)).join("")}</ul></section>
+        <section><h2>Sábado</h2><ul>${ids.map(id => card(id, marked.includes(id))).join("")}</ul></section>
       </div>
       <template data-empty-list>
         <div data-empty-filters>
@@ -148,12 +153,12 @@ const noSidesPage = () => `<!DOCTYPE html><html><body><main>
   </div></main></body></html>`;
 
 /** "Borrar resultado"'s confirmation, as ResultPanel draws it. */
-const confirmClearPage = () => `<!DOCTYPE html><html><body><main>
-  <div data-result-panel data-match-id="1">
-    <form method="post" action="/admin/torneos/t/partidos/1/resultado?dia=2027-02-13" data-result-form>
+const confirmClearPage = (id = 1) => `<!DOCTYPE html><html><body><main>
+  <div data-result-panel data-match-id="${id}">
+    <form method="post" action="/admin/torneos/t/partidos/${id}/resultado?dia=2027-02-13" data-result-form>
       <input type="hidden" name="seenVersion" value="1">
       <button type="submit" name="accion" value="borrar-confirmado" data-busy-label="Borrando…">Sí, borrar el resultado</button>
-      <a href="/admin/torneos/t/partidos/1/resultado?dia=2027-02-13" data-result-reload>No, volver al resultado</a>
+      <a href="/admin/torneos/t/partidos/${id}/resultado?dia=2027-02-13" data-result-reload>No, volver al resultado</a>
     </form>
   </div></main></body></html>`;
 
@@ -162,22 +167,27 @@ const savedAnswer = (
   options: {
     id?: number;
     next?: number;
-    listed?: boolean;
+    /** The matches still in the list (default: 1 and 4). */
+    listed?: number[];
+    /** The matches missing their result now (default: 4). */
+    forgotten?: number[];
     notice?: string;
     cut?: boolean;
   } = {}
 ) => {
-  const { id = 1, next, listed = true, cut = false } = options;
+  const { id = 1, next, cut = false } = options;
+  const { listed = [1, 4], forgotten = [4] } = options;
   const notice =
     options.notice ??
     (next
       ? "Se guardó el resultado"
-      : "Se guardó el resultado. No quedan partidos sin resultado en esta lista.");
+      : "Se guardó el resultado. Más abajo en la lista no hay partidos listos para cargar.");
   const html = `<!DOCTYPE html><html><body><main>
-  <div data-result-saved data-outcome="saved" data-listed="${listed}" ${next ? `data-next="${next}"` : ""} data-list="/admin/torneos/t/partidos?dia=2027-02-13&falta=si">
+  <div data-result-saved data-outcome="saved" data-listed="${listed.join(" ")}" data-played="${id}" ${next ? `data-next="${next}"` : ""} data-list="/admin/torneos/t/partidos?dia=2027-02-13&falta=si">
     <ul data-saved-card>${card(id, false, "12-8, 12-10")}</ul>
-    <ul data-saved-chip>${chip(true)}</ul>
-    <div data-missing-slot>${toggle(1)}</div>
+    <div data-saved-marks>${forgotten.map(mark).join("")}</div>
+    <ul data-saved-days>${chip(forgotten.length > 0)}</ul>
+    <div data-missing-slot>${forgotten.length ? toggle(forgotten.length) : ""}</div>
     <div data-saved-notice><div id="result-notice" tabindex="-1">${notice}</div></div>
     <span hidden data-fragment-end></span>
   </div></main></body></html>`;
@@ -210,8 +220,8 @@ beforeEach(() => {
   // The page before the list, then the list's own entry: whatever earlier
   // tests left behind is below both, so Back from the list lands on a
   // plain page, never on an old dialog's entry.
-  history.pushState({ before: true }, "");
-  history.pushState({ list: true }, "");
+  history.pushState({ before: true }, "", "/admin/torneos/t");
+  history.pushState({ list: true }, "", "/admin/torneos/t/partidos");
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -263,10 +273,11 @@ const tap = (id: number) =>
 async function openOn(
   id = 1,
   page = resultPage({ id }),
-  ids: number[] = [1, 4]
+  ids: number[] = [1, 4],
+  marked = ids
 ) {
   answers.push(page);
-  const drawn = drawList(ids);
+  const drawn = drawList(ids, marked);
   tap(id);
   await vi.waitFor(() =>
     expect(drawn.slot.querySelector("[data-result-form]")).not.toBeNull()
@@ -462,6 +473,93 @@ describe("the result dialog", () => {
       );
     });
 
+    describe("the other matches", () => {
+      /** The cards with the mark, the red day and the count, as drawn now. */
+      const marks = () => ({
+        cards: [
+          ...document.querySelectorAll<HTMLElement>("[data-match-row]"),
+        ].flatMap(row =>
+          row.querySelector("[data-missing-result]")
+            ? [Number(row.dataset.matchId)]
+            : []
+        ),
+        redDay:
+          document.querySelector("[data-day-strip] [data-missing-dot]") !==
+          null,
+        toggle:
+          document.querySelector("[data-match-filters] [data-missing-toggle]")
+            ?.textContent ?? null,
+      });
+
+      it("get their mark, the red day and the count from the answer, without loading the list", async () => {
+        const { dialog, slot } = await openOn(
+          4,
+          resultPage({ id: 4 }),
+          [1, 2, 4],
+          []
+        );
+        typeResult(slot, [
+          ["12", "8"],
+          ["12", "10"],
+        ]);
+        answers.push(
+          savedAnswer({ id: 4, listed: [1, 2, 4], forgotten: [1, 2] })
+        );
+
+        save(slot);
+
+        await vi.waitFor(() => expect(dialog.open).toBe(false));
+        expect(marks()).toEqual({
+          cards: [1, 2],
+          redDay: true,
+          toggle: "Falta resultado (2)",
+        });
+        expect(requests).toHaveLength(2);
+        expect(navigated).toEqual([]);
+      });
+
+      it("lose them when the later result is cleared", async () => {
+        const { dialog, slot } = await openOn(
+          4,
+          confirmClearPage(4),
+          [1, 2, 4],
+          [1, 2]
+        );
+        answers.push(savedAnswer({ id: 4, listed: [1, 2, 4], forgotten: [] }));
+
+        slot
+          .querySelector<HTMLButtonElement>(
+            'button[value="borrar-confirmado"]'
+          )!
+          .click();
+
+        await vi.waitFor(() => expect(dialog.open).toBe(false));
+        expect(marks()).toEqual({ cards: [], redDay: false, toggle: null });
+      });
+
+      it("leave the list when they no longer pass its filters", async () => {
+        const { dialog, slot } = await openOn(
+          1,
+          resultPage({ id: 1 }),
+          [1, 2, 4]
+        );
+        typeResult(slot, [
+          ["12", "8"],
+          ["12", "10"],
+        ]);
+        answers.push(savedAnswer({ next: 4, listed: [4], forgotten: [4] }));
+
+        save(slot);
+
+        await vi.waitFor(() => expect(dialog.open).toBe(false));
+        expect(
+          [...document.querySelectorAll<HTMLElement>("[data-match-row]")].map(
+            row => row.dataset.matchId
+          )
+        ).toEqual(["4"]);
+      });
+    });
+
     it("pops its history entry after a save, so Back then leaves the list", async () => {
       const { dialog, slot } = await openOn(1);
       typeResult(slot, [
@@ -494,7 +592,7 @@ describe("the result dialog", () => {
       await vi.waitFor(() => expect(dialog.open).toBe(false));
       expect(
         document.querySelector("[data-result-notices]")?.textContent
-      ).toContain("No quedan partidos sin resultado");
+      ).toContain("no hay partidos listos para cargar");
       expect(document.activeElement?.id).toBe("result-notice");
     });
 
@@ -504,7 +602,7 @@ describe("the result dialog", () => {
         ["12", "8"],
         ["12", "10"],
       ]);
-      answers.push(savedAnswer({ listed: false }));
+      answers.push(savedAnswer({ listed: [] }));
 
       save(slot);
 

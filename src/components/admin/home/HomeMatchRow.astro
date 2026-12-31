@@ -1,0 +1,69 @@
+---
+import { MISSING_PAIRS, type HomeMatch } from "@/server/admin/home";
+
+// One match on a home card: when it is, its category, what to do with it and
+// both pairs. The whole row is one link, named by `link.label`; the button is
+// only its shape, so nothing tappable goes inside another. A later day's
+// match has nothing to load yet, so its link is plain text. A match with an
+// undecided pair says so and leads to where the pairs are chosen, for a user
+// who may. Pair names use the system sans-serif, as on the matches list
+// (MatchRow.astro), and take the row's whole width.
+
+export interface Props {
+  match: HomeMatch;
+}
+
+const { match } = Astro.props;
+const Tag = match.link ? "a" : "div";
+---
+
+<Tag
+  href={match.link?.href}
+  aria-label={match.link?.label}
+  class:list={[
+    "block min-h-14 px-[min(1rem,5vw)] pt-1 pb-3",
+    match.link && "hover:bg-muted/50 text-foreground no-underline",
+  ]}
+>
+  <span class="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <span class="flex flex-1 flex-wrap items-center gap-x-2">
+      <strong class="text-lg tabular-nums">
+        {match.when}
+      </strong>
+      <span
+        class="bg-muted rounded-full px-2 text-base leading-6 whitespace-nowrap"
+      >
+        {match.category}
+      </span>
+    </span>
+    {
+      match.link && (
+        <span
+          data-action
+          class:list={[
+            "text-accent text-lg font-semibold",
+            match.later
+              ? "underline underline-offset-4"
+              : "border-accent rounded-lg border-2 px-3 py-1",
+          ]}
+        >
+          {match.link.text}
+        </span>
+      )
+    }
+  </span>
+  <span class="mt-1 block font-sans text-lg leading-snug break-normal">
+    <span class="block font-medium">{match.sides[0]}</span>
+    <span class="block">
+      <span class="text-foreground/75 text-base">contra</span>
+      <span class="font-medium">{match.sides[1]}</span>
+    </span>
+  </span>
+  {
+    match.undecided && (
+      <span class="text-foreground/75 mt-1 block text-base">
+        {MISSING_PAIRS}
+      </span>
+    )
+  }
+</Tag>

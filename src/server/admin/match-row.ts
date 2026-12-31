@@ -1,3 +1,4 @@
+import { hasResult } from "../../domain/forgotten-matches";
 import { dayOf, timeOf } from "../../domain/match-schedule";
 import { GROUP_STAGE } from "../../domain/match-validation";
 import type {
@@ -12,8 +13,9 @@ import type { RowEdit } from "./editable-row";
 // the link's chevron on its right, then one line per pair with each set's
 // games on the right. The whole card is one link to the match's result
 // screen (issue 24, which links on to the edit page), by the button rule
-// (`rowEdit`). Pure: the clock comes in as Mendoza's local time, so tests
-// fix it.
+// (`rowEdit`). Whether the result is missing depends on the tournament's
+// other matches, so it comes in decided (`forgottenMatches` in
+// src/domain/forgotten-matches.ts). Pure.
 
 export const A_DEFINIR = "A definir";
 export const NO_TIME = "Sin hora";
@@ -56,7 +58,7 @@ export type MatchRowModel = {
   sides: [MatchRowSide, MatchRowSide];
   /** "12-8, 12-10", when the match has a result. */
   result?: string;
-  /** No result and its time already passed (Mendoza time). */
+  /** Its result was forgotten (`forgottenMatches`). */
   missingResult: boolean;
   /** Both pairs are set: the card's screen takes a result. */
   ready: boolean;
@@ -68,7 +70,8 @@ export type MatchRowModel = {
    * partido de las 09:00", "Corregir resultado…", or "Abrir partido…" while
    * a pair is missing), then the badges, the pairs, the result and the note
    * (the link's name replaces its content for screen readers), so two
-   * matches at the same time read apart.
+   * matches at the same time read apart. A missing result is not in it: the
+   * mark adds its own words while it is on the card (`cardAttributes`).
    */
   label: string;
   /** The card is a link only when `edit.kind` is `link`. */
@@ -77,6 +80,9 @@ export type MatchRowModel = {
 
 /** `matchAnchor(id)`: `partido-<id>`. */
 export const matchAnchor = (id: number) => `partido-${id}`;
+
+/** The id of a card's missing result mark (MissingMark.astro). */
+export const missingMarkId = (id: number) => `${matchAnchor(id)}-falta`;
 
 /** "12-8, 12-10". */
 export const resultText = (sets: readonly (readonly [number, number])[]) =>
@@ -104,21 +110,6 @@ export function matchWhere(
   else if (!stage) parts.push("Sin etapa");
   return parts.join(" · ");
 }
-
-/** Whether the match has a result: at least one set (`[]` is none). */
-const hasResult = (match: Pick<MatchAdminEntry, "sets">) =>
-  (match.sets?.length ?? 0) > 0;
-
-/**
- * Whether a match should already have a result: none loaded and its time is
- * before `now` (a match at exactly `now` is just starting). A match with no
- * time never is. Both times are Mendoza local `YYYY-MM-DDTHH:MM`, so they
- * compare as strings.
- */
-export const isMissingResult = (
-  match: Pick<MatchAdminEntry, "scheduledAt" | "sets">,
-  now: string
-) => !hasResult(match) && match.scheduledAt !== null && match.scheduledAt < now;
 
 function sidesOf(
   match: Pick<MatchAdminEntry, "sideA" | "sideB" | "sets">
@@ -152,21 +143,15 @@ export function matchRow(
     categoryName: string;
     stage: Pick<MatchStage, "id" | "name"> | undefined;
     edit: RowEdit;
-    /** Mendoza's local time now, `YYYY-MM-DDTHH:MM` (`mendozaNow`). */
-    now: string;
+    /** Whether `forgottenMatches` has it, over the whole tournament. */
+    missingResult: boolean;
   }
 ): MatchRowModel {
   const time = timeOf(match.scheduledAt);
   const stage = stageBadge(context.stage, match.zone);
   const sides = sidesOf(match);
-  const missingResult = isMissingResult(match, context.now);
   const result =
     match.sets && hasResult(match) ? resultText(match.sets) : undefined;
-  const status = result
-    ? `Resultado: ${result}.`
-    : missingResult
-      ? `${MISSING_RESULT}.`
-      : "";
   const ready = match.sideA !== null && match.sideB !== null;
   const day = dayOf(match.scheduledAt);
   const opens = result
@@ -177,7 +162,7 @@ export function matchRow(
   const label = [
     `${opens} ${time ? `de las ${time}` : "sin hora"}, ${context.categoryName}, ${stage}:`,
     `${sides[0].name} contra ${sides[1].name}.`,
-    status,
+    result ? `Resultado: ${result}.` : "",
     match.note ? `Nota: ${match.note}` : "",
   ]
     .filter(Boolean)
@@ -192,7 +177,7 @@ export function matchRow(
     stage,
     sides,
     ...(result && { result }),
-    missingResult,
+    missingResult: context.missingResult,
     ready,
     ...(day && { day }),
     ...(match.note && { note: match.note }),
@@ -206,20 +191,28 @@ export const cardReasonId = (row: Pick<MatchRowModel, "anchor">) =>
   `row-reason-${row.anchor}`;
 
 /**
- * The attributes of the card's body. A link is named by the label. A
- * disabled edit (a limit on this match only) is a group with the same name,
- * described by the reason under it. Otherwise (a finished tournament) none.
- * Astro escapes them when it spreads them.
+ * The attributes of the card's body. A link is named by the label, then by
+ * the missing result mark ("Falta cargar el resultado.") while the card has
+ * one: `aria-labelledby` points at both, and an id that is not there is
+ * skipped, so the dialog can put the mark in or take it out without writing
+ * the name again. A disabled edit (a limit on this match only) is a group
+ * with the same name, described by the reason under it. Otherwise (a
+ * finished tournament) none. Astro escapes them when it spreads them.
  */
 export function cardAttributes(
-  row: Pick<MatchRowModel, "anchor" | "label" | "edit">
+  row: Pick<MatchRowModel, "id" | "anchor" | "label" | "edit">
 ): Record<string, string> {
-  if (row.edit.kind === "link")
-    return { href: row.edit.href, "aria-label": row.label };
+  const id = `${row.anchor}-abrir`;
+  const name = {
+    id,
+    "aria-label": row.label,
+    "aria-labelledby": `${id} ${missingMarkId(row.id)}`,
+  };
+  if (row.edit.kind === "link") return { href: row.edit.href, ...name };
   if (row.edit.kind === "disabled")
     return {
       role: "group",
-      "aria-label": row.label,
+      ...name,
       "aria-describedby": cardReasonId(row),
     };
   return {};

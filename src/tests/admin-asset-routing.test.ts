@@ -84,17 +84,21 @@ describe("admin requests reach the Worker before static assets", () => {
 
   // Unknown admin paths must match an on-demand route; otherwise the adapter
   // serves the static 404 page without running the middleware.
-  it.each([
-    ["/admin/*", () => import("../pages/admin/[...path]")],
-    ["/api/admin/*", () => import("../pages/api/admin/[...path]")],
-  ])(
-    "routes unknown %s paths to an on-demand catch-all that answers 404",
-    async (_path, load) => {
-      const route = await load();
+  // The page's 404 and its menu: admin-shell.test.ts.
+  it("routes unknown /admin/* paths to an on-demand catch-all page", () => {
+    const page = readFileSync(
+      new URL("../pages/admin/[...path].astro", import.meta.url),
+      "utf8"
+    );
 
-      expect(route.prerender).toBe(false);
-      const response = await route.ALL({} as Parameters<typeof route.ALL>[0]);
-      expect(response.status).toBe(404);
-    }
-  );
+    expect(page).toContain("export const prerender = false;");
+  });
+
+  it("routes unknown /api/admin/* paths to an on-demand catch-all that answers 404", async () => {
+    const route = await import("../pages/api/admin/[...path]");
+
+    expect(route.prerender).toBe(false);
+    const response = await route.ALL({} as Parameters<typeof route.ALL>[0]);
+    expect(response.status).toBe(404);
+  });
 });

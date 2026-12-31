@@ -19,6 +19,12 @@ export interface Props {
   scrollSmooth?: boolean;
   /** A `<meta name="robots">` directive, such as an unlisted evento's "noindex". */
   robots?: string;
+  /**
+   * Draw under the phone's notch and home indicator. Only for a page that
+   * keeps its content clear of them with `env(safe-area-inset-*)`, such as
+   * the admin panel; without it the browser does.
+   */
+  viewportFitCover?: boolean;
 }
 
 const {
@@ -38,6 +44,7 @@ const {
   modDatetime,
   scrollSmooth = false,
   robots,
+  viewportFitCover = false,
 } = Astro.props;
 
 const socialImageURL = new URL(ogImage, Astro.site ?? Astro.url);
@@ -66,7 +73,10 @@ const structuredData = {
 >
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width" />
+    <meta
+      name="viewport"
+      content={`width=device-width${viewportFitCover ? ", viewport-fit=cover" : ""}`}
+    />
     <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="canonical" href={canonicalURL} />
     <meta name="generator" content={Astro.generator} />
@@ -140,6 +150,21 @@ const structuredData = {
       )
     }
 
+    {
+      /* The admin's result dialog closes on Back, before the router renders
+         the page again (src/components/admin/tournaments/result-dialog.ts).
+         Browsers may run the `popstate` listeners of `window` in the order
+         they were added, so this one is added before the router's module,
+         and on every page: a visit may start on any of them. It does nothing
+         until the dialog sets the function. */
+    }
+    <script is:inline>
+      window.addEventListener(
+        "popstate",
+        event => window.beforeRouterPopState?.(event),
+        { capture: true }
+      );
+    </script>
     <ClientRouter />
 
     <script>
