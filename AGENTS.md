@@ -24,6 +24,7 @@ Consult these guides before working on related tasks:
 ## Project skills
 
 - For creating or editing blog news posts, read `skills/blog-news-article/SKILL.md` first.
+- For designing or reviewing the interface, use the Impeccable skill in `.agents/skills/impeccable/SKILL.md`. `.claude/skills/impeccable` and `.cursor/skills` are links to `.agents/skills`: keep one copy, and edit only that one.
 
 ## Agent skills
 
